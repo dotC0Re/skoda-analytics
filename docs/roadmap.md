@@ -13,36 +13,36 @@ where the project stands and what comes next; it repeats no requirements.
 | First installation on R | Only after all 0.1 tests of place P and T-SRC-03, with the owner's approval (F-12, F-13, QAS-06); T-BAK-01 and the R parts of the 0.1 tests | Done on 2026-12-12 except T-BAK-01 |
 | Own operation | At least `pilot_observation` (PAR-22); T-QAS-02 | Running since 2026-12-12 |
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
-| 0.1.x | History import (chapter 13) | 0.1.2 released (0.1.1 plus a privacy fix); update on R **next** |
-| 0.2 | Trips and charging (chapter 15) | Draft implementation specification [`spec-0.2.md`](spec-0.2.md); waiting for the owner decisions F-19 to F-25 |
+| 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
+| 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) after 2026-12-26 **next** |
 | 0.3 | Energy and SoC (chapter 16); decide R-09 first | Later |
 | 0.4 | Logbook and corrections (chapter 17) | Later |
 | 0.5 | Statistics (chapter 18) | Later |
 | 1.0 | Business criteria, unattended own operation (T-GRD-01) | Later |
 
-## Next step: history import 0.1.x
+## Next step: trips and charging 0.2
 
-Pulled forward by the owner on 2026-12-12; own operation continues in
-parallel (see deviations). Part B requires an implementation specification
-refined on real data before any code (chapter 0), so the order is:
+The history import is done: 0.1.2 runs on R since 2026-12-12 (`user_version`
+2, status `recording`, no repair issues); importing the MyŠkoda export and the
+Home Assistant history through the UI is up to the owner.
 
-1. Done: real data, read-only and aggregated: the Home Assistant history of the
-   bound roles on R (coverage, rates per window, attributes, truncation
-   risk), and the format of a MyŠkoda trip export provided by the owner.
-   Raw data and the export stay outside the repository.
-2. Implementation specification [`spec-0.1.x.md`](spec-0.1.x.md), draft of
-   2026-12-12 with the owner decisions F-15 to F-18: schema 2 and its
-   migration (DBS-06), storage of imported history and trips, upload of the
-   MyŠkoda export, windows and limits (HIS-02), tests T-HIS-01..06.
-   Approved by the owner on 2026-12-12.
-3. Done: implementation in small steps; all T-HIS tests of place P pass,
-   including the migration of a schema-1 data set written by the 0.1.0 code
-   path (T-HIS-04). Release 0.1.1.
-4. Next: update on R with the owner's approval (QAS-06), after a current
-   backup, outside the nightly backup window and charging sessions; then
-   read-only on R: status `recording`, `user_version` 2, no new repair
-   issues. Then the owner imports the MyŠkoda export and the Home Assistant
-   history through the UI.
+0.2 follows the approved implementation specification
+[`spec-0.2.md`](spec-0.2.md) with the owner decisions F-19 to F-25:
+
+1. Done in place P: schema 3 and its migration, evidence reader, odometer
+   chain and movement sections, charging segments and wallbox sessions,
+   MyŠkoda link and validation rates, evaluation runs and publication,
+   domain and period sensors, the rebuild option, offline deletion and
+   diagnostics, load test T-TRP-08.
+2. Next, after `pilot_observation` (2026-12-26, F-19): read-only check on R
+   (T-TRP-09) against the recorded weeks and a fresh MyŠkoda export, with at
+   least three home charging sessions including an unplugging (F-24).
+   Open point for it: `site = elsewhere` needs a continuously observed
+   wallbox (TRP-11); with wallbox roles reported on change only, charging
+   away from home stays `unknown`.
+3. Release 0.2.0, then the update on R with the owner's approval after a
+   current backup (QAS-06), then the read-only checks of step 13 of the
+   specification.
 
 Until then the Home Assistant retention on R (14 days, R-12) limits what can
 still be imported; raising it is the owner's decision (HIS-01).
