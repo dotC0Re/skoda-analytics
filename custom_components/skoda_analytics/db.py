@@ -480,6 +480,24 @@ class Database:
                 " GROUP BY role ORDER BY role"
             )
         )
+        imports = {
+            "runs": [
+                {
+                    "kind": kind,
+                    "status": status,
+                    "format": fmt,
+                    "counts": json.loads(counts),
+                }
+                for kind, status, fmt, counts in self.conn.execute(
+                    "SELECT kind, status, format, counts FROM import_run"
+                    " ORDER BY run_id DESC LIMIT 10"
+                )
+            ],
+            **{
+                table: self.conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                for table in ("imported_state", "imported_trip", "trip_conflict")
+            },
+        }
         page = self.conn.execute("PRAGMA page_count").fetchone()[0]
         size = self.conn.execute("PRAGMA page_size").fetchone()[0]
         return {
@@ -492,6 +510,7 @@ class Database:
             },
             "gaps": {"by_cause": gaps, "recent": recent_gaps},
             "active_roles": roles,
+            "imports": imports,
             "vehicles": self.conn.execute("SELECT count(*) FROM vehicle").fetchone()[0],
             "size_bytes": page * size,
             "pragmas": self.pragmas(),

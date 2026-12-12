@@ -105,12 +105,12 @@ outside the repository, GRD-06). Only aggregated statements:
   - A role whose registry unit differs from the binding's unit is skipped with the reason `unit_mismatch`.
 - **Preview:** per role group (vehicle, context) the number of roles and of roles skipped with their reasons, then the start. No values, no entity IDs.
 - **Windows:**
-  - Calls per role in windows of `PAR-24 import_window`, oldest first.
+  - Calls per role in windows of `PAR-24 import_window`, oldest first. Each call starts 1 µs before the window, because the service treats a change exactly at its start time as the clamped start state.
   - On `max_records_exceeded` the window is halved down to `PAR-25 import_window_min`.
   - If it is still exceeded there, the window is imported with `allow_truncation` and recorded as partial coverage, with its cut-off time in the run.
 - **Storage per interval:**
   - Each returned interval becomes an `imported_state` with `kind = 'changed'`, `at` = `start`.
-  - The clamped first interval of the first window of a role becomes `kind = 'boundary'` (its own provenance; never a change, T-HIS-02).
+  - The clamped first interval of the first window of a role becomes `kind = 'boundary'` (its own provenance; never a change, T-HIS-02). If the role's window starts at its registry `created_at` instead of the requested start, no boundary is stored: the state before belongs to an earlier entity (D-30).
   - Clamped first intervals of later windows repeat a known state and are dropped.
 - **Cursor:** the import cursor (role, end of the last committed window) is committed with the data of the window in one transaction (HIS-02). An interrupted run continues after its cursor on the next request; it does not start again.
 - **Idempotence:**
@@ -229,7 +229,7 @@ CREATE TABLE imported_trip (
   vehicle_id     TEXT NOT NULL REFERENCES vehicle,
   run_id         INTEGER NOT NULL REFERENCES import_run,
   start_at       INTEGER NOT NULL, end_at INTEGER NOT NULL,
-  time_flags     INTEGER NOT NULL DEFAULT 0, -- 1 ambiguous, 2 nonexistent (start/end)
+  time_flags     INTEGER NOT NULL DEFAULT 0, -- start: 1 ambiguous, 2 nonexistent; end: 4, 8
   odo_start_km   INTEGER NOT NULL, odo_end_km INTEGER NOT NULL,
   distance_km    INTEGER NOT NULL,
   driving_min    INTEGER NOT NULL, travel_min INTEGER NOT NULL,

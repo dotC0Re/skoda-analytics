@@ -37,10 +37,16 @@ Replace `VEHICLE_ID` with the value of the vehicle and run:
 ```sql
 -- delete: vehicle
 BEGIN IMMEDIATE;
+DELETE FROM imported_state WHERE binding_id IN
+  (SELECT binding_id FROM binding WHERE vehicle_id = 'VEHICLE_ID');
 DELETE FROM gap WHERE binding_id IN
   (SELECT binding_id FROM binding WHERE vehicle_id = 'VEHICLE_ID');
 DELETE FROM observation WHERE binding_id IN
   (SELECT binding_id FROM binding WHERE vehicle_id = 'VEHICLE_ID');
+DELETE FROM trip_conflict WHERE trip_id IN
+  (SELECT trip_id FROM imported_trip WHERE vehicle_id = 'VEHICLE_ID');
+DELETE FROM imported_trip WHERE vehicle_id = 'VEHICLE_ID';
+DELETE FROM import_run WHERE vehicle_id = 'VEHICLE_ID';
 DELETE FROM binding WHERE vehicle_id = 'VEHICLE_ID';
 DELETE FROM vehicle WHERE vehicle_id = 'VEHICLE_ID';
 COMMIT;
@@ -52,7 +58,9 @@ is recorded again under a new identity on the next start.
 ## Delete the location data
 
 Removes the coordinates of the parking position from all stored
-observations. The parking position state itself (activity context) is kept.
+observations and the start and end coordinates of all imported trips. The
+parking position state itself (activity context) is kept; the imported Home
+Assistant history never contains coordinates.
 
 ```sql
 -- delete: location
@@ -62,11 +70,17 @@ UPDATE observation
   WHERE attrs IS NOT NULL
     AND binding_id IN (SELECT binding_id FROM binding
                        WHERE role = 'device_tracker.parking_position');
+UPDATE imported_trip
+  SET start_lat = NULL, start_lon = NULL, end_lat = NULL, end_lon = NULL,
+      raw = json_remove(raw, '$.start', '$.end');
+UPDATE trip_conflict SET raw = json_remove(raw, '$.start', '$.end');
 COMMIT;
 ```
 
 Revoke the location consent of the vehicle as well (hub → vehicle →
-reconfigure), or new coordinates are recorded after the next start.
+reconfigure → label and consents), or new coordinates are recorded after the
+next start. Revoking it also revokes "Location including historical data", so
+later trip imports keep no coordinates.
 
 ## Delete the whole data set
 

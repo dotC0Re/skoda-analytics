@@ -7,7 +7,9 @@ import logging
 import re
 import shutil
 import sqlite3
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -18,6 +20,7 @@ from custom_components.skoda_analytics.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.skoda_analytics.runtime import db_path
+from custom_components.skoda_analytics.trips import parse, store
 
 from .conftest import flushed, setup_hub, vehicle
 from .synthetic import (
@@ -29,9 +32,11 @@ from .synthetic import (
     add_skoda_vehicle,
     add_temperature_sensor,
 )
+from .synthetic_trips import to_csv, trip_rows
 
 DOC = Path(__file__).parents[1] / "docs" / "offline-deletion.md"
 ALL = ("activity", "location", "optional", "standard")
+TZ = ZoneInfo("Europe/Berlin")
 
 
 async def _two_vehicles_and_context(hass: HomeAssistant):
@@ -107,6 +112,29 @@ async def test_offline_deletion_path(hass: HomeAssistant, tmp_path: Path) -> Non
     b_id = "vehicle-synthetic-b"
     b_binding = next(bid for bid, x in runtime.bindings.items() if x.vehicle_id == b_id)
     runtime.add_gap("source_outage", b_binding, 1, 2)
+    for vehicle_id in ("vehicle-synthetic-a", b_id):  # imported data (HIS-04)
+        parsed = parse(
+            to_csv(trip_rows(datetime(2026, 6, 1, 8), 3)), TZ, 1 << 20, 99, 1
+        )
+        await runtime.async_transaction(
+            lambda db, s, v=vehicle_id, p=parsed: store(db, s, v, p, TZ, 1, True)
+        )
+    run = await runtime.async_transaction(
+        lambda db, s: (
+            db.conn.execute(
+                "INSERT INTO import_run (kind, session_no, started_at, status, tz)"
+                " VALUES ('ha_history', ?, 0, 'done', 'UTC')",
+                (s,),
+            ).lastrowid
+        )
+    )
+    await runtime.async_transaction(
+        lambda db, s: db.conn.execute(
+            "INSERT INTO imported_state (run_id, binding_id, kind, at, state,"
+            " own_coverage) VALUES (?, ?, 'changed', 1, 'x', 0)",
+            (run, b_binding),
+        )
+    )
     await flushed(hass, entry)
     assert await hass.config_entries.async_unload(entry.entry_id)
     copy = tmp_path / "observations.db"
@@ -125,6 +153,14 @@ async def test_offline_deletion_path(hass: HomeAssistant, tmp_path: Path) -> Non
         return conn.execute(sql).fetchone()[0]
 
     assert count(f"SELECT count(*) FROM binding WHERE vehicle_id = '{b_id}'") == 0
+    assert count("SELECT count(*) FROM imported_state") == 0
+    assert count(f"SELECT count(*) FROM imported_trip WHERE vehicle_id = '{b_id}'") == 0
+    assert count("SELECT count(*) FROM imported_trip") == 3
+    trips_location = (
+        "SELECT count(*) FROM imported_trip WHERE start_lat IS NOT NULL"
+        " OR raw LIKE '%start%:[%'"
+    )
+    assert count(trips_location) == 0
     assert count(f"SELECT count(*) FROM vehicle WHERE vehicle_id = '{b_id}'") == 0
     assert count("SELECT count(*) FROM gap WHERE binding_id IS NOT NULL") == 0
     assert count(location) == 0
