@@ -50,12 +50,13 @@ def hass_config_dir(hass_tmp_config_dir: str) -> str:
 
 @pytest.fixture(autouse=True)
 def no_service_calls(monkeypatch: pytest.MonkeyPatch):
-    """T-SRC-06: no test may see a service call (network: pytest-socket)."""
+    """T-SRC-06: no service call except the history import's (D-28)."""
     calls: list[str] = []
     real = ServiceRegistry.async_call
 
     async def spy(self, domain: str, service: str, *args: Any, **kwargs: Any) -> Any:
-        calls.append(f"{domain}.{service}")
+        if (domain, service) != ("recorder", "get_history"):
+            calls.append(f"{domain}.{service}")
         return await real(self, domain, service, *args, **kwargs)
 
     monkeypatch.setattr(ServiceRegistry, "async_call", spy)
