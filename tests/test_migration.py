@@ -20,12 +20,25 @@ from .conftest import flushed, setup_hub, until, vehicle
 from .synthetic import add_skoda_vehicle
 
 SCHEMA_1_TABLES = ("meta", "vehicle", "binding", "session", "observation", "gap")
-NEW_TABLES = {"import_run", "imported_state", "imported_trip", "trip_conflict"}
+NEW_TABLES = {
+    2: {"import_run", "imported_state", "imported_trip", "trip_conflict"},
+    3: {
+        "eval_run",
+        "segment",
+        "wallbox_session",
+        "charging_segment",
+        "finding",
+        "segment_link",
+    },
+}
+CURRENT = dbmod.SCHEMA_VERSION
 
 
-def _schema_1(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(dbmod, "SCHEMA_VERSION", 1)
-    monkeypatch.setattr(dbmod, "MIGRATIONS", {})
+def _schema(monkeypatch: pytest.MonkeyPatch, version: int) -> None:
+    """The startup check and migrations of the release that wrote `version`."""
+    migrations = {k: v for k, v in dbmod.MIGRATIONS.items() if k <= version}
+    monkeypatch.setattr(dbmod, "SCHEMA_VERSION", version)
+    monkeypatch.setattr(dbmod, "MIGRATIONS", migrations)
 
 
 def _dump(path) -> dict:
@@ -48,25 +61,28 @@ def _dump(path) -> dict:
         conn.close()
 
 
-async def _schema_1_data_set(hass: HomeAssistant):
-    """Record a little with the schema-1 code path, then unload."""
+async def _old_data_set(hass: HomeAssistant, version: int):
+    """Record a little with the code path of an older schema, then unload."""
     with pytest.MonkeyPatch.context() as mp:
-        _schema_1(mp)
+        _schema(mp, version)
         car = add_skoda_vehicle(hass)
         entry = await setup_hub(hass, [vehicle(car.device_id)])
         hass.states.async_set(car.entity_ids[("sensor", "mileage")], "12345")
         await flushed(hass, entry)
         assert await hass.config_entries.async_unload(entry.entry_id)
     before = await hass.async_add_executor_job(_dump, db_path(hass))
-    assert before["user_version"] == 1
-    assert not before["tables"] & NEW_TABLES
+    assert before["user_version"] == version
+    assert not before["tables"] & set().union(
+        *(NEW_TABLES[v] for v in range(version + 1, CURRENT + 1))
+    )
     assert before["observation"] and before["binding"]
     return entry, before
 
 
-async def test_migration_on_start(hass: HomeAssistant) -> None:
-    """T-HIS-04: the hub migrates a schema-1 data set; existing rows unchanged."""
-    entry, before = await _schema_1_data_set(hass)
+@pytest.mark.parametrize("version", [1, 2])
+async def test_migration_on_start(hass: HomeAssistant, version: int) -> None:
+    """T-HIS-04, T-TRP-05: the hub migrates an older data set; rows unchanged."""
+    entry, before = await _old_data_set(hass, version)
 
     assert await hass.config_entries.async_setup(entry.entry_id)
     runtime = entry.runtime_data
@@ -76,18 +92,20 @@ async def test_migration_on_start(hass: HomeAssistant) -> None:
     assert await hass.config_entries.async_unload(entry.entry_id)
 
     after = await hass.async_add_executor_job(_dump, db_path(hass))
-    assert after["user_version"] == 2
+    assert after["user_version"] == CURRENT
     assert after["integrity"] == "ok"
-    assert after["tables"] >= NEW_TABLES
+    assert after["tables"] >= set().union(*NEW_TABLES.values())
     for table in SCHEMA_1_TABLES:
         assert after[table][: len(before[table])] == before[table], table
-    migrated = [row for row in after["meta"] if row[0] == "migrated_to_2"]
-    assert len(migrated) == 1
+    meta = dict(after["meta"])
+    migrated = {k for k in meta if k.startswith("migrated_to_")}
+    assert migrated == {f"migrated_to_{v}" for v in range(version + 1, CURRENT + 1)}
+    assert (meta["generation"], meta["eval_invalid_from"]) == ("1", "all")
 
 
 async def test_migration_fault_and_versions(hass: HomeAssistant) -> None:
-    """T-HIS-04: a failed migration leaves the file unchanged; foreign versions."""
-    await _schema_1_data_set(hass)
+    """T-HIS-04, T-TRP-05: a failed migration leaves the file unchanged."""
+    await _old_data_set(hass, 1)
     path = db_path(hass)
     original = await hass.async_add_executor_job(path.read_bytes)
 
@@ -95,7 +113,7 @@ async def test_migration_fault_and_versions(hass: HomeAssistant) -> None:
         db, _ = Database.open(path, create=False, busy_timeout=1, version="test")
         db.close()
 
-    broken = {2: dbmod.MIGRATIONS[2] + ";CREATE TABLE vehicle (x)"}
+    broken = {**dbmod.MIGRATIONS, CURRENT: "CREATE TABLE vehicle (x)"}
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(dbmod, "MIGRATIONS", broken)
         with pytest.raises(DataSetError, match="migration"):
@@ -103,16 +121,17 @@ async def test_migration_fault_and_versions(hass: HomeAssistant) -> None:
     assert await hass.async_add_executor_job(path.read_bytes) == original
     assert not path.with_name("observations.db-journal").exists()
 
-    await hass.async_add_executor_job(open_db)  # now migrates to 2
-    with pytest.MonkeyPatch.context() as mp:
-        _schema_1(mp)  # the 0.1.0 startup check refuses schema 2
-        with pytest.raises(DataSetError, match="schema"):
-            await hass.async_add_executor_job(open_db)
+    await hass.async_add_executor_job(open_db)  # now migrates to CURRENT
+    for older in range(1, CURRENT):  # 0.1.0 and 0.1.x refuse a newer schema
+        with pytest.MonkeyPatch.context() as mp:
+            _schema(mp, older)
+            with pytest.raises(DataSetError, match="schema"):
+                await hass.async_add_executor_job(open_db)
 
-    def set_version_3() -> None:
-        sqlite3.connect(path).execute("PRAGMA user_version=3").close()
+    def set_newer() -> None:
+        sqlite3.connect(path).execute(f"PRAGMA user_version={CURRENT + 1}").close()
 
-    await hass.async_add_executor_job(set_version_3)
+    await hass.async_add_executor_job(set_newer)
     unchanged = await hass.async_add_executor_job(path.read_bytes)
     with pytest.raises(DataSetError, match="schema"):
         await hass.async_add_executor_job(open_db)
