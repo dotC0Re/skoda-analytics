@@ -3,11 +3,242 @@
     "step": {
       "user": {
         "title": "Škoda Analytics",
-        "description": "Set up the Škoda Analytics hub for this installation. This development version records nothing yet."
+        "description": "A data set already exists in the configuration directory.",
+        "menu_options": {
+          "use_existing": "Use the existing data set",
+          "start_over": "Start over with a new data set"
+        }
+      },
+      "create": {
+        "title": "Create the data set",
+        "description": "Škoda Analytics records the messages of your Škoda vehicles into a local database in the configuration directory. Data that is not recorded cannot be recovered later.\n\nThe vehicle history is protected only by the Home Assistant backup. Set up regular automatic backups (Settings → System → Backups).\n\nSubmit to create the database."
+      },
+      "start_over": {
+        "title": "Start over",
+        "description": "The existing data set is not deleted: it is renamed to observations.<time>.retired.db and stays in future backups until you remove it. A new, empty data set is created. Submit to continue."
+      },
+      "context": {
+        "title": "Context sources",
+        "description": "An outdoor temperature sensor is recommended: the energy model of later releases depends on it, and temperatures not recorded cannot be recovered. Including the wallbox now is recommended; a later inclusion does not act retroactively.",
+        "data": {
+          "temperature": "Outdoor temperature sensors",
+          "include_wallbox": "Include a wallbox",
+          "wallbox_device": "Easee wallbox (proposes its entities)"
+        }
+      },
+      "wallbox": {
+        "title": "Wallbox",
+        "description": "Confirm or change the wallbox entities. The energy counter is required. Attributes of the wallbox are never stored.",
+        "data": {
+          "wallbox_energy_total": "Energy counter",
+          "wallbox_session_energy": "Session energy",
+          "wallbox_power": "Charging power",
+          "wallbox_status": "Status"
+        }
       }
+    },
+    "error": {
+      "unsuitable": "This entity is not suitable for the role (domain, device class, unit or state class).",
+      "required": "The energy counter is required."
     },
     "abort": {
       "single_instance_allowed": "Already configured. Only a single configuration possible."
+    }
+  },
+  "options": {
+    "step": {
+      "context": {
+        "title": "Context sources",
+        "description": "An outdoor temperature sensor is recommended. A wallbox included later does not act retroactively.",
+        "data": {
+          "temperature": "Outdoor temperature sensors",
+          "include_wallbox": "Include a wallbox",
+          "wallbox_device": "Easee wallbox (proposes its entities)"
+        }
+      },
+      "wallbox": {
+        "title": "Wallbox",
+        "description": "Confirm or change the wallbox entities. The energy counter is required. Attributes of the wallbox are never stored.",
+        "data": {
+          "wallbox_energy_total": "Energy counter",
+          "wallbox_session_energy": "Session energy",
+          "wallbox_power": "Charging power",
+          "wallbox_status": "Status"
+        }
+      }
+    },
+    "error": {
+      "unsuitable": "This entity is not suitable for the role (domain, device class, unit or state class).",
+      "required": "The energy counter is required."
+    }
+  },
+  "config_subentries": {
+    "vehicle": {
+      "initiate_flow": {
+        "user": "Add vehicle"
+      },
+      "entry_type": "Vehicle",
+      "step": {
+        "user": {
+          "title": "Add vehicle",
+          "description": "The data set contains vehicles that are not attached.",
+          "menu_options": {
+            "new_vehicle": "Add a new vehicle",
+            "reattach": "Re-attach a vehicle of the data set"
+          }
+        },
+        "new_vehicle": {
+          "title": "Add vehicle",
+          "description": "Select the vehicle device of the Škoda integration and choose a label.",
+          "data": {
+            "device_id": "Škoda vehicle",
+            "label": "Label"
+          }
+        },
+        "reattach": {
+          "title": "Re-attach vehicle",
+          "description": "Select the vehicle of the data set and the Škoda vehicle device it belongs to.",
+          "data": {
+            "vehicle_id": "Vehicle of the data set",
+            "device_id": "Škoda vehicle"
+          }
+        },
+        "consents": {
+          "title": "Roles and consents",
+          "description": "Available roles: {available}\nDisabled roles: {disabled}\nMissing core roles: {missing}\n\nData that is not recorded cannot be recovered later. The vehicle history is protected only by the Home Assistant backup.",
+          "data": {
+            "standard": "Standard: core, charging, range and climate roles",
+            "optional_charging_switch": "Optional: charging switch",
+            "activity": "Activity context: doors, windows, lights, lock, parking position state",
+            "location": "Location: coordinates of the parking position"
+          }
+        },
+        "reconfigure": {
+          "title": "Vehicle",
+          "description": "Change the label and the consents. A revoked consent ends the affected recording from now on; existing data is kept.",
+          "data": {
+            "label": "Label",
+            "standard": "Standard: core, charging, range and climate roles",
+            "optional_charging_switch": "Optional: charging switch",
+            "activity": "Activity context: doors, windows, lights, lock, parking position state",
+            "location": "Location: coordinates of the parking position"
+          }
+        }
+      },
+      "error": {
+        "not_skoda": "This device does not belong to the Škoda integration.",
+        "already_bound": "This Škoda vehicle is already attached to another vehicle."
+      },
+      "abort": {
+        "hub_not_ready": "The hub is not recording yet. Try again in a moment.",
+        "max_vehicles": "At most two vehicles are supported.",
+        "reconfigure_successful": "The vehicle was updated."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "recording_status": {
+        "name": "Recording status",
+        "state": {
+          "recording": "Recording",
+          "backup_paused": "Paused for backup",
+          "degraded": "Degraded",
+          "error": "Error"
+        },
+        "state_attributes": {
+          "last_commit": {
+            "name": "Last commit"
+          },
+          "action_needed": {
+            "name": "Action needed"
+          }
+        }
+      },
+      "source_status": {
+        "name": "Source status",
+        "state": {
+          "ok": "OK",
+          "stale": "Stale",
+          "unavailable": "Unavailable",
+          "unbound": "Unbound"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "self_check_failed": {
+      "message": "Self-check failed, nothing is recorded: {failed}"
+    }
+  },
+  "issues": {
+    "writer_error": {
+      "title": "Recording stopped",
+      "description": "The recorder stopped writing ({reason}). Nothing is recorded until the cause is fixed. The data set is never overwritten or re-initialized automatically. Check the diagnostics; if the data set is missing or damaged, restore it from a backup or start over with a new data set."
+    },
+    "write_stall": {
+      "title": "Nothing written",
+      "description": "Messages are waiting, but nothing has been written for a while. Messages are buffered as long as the queue allows."
+    },
+    "storage_low": {
+      "title": "Storage low",
+      "description": "Free storage is low ({free_mib} MiB) or the database reported a storage error. Free up space; old observations are never deleted automatically."
+    },
+    "data_loss": {
+      "title": "Messages lost",
+      "description": "Messages were discarded or could not be written. The loss is recorded as a gap."
+    },
+    "backup_consistency": {
+      "title": "Backup consistency not assured",
+      "description": "The recorder could not pause for a backup, or the pause lasted too long. The consistency of the database in that backup is not assured."
+    },
+    "untested_version": {
+      "title": "Untested Home Assistant version",
+      "description": "This Home Assistant version is not in the support matrix of Škoda Analytics. Recording continues because the self-check passed."
+    },
+    "source_unavailable": {
+      "title": "Vehicle source unavailable",
+      "description": "The core roles of {vehicle} have been missing or unavailable for a while, or the Škoda integration is not loaded. Other roles continue to be recorded."
+    },
+    "silence": {
+      "title": "No messages from the vehicle",
+      "description": "Home Assistant has not reported the core roles of {vehicle} for longer than expected. This is no proof of a vehicle or recorder failure."
+    },
+    "unknown_roles": {
+      "title": "New vehicle roles",
+      "description": "The Škoda integration provides roles for {vehicle} that the role table does not know: {roles}. They are not recorded until a new release includes them."
+    },
+    "unclear_binding": {
+      "title": "Unclear binding",
+      "description": "Some entities of {vehicle} could not be bound clearly and are suspended: {entities}. Other roles continue to be recorded."
+    },
+    "vanished_roles": {
+      "title": "Roles vanished",
+      "description": "Bound roles of {vehicle} are no longer provided: {roles}."
+    },
+    "unknown_attributes": {
+      "title": "New attributes",
+      "description": "Roles of {vehicle} report attributes that are not on the allowlist (names and types only): {attributes}. They are not stored."
+    },
+    "implausible_soc": {
+      "title": "Implausible state of charge",
+      "description": "{vehicle} reported a state of charge outside 0–100 %. The raw value is stored unchanged."
+    },
+    "odometer_decrease": {
+      "title": "Odometer went backwards",
+      "description": "The mileage of {vehicle} decreased. The raw value is stored unchanged."
+    },
+    "counter_reset": {
+      "title": "Wallbox counter reset",
+      "description": "The wallbox energy counter decreased. The raw value is stored; evaluations treat it as a new meter epoch."
+    },
+    "wallbox_unavailable": {
+      "title": "Wallbox counter unavailable",
+      "description": "The wallbox energy counter has been missing or unavailable for a while. Vehicle roles are not affected."
+    },
+    "context_unavailable": {
+      "title": "Context source unavailable",
+      "description": "Selected context sources are gone, disabled or no longer suitable: {roles}. Check the hub options."
     }
   }
 }

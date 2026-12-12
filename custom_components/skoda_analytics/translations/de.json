@@ -3,11 +3,242 @@
     "step": {
       "user": {
         "title": "Škoda Analytics",
-        "description": "Richte den Škoda-Analytics-Hub für diese Installation ein. Diese Entwicklungsversion zeichnet noch nichts auf."
+        "description": "Im Konfigurationsverzeichnis gibt es bereits einen Datenbestand.",
+        "menu_options": {
+          "use_existing": "Vorhandenen Datenbestand verwenden",
+          "start_over": "Mit einem neuen Datenbestand neu beginnen"
+        }
+      },
+      "create": {
+        "title": "Datenbestand anlegen",
+        "description": "Škoda Analytics zeichnet die Meldungen deiner Škoda-Fahrzeuge in eine lokale Datenbank im Konfigurationsverzeichnis auf. Nicht aufgezeichnete Daten lassen sich später nicht nachholen.\n\nDie Fahrzeughistorie ist nur durch das Home-Assistant-Backup geschützt. Richte regelmäßige automatische Backups ein (Einstellungen → System → Backups).\n\nAbsenden legt die Datenbank an."
+      },
+      "start_over": {
+        "title": "Neu beginnen",
+        "description": "Der vorhandene Datenbestand wird nicht gelöscht: Er wird in observations.<Zeit>.retired.db umbenannt und bleibt in künftigen Backups, bis du ihn entfernst. Ein neuer, leerer Datenbestand wird angelegt. Absenden fährt fort."
+      },
+      "context": {
+        "title": "Kontextquellen",
+        "description": "Ein Außentemperatursensor wird empfohlen: Das Energiemodell späterer Versionen hängt davon ab, und nicht aufgezeichnete Temperaturen lassen sich nicht nachholen. Die Wallbox jetzt einzubinden wird empfohlen; eine spätere Einbindung wirkt nicht rückwirkend.",
+        "data": {
+          "temperature": "Außentemperatursensoren",
+          "include_wallbox": "Wallbox einbinden",
+          "wallbox_device": "Easee-Wallbox (schlägt ihre Entitäten vor)"
+        }
+      },
+      "wallbox": {
+        "title": "Wallbox",
+        "description": "Bestätige oder ändere die Entitäten der Wallbox. Der Energiezähler ist erforderlich. Attribute der Wallbox werden nie gespeichert.",
+        "data": {
+          "wallbox_energy_total": "Energiezähler",
+          "wallbox_session_energy": "Ladesitzungsenergie",
+          "wallbox_power": "Ladeleistung",
+          "wallbox_status": "Status"
+        }
       }
     },
+    "error": {
+      "unsuitable": "Diese Entität passt nicht zur Rolle (Domäne, Geräteklasse, Einheit oder State-Class).",
+      "required": "Der Energiezähler ist erforderlich."
+    },
     "abort": {
-      "single_instance_allowed": "Bereits eingerichtet. Nur eine einzige Konfiguration möglich."
+      "single_instance_allowed": "Bereits eingerichtet. Nur eine einzige Konfiguration ist möglich."
+    }
+  },
+  "options": {
+    "step": {
+      "context": {
+        "title": "Kontextquellen",
+        "description": "Ein Außentemperatursensor wird empfohlen. Eine später eingebundene Wallbox wirkt nicht rückwirkend.",
+        "data": {
+          "temperature": "Außentemperatursensoren",
+          "include_wallbox": "Wallbox einbinden",
+          "wallbox_device": "Easee-Wallbox (schlägt ihre Entitäten vor)"
+        }
+      },
+      "wallbox": {
+        "title": "Wallbox",
+        "description": "Bestätige oder ändere die Entitäten der Wallbox. Der Energiezähler ist erforderlich. Attribute der Wallbox werden nie gespeichert.",
+        "data": {
+          "wallbox_energy_total": "Energiezähler",
+          "wallbox_session_energy": "Ladesitzungsenergie",
+          "wallbox_power": "Ladeleistung",
+          "wallbox_status": "Status"
+        }
+      }
+    },
+    "error": {
+      "unsuitable": "Diese Entität passt nicht zur Rolle (Domäne, Geräteklasse, Einheit oder State-Class).",
+      "required": "Der Energiezähler ist erforderlich."
+    }
+  },
+  "config_subentries": {
+    "vehicle": {
+      "initiate_flow": {
+        "user": "Fahrzeug hinzufügen"
+      },
+      "entry_type": "Fahrzeug",
+      "step": {
+        "user": {
+          "title": "Fahrzeug hinzufügen",
+          "description": "Der Datenbestand enthält Fahrzeuge, die nicht angebunden sind.",
+          "menu_options": {
+            "new_vehicle": "Neues Fahrzeug hinzufügen",
+            "reattach": "Fahrzeug aus dem Datenbestand wieder anbinden"
+          }
+        },
+        "new_vehicle": {
+          "title": "Fahrzeug hinzufügen",
+          "description": "Wähle das Fahrzeuggerät der Škoda-Integration und eine Bezeichnung.",
+          "data": {
+            "device_id": "Škoda-Fahrzeug",
+            "label": "Bezeichnung"
+          }
+        },
+        "reattach": {
+          "title": "Fahrzeug wieder anbinden",
+          "description": "Wähle das Fahrzeug aus dem Datenbestand und das zugehörige Škoda-Fahrzeuggerät.",
+          "data": {
+            "vehicle_id": "Fahrzeug aus dem Datenbestand",
+            "device_id": "Škoda-Fahrzeug"
+          }
+        },
+        "consents": {
+          "title": "Rollen und Einwilligungen",
+          "description": "Verfügbare Rollen: {available}\nDeaktivierte Rollen: {disabled}\nFehlende Kernrollen: {missing}\n\nNicht aufgezeichnete Daten lassen sich später nicht nachholen. Die Fahrzeughistorie ist nur durch das Home-Assistant-Backup geschützt.",
+          "data": {
+            "standard": "Standard: Kern-, Lade-, Reichweiten- und Klimarollen",
+            "optional_charging_switch": "Optional: Ladeschalter",
+            "activity": "Aktivitätskontext: Türen, Fenster, Licht, Schloss, Zustand der Parkposition",
+            "location": "Standort: Koordinaten der Parkposition"
+          }
+        },
+        "reconfigure": {
+          "title": "Fahrzeug",
+          "description": "Ändere Bezeichnung und Einwilligungen. Eine widerrufene Einwilligung beendet die betroffene Aufzeichnung ab jetzt; vorhandene Daten bleiben erhalten.",
+          "data": {
+            "label": "Bezeichnung",
+            "standard": "Standard: Kern-, Lade-, Reichweiten- und Klimarollen",
+            "optional_charging_switch": "Optional: Ladeschalter",
+            "activity": "Aktivitätskontext: Türen, Fenster, Licht, Schloss, Zustand der Parkposition",
+            "location": "Standort: Koordinaten der Parkposition"
+          }
+        }
+      },
+      "error": {
+        "not_skoda": "Dieses Gerät gehört nicht zur Škoda-Integration.",
+        "already_bound": "Dieses Škoda-Fahrzeug ist bereits an ein anderes Fahrzeug angebunden."
+      },
+      "abort": {
+        "hub_not_ready": "Der Hub zeichnet noch nicht auf. Versuche es gleich noch einmal.",
+        "max_vehicles": "Es werden höchstens zwei Fahrzeuge unterstützt.",
+        "reconfigure_successful": "Das Fahrzeug wurde aktualisiert."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "recording_status": {
+        "name": "Aufzeichnungsstatus",
+        "state": {
+          "recording": "Zeichnet auf",
+          "backup_paused": "Für Backup pausiert",
+          "degraded": "Eingeschränkt",
+          "error": "Fehler"
+        },
+        "state_attributes": {
+          "last_commit": {
+            "name": "Letzter Commit"
+          },
+          "action_needed": {
+            "name": "Handlung nötig"
+          }
+        }
+      },
+      "source_status": {
+        "name": "Quellenstatus",
+        "state": {
+          "ok": "OK",
+          "stale": "Veraltet",
+          "unavailable": "Nicht verfügbar",
+          "unbound": "Nicht gebunden"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "self_check_failed": {
+      "message": "Selbsttest fehlgeschlagen, es wird nichts aufgezeichnet: {failed}"
+    }
+  },
+  "issues": {
+    "writer_error": {
+      "title": "Aufzeichnung gestoppt",
+      "description": "Der Recorder schreibt nicht mehr ({reason}). Bis die Ursache behoben ist, wird nichts aufgezeichnet. Der Datenbestand wird nie automatisch überschrieben oder neu angelegt. Prüfe die Diagnose; fehlt der Datenbestand oder ist er beschädigt, stelle ihn aus einem Backup wieder her oder beginne mit einem neuen Datenbestand."
+    },
+    "write_stall": {
+      "title": "Nichts geschrieben",
+      "description": "Meldungen warten, aber seit einer Weile wurde nichts geschrieben. Meldungen werden gepuffert, solange die Warteschlange reicht."
+    },
+    "storage_low": {
+      "title": "Speicher knapp",
+      "description": "Der freie Speicher ist knapp ({free_mib} MiB) oder die Datenbank meldete einen Speicherfehler. Schaffe Platz; alte Beobachtungen werden nie automatisch gelöscht."
+    },
+    "data_loss": {
+      "title": "Meldungen verloren",
+      "description": "Meldungen wurden verworfen oder konnten nicht geschrieben werden. Der Verlust ist als Lücke vermerkt."
+    },
+    "backup_consistency": {
+      "title": "Backup-Konsistenz nicht gesichert",
+      "description": "Der Recorder konnte für ein Backup nicht pausieren, oder die Pause dauerte zu lange. Die Konsistenz der Datenbank in diesem Backup ist nicht gesichert."
+    },
+    "untested_version": {
+      "title": "Ungetestete Home-Assistant-Version",
+      "description": "Diese Home-Assistant-Version steht nicht in der Support-Matrix von Škoda Analytics. Die Aufzeichnung läuft weiter, weil der Selbsttest bestanden ist."
+    },
+    "source_unavailable": {
+      "title": "Fahrzeugquelle nicht verfügbar",
+      "description": "Die Kernrollen von {vehicle} fehlen oder sind seit einer Weile nicht verfügbar, oder die Škoda-Integration ist nicht geladen. Andere Rollen werden weiter aufgezeichnet."
+    },
+    "silence": {
+      "title": "Keine Meldungen vom Fahrzeug",
+      "description": "Home Assistant hat die Kernrollen von {vehicle} länger als erwartet nicht gemeldet. Das beweist keinen Fahrzeug- oder Recorderfehler."
+    },
+    "unknown_roles": {
+      "title": "Neue Fahrzeugrollen",
+      "description": "Die Škoda-Integration liefert für {vehicle} Rollen, die die Rollentabelle nicht kennt: {roles}. Sie werden erst aufgezeichnet, wenn eine neue Version sie aufnimmt."
+    },
+    "unclear_binding": {
+      "title": "Unklare Bindung",
+      "description": "Einige Entitäten von {vehicle} ließen sich nicht eindeutig binden und sind ausgesetzt: {entities}. Andere Rollen werden weiter aufgezeichnet."
+    },
+    "vanished_roles": {
+      "title": "Rollen verschwunden",
+      "description": "Gebundene Rollen von {vehicle} werden nicht mehr geliefert: {roles}."
+    },
+    "unknown_attributes": {
+      "title": "Neue Attribute",
+      "description": "Rollen von {vehicle} melden Attribute, die nicht auf der Allowlist stehen (nur Namen und Typen): {attributes}. Sie werden nicht gespeichert."
+    },
+    "implausible_soc": {
+      "title": "Unplausibler Ladestand",
+      "description": "{vehicle} meldete einen Ladestand außerhalb von 0–100 %. Der Rohwert ist unverändert gespeichert."
+    },
+    "odometer_decrease": {
+      "title": "Kilometerstand rückwärts",
+      "description": "Der Kilometerstand von {vehicle} ist gesunken. Der Rohwert ist unverändert gespeichert."
+    },
+    "counter_reset": {
+      "title": "Wallbox-Zähler zurückgesetzt",
+      "description": "Der Energiezähler der Wallbox ist gesunken. Der Rohwert ist gespeichert; Auswertungen behandeln das als neue Zählerepoche."
+    },
+    "wallbox_unavailable": {
+      "title": "Wallbox-Zähler nicht verfügbar",
+      "description": "Der Energiezähler der Wallbox fehlt oder ist seit einer Weile nicht verfügbar. Fahrzeugrollen sind nicht betroffen."
+    },
+    "context_unavailable": {
+      "title": "Kontextquelle nicht verfügbar",
+      "description": "Ausgewählte Kontextquellen sind verschwunden, deaktiviert oder passen nicht mehr: {roles}. Prüfe die Optionen des Hubs."
     }
   }
 }

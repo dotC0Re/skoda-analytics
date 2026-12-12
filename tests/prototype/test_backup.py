@@ -19,7 +19,7 @@ from prototype.capture import Capture, ObsQueue
 from prototype.roles import Consent
 from prototype.writer import Writer
 
-from .synthetic import add_skoda_vehicle
+from ..synthetic import add_skoda_vehicle
 
 
 async def _writer(hass: HomeAssistant, path: Path, **kwargs) -> tuple[Writer, dict]:

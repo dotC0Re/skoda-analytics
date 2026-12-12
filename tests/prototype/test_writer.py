@@ -13,7 +13,7 @@ from prototype.capture import Capture, ObsQueue
 from prototype.roles import Consent
 from prototype.writer import Writer, connect, startup_check
 
-from .synthetic import VIN_B, add_easee_charger, add_skoda_vehicle
+from ..synthetic import VIN_B, add_easee_charger, add_skoda_vehicle
 
 INSERT = (
     "INSERT INTO observation (session_no, ordinal, binding_id, kind, value_num,"

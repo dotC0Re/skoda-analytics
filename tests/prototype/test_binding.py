@@ -10,7 +10,7 @@ from prototype.binding import bind_vehicle, bind_wallbox, propose_easee
 from prototype.roles import Consent
 from scripts.check_private_data import vin_check_digit_valid
 
-from .synthetic import (
+from ..synthetic import (
     EASEE_PRODUCT_ID,
     VIN_A,
     VIN_B,

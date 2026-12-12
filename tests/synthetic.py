@@ -10,10 +10,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry, MockModule, mock_integration
+
+
+def _loaded_source(hass: HomeAssistant, domain: str, **kwargs: Any) -> MockConfigEntry:
+    """A loaded config entry of a mocked source integration (no real import)."""
+    mock_integration(hass, MockModule(domain))
+    entry = MockConfigEntry(domain=domain, **kwargs)
+    entry.add_to_hass(hass)
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    return entry
+
 
 VIN_A = "TMBSYNTH0EL000001"
 VIN_B = "TMBSYNTH0EL000002"
@@ -202,8 +213,7 @@ def _add_device(
     disabled: frozenset[tuple[str, str]],
     extra_attributes: dict[str, Any] | None = None,
 ) -> Device:
-    entry = MockConfigEntry(domain=platform, title=name, unique_id=identifier)
-    entry.add_to_hass(hass)
+    entry = _loaded_source(hass, platform, title=name, unique_id=identifier)
     device = dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(platform, identifier)},
@@ -270,3 +280,24 @@ def add_easee_charger(hass: HomeAssistant, name: str = "synthetic_charger") -> D
         disabled=frozenset(),
         extra_attributes=EASEE_ATTRIBUTES,
     )
+
+
+def add_temperature_sensor(hass: HomeAssistant, name: str = "synthetic_outdoor") -> str:
+    """Register an outdoor temperature sensor of some weather integration."""
+    entry = _loaded_source(hass, "synthetic_weather", title=name)
+    reg = er.async_get(hass).async_get_or_create(
+        "sensor",
+        "synthetic_weather",
+        name,
+        suggested_object_id=name,
+        config_entry=entry,
+        original_device_class="temperature",
+        unit_of_measurement="°C",
+        capabilities={"state_class": "measurement"},
+    )
+    hass.states.async_set(
+        reg.entity_id,
+        "7.5",
+        {"unit_of_measurement": "°C", "device_class": "temperature"},
+    )
+    return reg.entity_id

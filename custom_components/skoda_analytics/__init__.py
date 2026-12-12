@@ -1,21 +1,71 @@
-"""Škoda Analytics: passive recorder for Škoda vehicles.
+"""Škoda Analytics: passive recorder for Škoda vehicles (Recorder 0.1).
 
-Phase 0 skeleton: the hub config entry loads and unloads without doing
-anything. The runtime object, writer and database follow with Recorder 0.1
-(docs/specification.md, chapters 2 to 9).
+The hub config entry owns the data set, the writer and the runtime object;
+vehicles are config subentries (ARC-02, ARC-03).
 """
 
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryError
+from homeassistant.loader import async_get_integration
+
+from . import const
+from .const import DOMAIN
+from .runtime import Runtime, self_check
+
+PLATFORMS = [Platform.SENSOR]
+
+type SkodaAnalyticsConfigEntry = ConfigEntry[Runtime]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up the hub."""
+def _signature(entry: ConfigEntry) -> tuple:
+    """Configuration that requires new bindings: options and vehicles."""
+    return (
+        repr(sorted(entry.options.items())),
+        tuple(
+            sorted(
+                (s.subentry_id, repr(sorted(s.data.items())))
+                for s in entry.subentries.values()
+            )
+        ),
+    )
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: SkodaAnalyticsConfigEntry
+) -> bool:
+    """Set up the hub: self-check, writer, capture, status entities."""
+    if failed := self_check():
+        raise ConfigEntryError(
+            translation_domain=DOMAIN,
+            translation_key="self_check_failed",
+            translation_placeholders={"failed": ", ".join(failed)},
+        )
+    integration = await async_get_integration(hass, DOMAIN)
+    runtime = Runtime(hass, entry, const.DEFAULT_PARAMS, str(integration.version))
+    runtime.signature = _signature(entry)
+    entry.runtime_data = runtime
+    await runtime.async_start()
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload the hub."""
-    return True
+async def _async_update_listener(
+    hass: HomeAssistant, entry: SkodaAnalyticsConfigEntry
+) -> None:
+    """Reload on changed options or vehicles; not on data written by the runtime."""
+    if entry.runtime_data.signature != _signature(entry):
+        await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_unload_entry(
+    hass: HomeAssistant, entry: SkodaAnalyticsConfigEntry
+) -> bool:
+    """Unload the hub: stop accepting, flush, close the session (WRT-06)."""
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    await entry.runtime_data.async_stop()
+    return unloaded

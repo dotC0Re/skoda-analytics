@@ -19,7 +19,7 @@ from prototype.capture import (
 )
 from prototype.roles import Consent
 
-from .synthetic import add_easee_charger, add_skoda_vehicle
+from ..synthetic import add_easee_charger, add_skoda_vehicle
 
 
 def _start(
