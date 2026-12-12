@@ -26,13 +26,15 @@ Pulled forward by the owner on 2026-12-12; own operation continues in
 parallel (see deviations). Part B requires an implementation specification
 refined on real data before any code (chapter 0), so the order is:
 
-1. Real data, read-only and aggregated: the Home Assistant history of the
+1. Done: real data, read-only and aggregated: the Home Assistant history of the
    bound roles on R (coverage, rates per window, attributes, truncation
    risk), and the format of a MyŠkoda trip export provided by the owner.
    Raw data and the export stay outside the repository.
-2. Implementation specification `docs/spec-0.1.x.md`: schema 2 and its
-   migration (DBS-06), storage of imported history and trips, the import
-   path in the UI (HIS-03), windows and limits (HIS-02), tests T-HIS-01..03.
+2. Implementation specification [`spec-0.1.x.md`](spec-0.1.x.md), draft of
+   2026-12-12 with the owner decisions F-15 to F-18: schema 2 and its
+   migration (DBS-06), storage of imported history and trips, upload of the
+   MyŠkoda export, windows and limits (HIS-02), tests T-HIS-01..06.
+   Waiting for the owner's review.
 3. Implementation in small steps, all T-HIS tests of place P, migration test
    on a copy of a realistic data set.
 4. Release and update on R with the owner's approval (QAS-06), after a
