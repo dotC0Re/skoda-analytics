@@ -1,0 +1,14 @@
+# Install with `pre-commit install`; the same checks run in CI (validate.yml).
+repos:
+  - repo: local
+    hooks:
+      - id: check-private-data
+        name: Reject real identifiers (SEC-06)
+        entry: python scripts/check_private_data.py
+        language: system
+        types: [text]
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+      - id: ruff-format

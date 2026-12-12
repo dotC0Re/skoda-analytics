@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Škoda Analytics",
+        "description": "Richte den Škoda-Analytics-Hub für diese Installation ein. Diese Entwicklungsversion zeichnet noch nichts auf."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Bereits eingerichtet. Nur eine einzige Konfiguration möglich."
+    }
+  }
+}

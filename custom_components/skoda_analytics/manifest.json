@@ -1,0 +1,15 @@
+{
+  "domain": "skoda_analytics",
+  "name": "Škoda Analytics",
+  "after_dependencies": ["skoda"],
+  "codeowners": ["@dotC0Re"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/dotC0Re/skoda-analytics",
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/dotC0Re/skoda-analytics/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.0.1"
+}

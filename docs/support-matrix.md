@@ -1,0 +1,52 @@
+# Support matrix
+
+Only combinations that were actually tested are committed to (SRC-09). The
+matrix is kept per Home Assistant minor version: patch releases of a tested
+minor version count as tested (D-26).
+
+## Target
+
+| Component | Target | Reference installation (23.1) |
+|---|---|---|
+| Home Assistant Core | 2026.12.x | 2026.12.2 |
+| Home Assistant OS | – | 18.4 |
+| Python | 3.14 (Core 2026.12 needs ≥ 3.14.2) | 3.14.10 |
+| SQLite | ≥ 3.37 (STRICT tables, DBS-02) | 3.53.4 |
+| Storage | Local, configuration directory | Local |
+
+## Tested combinations
+
+| Home Assistant | Python | SQLite | Release | Result |
+|---|---|---|---|---|
+| – | – | – | – | No release yet; Recorder 0.1 is not implemented. |
+
+## Test helpers (QAS-01, D-21)
+
+Checked on 2026-12-12:
+
+- `pytest-homeassistant-custom-component`: latest release 0.13.375, pins
+  Home Assistant 2026.10.4 – not usable for the target minor version.
+- `pytest-homeassistant`: published by Home Assistant Core from
+  `packages/pytest-homeassistant` of the Core repository, versioned with Core.
+  Release 2026.12.2 pins `homeassistant==2026.12.2`. Licence Apache-2.0
+  (notice shipped in the package).
+
+Decision: the tests use `pytest-homeassistant==2026.12.2`, which provides the
+helpers from the Core tag of the target version. No generator script is
+needed (see the deviation in `docs/roadmap.md`).
+
+Pinned in `requirements_test.txt`:
+
+| Package | Version |
+|---|---|
+| `homeassistant` | 2026.12.2 |
+| `pytest-homeassistant` | 2026.12.2 (pins pytest 9.2.0, pytest-asyncio 1.5.0) |
+| `ruff` | 0.17.7 |
+
+Tests run on Linux only: in CI on `ubuntu-latest` with Python 3.14, locally in
+a throwaway `python:3.14` Docker container (`scripts/check.ps1`). No Home
+Assistant instance is started (F-11).
+
+On each new Home Assistant minor version: pin the matching
+`pytest-homeassistant` and `homeassistant`, run the contract tests (T-SRC-08)
+and add a row above only for passed combinations.

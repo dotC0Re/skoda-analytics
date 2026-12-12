@@ -1,0 +1,5 @@
+# Test helpers from Home Assistant Core for the target version (D-21,
+# docs/support-matrix.md); pytest-homeassistant pins pytest and its plugins.
+homeassistant==2026.12.2
+pytest-homeassistant==2026.12.2
+ruff==0.17.7

@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# Local private-data denylist (SEC-06); never commit it
+.private-denylist
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

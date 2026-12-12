@@ -1,0 +1,1268 @@
+# Škoda Analytics – Specification
+
+| | |
+|---|---|
+| **Version** | 3.0 (document version, independent of the software version) |
+| **Date** | 2026-12-12 |
+| **Status** | Binding specification for development. No software has been implemented or released yet. All decisions are made (chapter 22). Assumptions about the target platform were verified against the source code of Home Assistant Core 2026.12.2 and on the reference installation (23.1). |
+| **Integration domain** | `skoda_analytics` |
+| **Target platform** | Home Assistant Core 2026.12.x on Home Assistant OS, local storage (support matrix: SRC-09) |
+| **Scope of use** | Private use; one vehicle, optionally a second |
+| **Reference vehicle** | Škoda Elroq 85, nominal 77 kWh usable (model assumption) |
+| **Language** | Everything in the repository is English. The user interface is English with a German localization. |
+
+**Contents**
+
+- 0 Conventions · 1 Foundations
+- **Part A – Recorder 0.1:** 2 Architecture · 3 Setup and sources · 4 Capture · 5 Write path · 6 Sessions and coverage · 7 Database · 8 Backup and restore · 9 Operation and monitoring · 10 Privacy and security · 11 Parameters · 12 Quality assurance
+- **Part B – Later releases:** 13 History import · 14 Analysis foundation · 15 Trips and charging · 16 Energy and SoC · 17 Logbook and corrections · 18 Statistics · 19 Driver assignment
+- **Part C – Release and evidence:** 20 Releases · 21 Test catalogue · 22 Decisions · 23 Status and risks · 24 Glossary · 25 References · 26 Change history
+
+---
+
+## 0 Conventions
+
+**ID scheme**
+
+| Kind | Format | Example | Rule |
+|---|---|---|---|
+| Requirement | `ARE-NN` | `WRT-03` | One area code (three letters) per chapter, numbered with two digits |
+| Test | `T-ARE-NN` | `T-WRT-03` | Code of the area mainly tested; numbers independent of requirement numbers |
+| Parameter | `PAR-NN` + name | `PAR-09 backup_pause_max` | All initial values only in chapter 11 |
+| Owner decision | `F-NN` | `F-01` | Confirmed by the owner (22.1); marked [F-NN] in the text |
+| Developer decision | `D-NN` | `D-04` | Made, justified, revisable; marked [D-NN] |
+| Risk | `R-NN` | `R-01` | Known risk with its handling (23.3) |
+
+| Code | Chapter | Code | Chapter |
+|---|---|---|---|
+| GRD | 1 Foundations | OPS | 9 Operation and monitoring |
+| ARC | 2 Architecture | SEC | 10 Privacy and security |
+| SRC | 3 Setup and sources | QAS | 12 Quality assurance |
+| CAP | 4 Capture | HIS | 13 History import |
+| WRT | 5 Write path | ANA | 14 Analysis foundation |
+| COV | 6 Sessions and coverage | TRP | 15 Trips and charging |
+| DBS | 7 Database | ENE | 16 Energy and SoC |
+| BAK | 8 Backup and restore | LOG | 17 Logbook and corrections |
+| | | STA | 18 Statistics |
+| | | DRV | 19 Driver assignment |
+
+**Obligation**
+
+- Requirements are binding (MUST) for their functional area unless marked *SHOULD*, *MAY* or *optional*. Optional functions are not a release condition and are only tested if implemented.
+- Part A is the binding implementation specification for Recorder 0.1. Part B is binding for the respective function but not a precondition for the recorder; technical details are decided on real data, without speculative components or tables. Before a Part B release is implemented, its requirements are refined into an implementation specification of their own.
+- Content marked *informative* (e.g. schema draft, package layout) is a proposal; the corresponding requirements are binding.
+
+**Places of verification** (used in chapters 12 and 21)
+
+| Code | Place | Allowed |
+|---|---|---|
+| P | In-process tests (pytest) against the real state machine and registries of the target version, without a running Home Assistant instance | Everything, including fault injection and simulated vehicles |
+| R | The reference installation: the owner's production Home Assistant, which is also the only running instance (F-11) | Observing, reading through the public API, downloading diagnostics, regular backups. No injected states on real entities, no fault injection, no direct database access (D-25). Installation, update and restart only with the owner's approval each time (F-12) |
+
+---
+
+## 1 Foundations
+
+### 1.1 Product goal
+
+Škoda Analytics is a standalone custom integration for Home Assistant, distributed through the Marketplace (formerly HACS), for the passive, permanent capture of vehicle data. A logbook, SoC reconstruction, consumption and charging analysis, driver assignment and long-term comparisons build on it. Own public repository, local data storage, MIT licence [F-07, F-10]; third-party code only in accordance with its licence.
+
+### 1.2 Out of scope
+
+Not part of the product:
+
+- Changes to Home Assistant Core or to the official Škoda integration.
+- Mandatory hardware, smartphone/companion app, additional containers or services, a mandatory cloud, mandatory AI.
+- Active manufacturer queries, vehicle control, direct vehicle access (GRD-03).
+- Its own data export or its own backup and restore functions (chapter 8).
+- High availability, complete loss accounting, guaranteed recovery time, gap-free vehicle telemetry.
+- A logbook certified for tax purposes.
+- Commitments for untested combinations of Home Assistant, Python, SQLite or storage (SRC-09).
+- A separate Home Assistant instance for development or testing (F-11).
+
+### 1.3 Proportionality
+
+Simple, reliable and comprehensive recording takes precedence over maximum fault tolerance.
+
+| Acceptable residual risks | Not acceptable |
+|---|---|
+| Individual lost messages | Unnoticed permanent recording failures |
+| Gaps caused by restarts | Avoidable mix-ups of vehicles |
+| Data loss since the last successful Home Assistant backup | Silent overwriting of existing data |
+| A full restore of Home Assistant is not rehearsed (R-07) | Untested code on the reference installation (F-13) |
+
+Faults should become visible locally and promptly. If Home Assistant fails completely, information is only possible after it is back.
+
+### 1.4 Principles
+
+- **GRD-01 Unattended operation:** After setup, the basic functions run unattended for months. Recoverable faults are handled automatically; faults that need action are reported promptly. No claim to gap-free telemetry or complete fault detection.
+- **GRD-02 No mandatory maintenance:** Manual, authorized and reversible corrections remain possible. Neither data maintenance nor driver assignment is mandatory.
+- **GRD-03 Passive access:** Only passive public Home Assistant interfaces. No manufacturer queries, no `update_entity`, no service calls to vehicle or wallbox entities, no credentials, no OBD/CAN, no mandatory cloud.
+- **GRD-04 Evidence-based statements:** Observations, derivations, estimates and manual entries are kept apart; "unknown" instead of false precision. No unsupported live routes, trip times, recuperation, state of health, climate energy or charging losses.
+- **GRD-05 Store first, interpret later:** Raw data is stored permanently, never overwritten and never deleted or condensed automatically. Improved algorithms can re-evaluate existing evidence.
+- **GRD-06 No real data in the repository:** Trips, trip counts, distances, periods, positions and the other recorded data are the product's subject: the integration captures, imports, stores and evaluates them on the user's installation (logbook, statistics). What never enters the public repository, its issues, test fixtures, logs or documentation is real data of a real person or vehicle: no VIN, licence plate, coordinates, zone names, addresses, real trip lists or their counts, distances and periods, charger or site identifiers, tokens or details of the owner's home. Test data is synthetic and may cover all of these fields. Findings from the owner's data enter the repository only as aggregated, anonymous statements.
+
+---
+
+# Part A – Recorder 0.1
+
+## 2 Architecture
+
+```mermaid
+flowchart LR
+  S[Official Škoda integration] -->|state events| A[Adapter in the event loop: binding, copy, ordinal]
+  K[Context sources: wallbox, outdoor temperature] -->|state events| A
+  A -->|put_nowait| Q[Bounded data queue]
+  C[Control channel: pause, stop] --> W
+  Q --> W[Writer thread with its own connection]
+  W --> D[(observations.db)]
+  D --> B[Regular Home Assistant backup]
+  W -->|call_soon_threadsafe| H[Status, repair issues, diagnostics]
+  O[Periodic check] --> H
+  D -. confirmed inputs from 0.2 .-> P[Replaceable evaluation]
+```
+
+**ARC-01 One primary database:** One authoritative SQLite primary database `observations.db` per installation with exactly one owner for writing and migration (the writer). Recorder 0.1 contains no analysis projections. Later projections must not require an atomic transaction across the authority boundary. A second database only with demonstrated need (T-ARC-03).
+
+**ARC-02 Configuration model [F-01]:** One config entry ("hub") per installation owns the database, the writer, the installation-wide status entity and the context sources (SRC-10). Each vehicle is a config subentry of the hub; at most two active vehicles. Consents and options are managed per vehicle. Supported environment: one Home Assistant process per data set.
+
+**ARC-03 Runtime object:** A small runtime object (in the hub's `entry.runtime_data`) manages vehicles, bindings, listeners, writer, queue, control channel and status. It is created with the setup of the hub and ends with its unload. Standard library and Home Assistant standard functions only; no broker, ORM, supervisor framework, generic journal or pre-built extension architecture.
+
+**ARC-04 Threading contract**
+
+| Context | May | Must not |
+|---|---|---|
+| Home Assistant event loop | Listener callbacks, copying, ordinal assignment, `put_nowait`, status entities, repair issues, timers | Blocking I/O, SQLite access, blocking waits on the writer |
+| Writer thread | Exclusive ownership of the SQLite connection; write batches; report status as an immutable snapshot via `hass.loop.call_soon_threadsafe` | Call Home Assistant APIs, modify event loop objects |
+
+- Control commands (pause, stop) use a control channel of their own (`threading.Event` or state variables), never the data queue, so they also work when the queue is full [D-05].
+- If the event loop waits for the writer, it does so only through awaitable futures with a timeout.
+- The writer is a daemon thread; on shutdown it is joined through an executor job with a timeout, never in the event loop [D-11].
+- Recording and later evaluation preserve the responsiveness of Home Assistant. No hard process isolation, no additional backup instance.
+
+**ARC-05 Package and dependencies [D-09]:** No external Python dependencies (`requirements` empty). `manifest.json`: `after_dependencies: ["skoda"]`, `iot_class: "calculated"`, `config_flow: true`, `integration_type: "hub"`. `hacs.json` is required for Marketplace updates (QAS-05). Translations in English (source) and German for the config flow, repair issues and entities.
+
+*Package layout (informative)*
+
+| File | Responsibility |
+|---|---|
+| `__init__.py` | Setup/unload of the hub and the subentries, runtime lifecycle |
+| `config_flow.py` | Hub flow, vehicle subentry flow, options (consents, context sources) |
+| `roles.py` | Static, versioned role table, attribute allowlists, known exclusions |
+| `adapter.py` | Binding, listeners, copying, ordinal assignment |
+| `writer.py` | Writer thread, batching, error classes, pause |
+| `db.py`, `schema.sql` | Schema, startup check, PRAGMAs |
+| `backup.py` | Home Assistant backup platform (`async_pre_backup`, `async_post_backup`) |
+| `monitor.py` | Periodic check, status derivation, repair issues |
+| `sensor.py`, `diagnostics.py` | Status entities, redacted diagnostics |
+| `blueprints/automation/skoda_analytics/status_notify.yaml` | Optional blueprint (import by URL) |
+
+## 3 Setup and sources
+
+**SRC-01 Hub and vehicle setup**
+
+- Graphical config flow. The hub flow has a step "Context sources" (wallbox, outdoor temperature), which can be changed later in the hub options. The hub creates the database only after explicit confirmation (DBS-06) or takes over an existing valid data set.
+- Vehicle subentry: selection of a device of the `skoda` platform from the device registry. A Škoda device can be bound to only one active vehicle. The Škoda integration creates one config entry and one device per VIN.
+- Each vehicle receives a stable UUID of its own, stored in the data set and in the subentry.
+- If the data set contains vehicles without an active subentry (after removal, reinstallation or restore), the flow offers to re-attach them (shown: label, last observation). One-time manual confirmation, no automatic assignment.
+- Removing a vehicle ends its bindings but deletes no data. Removing the hub closes the database and leaves the file unchanged.
+- No HMAC or key management system; no VIN as a separate field; the VIN is never stored (GRD-06).
+
+**SRC-02 Role binding [D-04]**
+
+- Binding goes through the source platform, config entry, device registry and entity registry plus the role key, never through the entity ID or display name alone.
+- The role key is the pair (entity domain, source key). For the `skoda` platform the source key is the `key` of the entity description. It is taken from the registry `unique_id`, which has the form `<VIN>_<key>` (verified on 2026.12.2): the part after the first underscore. `translation_key` is not used: it is missing for `lock` and `parking_position` and differs from the key for the ranges. The domain is part of the role key because `air_conditioning` exists both as `binary_sensor` and as `climate`.
+- The `unique_id` itself is never stored, logged or included in diagnostics, because it contains the VIN (Škoda) or the charger ID (Easee). Stored are the entity registry ID (an opaque identifier), the device ID and the config entry ID, only as far as needed; never in diagnostics.
+- Context sources independent of the vehicle are bound once at the hub, not per vehicle (SRC-10).
+
+**SRC-03 Binding changes**
+
+- Registry check on the event; re-evaluation on registry or config entry changes (registry events). No additional periodic synchronization.
+- Renaming an entity with the same registry ID is not a new binding.
+- A change of unit or source creates a new binding; the old one ends with a reason.
+- If a binding is unclear, the affected role is suspended with a repair issue; other roles and vehicles continue to be recorded.
+- Binding changes and revocations are persisted even without a subsequent observation.
+
+**SRC-04 Core roles and setup display**
+
+- Mileage and SoC are the core roles, if present. Missing roles do not block other data.
+- Only an unclear vehicle identity or unusable storage prevents recording of the affected data set.
+- The setup shows detected, available and disabled roles, allows consents, explains that data not recorded cannot be recovered later, and gives the backup notice (BAK-08).
+- No driver or capacity confirmation is needed before recording starts.
+- The hub flow recommends an outdoor temperature sensor as a context source, because the learning energy model (ENE-19) depends on it and temperatures not recorded cannot be recovered.
+- The hub flow offers to include the wallbox (SRC-10, SRC-11) directly and points out that a later inclusion does not act retroactively; without a wallbox, charging balances are only possible with SoC bracket anchors (ENE-08/09).
+
+**SRC-05 Role table**
+
+- Static Python role table with a version number (`roles_version`); no dynamic mapping engine. For each binding the following is stored permanently: role key, entity domain, Home Assistant unit, native semantics, status or control character, allowed attributes, consent level, report policy.
+- Every relevant, available and consented message is captured, also with an identical value.
+- The table below is verified against the `skoda` integration of Core 2026.12.2 and the reference vehicle. Roles marked "not on reference vehicle" exist in the integration but were not created for the Elroq; they are bound if present.
+
+| Role key (domain.key) | Type / unit | Consent level | Limits of meaning |
+|---|---|---|---|
+| `sensor.mileage` | distance, km, `total_increasing` | Standard (core role) | Quantization; freshness unknown |
+| `sensor.battery_percentage` | %, `measurement` | Standard (core role) | Whole percent; freshness unknown |
+| `sensor.charging_state` | enum | Standard | Charging/discharging state; raw value stored |
+| `binary_sensor.charging_cable` | plug | Standard | Cable connected; not a charging proof |
+| `sensor.charging_power` | kW, `measurement` | Standard | System boundary of the power to be determined (ENE-09) |
+| `sensor.charge_type` | enum | Standard | AC/DC only as reported |
+| `sensor.remaining_electric_range` | km | Standard | Manufacturer forecast, no independent SoC or energy measurement |
+| `sensor.remaining_range` | km | Standard; not on reference vehicle | as above |
+| `number.charge_limit` | %, configuration entity | Standard | Target value; read only, never set (GRD-03) |
+| `sensor.remaining_time_to_full_battery` | timestamp | Standard | Target time, possibly optimistic; not a measurement time |
+| `binary_sensor.air_conditioning` | running | Standard | Activity |
+| `climate.air_conditioning` | state = HVAC mode | Standard | Mode and setpoint; status and control intent are kept apart |
+| `sensor.remaining_ac_time` | timestamp | Standard | Target time, not a measurement time |
+| `sensor.preset_temperature_value` | °C | Standard | Setpoint |
+| `binary_sensor.auxiliary_heating`, `sensor.auxiliary_heating_mode`, `sensor.aux_heating_duration` | | Standard; not on reference vehicle | Status and control intent are kept apart |
+| `switch.charging` | switch | Optional, individually | Control state, no substitute for the charging state |
+| Independent vehicle-related energy measurement (any platform, selected by the user) | energy | Optional, individually | Document the system boundary; no new hardware or manufacturer API |
+| `binary_sensor.doors`, `.windows`, `.sunroof`, `.trunk`, `.bonnet`, `.lights`, `.lock` | | Activity context | Possible indications, no proof of movement or driver; `sunroof` not on reference vehicle |
+| `device_tracker.parking_position` – state | `home`, `not_home` or zone name | Activity context | The zone name is sensitive; no live route; `unknown` alone is no proof of driving |
+| `device_tracker.parking_position` – coordinates | attributes | Location | as above |
+| *Context sources (wallbox, outdoor temperature)* | | *At the hub, see SRC-10/11* | Outdoor temperature: document source, place, unit; do not assume the temperature at the trip location |
+
+- **Known exclusions** (never stored and no repair issue, SRC-08): `sensor.licence_plate`, `sensor.fuel_level`; the attributes `entity_picture`, `in_zones`, `options`, `min`, `max`, `step`, `mode`, `hvac_modes`, `min_temp`, `max_temp`, `target_temp_step`, `temperature_unit`, `supported_features`, `source_type`, `tracking_type`.
+- New source keys (for example `active_ventilation`, announced for the Škoda integration) are treated by SRC-08 and enter the role table only with a new `roles_version`.
+- Status and control entities are not merged.
+
+**SRC-06 Consent levels [F-04]:** Consents apply per vehicle and can be changed at any time in the vehicle options.
+
+| Level | Scope | Default |
+|---|---|---|
+| Standard | Core, charging, range and climate roles | on |
+| Optional, individually | `switch.charging`, independent vehicle-related energy measurement – per source | off |
+| Activity context | Doors, windows, sunroof, bonnet, trunk, lights, lock, tracker state – together | off |
+| Location | Coordinate attributes of the tracker; explicit opt-in of its own, includes the tracker state | off |
+
+**SRC-07 Attribute allowlist:** Only attributes on the allowlist of the respective role are stored. Verified on 2026.12.2, the allowlist is:
+
+| Role | Allowed attributes |
+|---|---|
+| `climate.air_conditioning` | `hvac_action`, `temperature`, `current_temperature` |
+| `device_tracker.parking_position` | `latitude`, `longitude`, `gps_accuracy` – only with location consent |
+| All roles | the Home Assistant flag `restored` |
+| All other vehicle roles and all context sources | none |
+
+Always excluded: licence plates, tokens, render or picture URLs, private API payloads, the full `State.as_dict()`, general context and user IDs, and all attributes of the Easee integration (they contain charger, circuit and site IDs, a site key, network names and addresses). A denylist is never the only privacy filter.
+
+**SRC-08 Inventory and repair issues:** New unknown roles or attributes and vanished bound roles are captured in redacted form (for attributes only name and type, no values or IDs) and reported once per change as a Home Assistant repair issue. Nothing is recorded without review. Known exclusions (SRC-05) do not raise repair issues.
+
+**SRC-09 Version compatibility [F-06, D-26]**
+
+- Only the Home Assistant/Python/SQLite combination that was actually tested is released and committed to (support matrix). The matrix is kept per Home Assistant minor version (for example 2026.12.x): patch releases of a tested minor version count as tested. Only public interfaces; contract tests on each new minor version (T-SRC-08).
+- At startup a self-check tests the required interfaces (event helpers, registry fields for role keys, backup platform, Python and SQLite version, the `unique_id` form of SRC-02 for bound entities).
+- On an untested minor version, recording starts if the self-check passes, and a single repair issue "untested version" is raised. If the self-check fails: visible safe error state, no recording through private APIs.
+
+**SRC-10 Context sources of the installation [D-12]**
+
+- Sources independent of the vehicle – wallbox and outdoor temperature – are bound at the hub (binding scope "installation"). They are selected in the hub flow or the hub options and apply to all vehicles.
+- Each message is stored exactly once. Assignment to a vehicle happens only in the evaluation (ENE-11), so wallbox energy is never counted twice with two vehicles.
+- The selection is the consent; removing the selection ends the binding from that point on; existing data is kept.
+- In 0.1 one wallbox per installation; the reference wallbox is an Easee with a lifetime energy counter [F-09]. More wallboxes only when needed.
+
+**SRC-11 Wallbox roles (vendor-neutral) [D-13]**
+
+| Role | Expected entity | Required | Limits of meaning |
+|---|---|---|---|
+| `wallbox_energy_total` | `sensor`, device class `energy`, unit Wh/kWh/MWh, state class `total_increasing` or `total` | Yes, for including the wallbox | Grid-side energy delivered to the vehicle; system boundary and the wallbox's own consumption to be determined; resets possible |
+| `wallbox_session_energy` | `sensor`, device class `energy` (no state class required) | No | Session reference vendor-specific; reset per session |
+| `wallbox_power` | `sensor`, device class `power`, unit W/kW | No | Instantaneous value; sampling vendor-specific |
+| `wallbox_status` | status `sensor` or `binary_sensor` | No | Vendor-specific state values; raw text stored |
+
+- Selection through entity selectors filtered by domain, device class and unit; the flow rejects unsuitable entities. No vendor-specific logic in the recorder, no wallbox control, no service calls (GRD-03).
+- Allowlist: none (SRC-07). The unit, device class and state class are stored once in the binding.
+- A falling meter reading is stored unchanged and reported (OPS-02). The evaluation treats it as a new meter epoch, never as negative energy.
+- The interpretation of status values (connected, charging) is part of the evaluation, not of the recorder [D-23]; the recorder stores the raw text.
+
+*Easee profile (reference wallbox) [F-09, D-14]*, verified on the reference installation with the community integration `easee` (version 2026.11.0, `cloud_push`):
+
+| Role | Easee entity (key) | Note |
+|---|---|---|
+| `wallbox_energy_total` | `lifetime_energy` (kWh, `total_increasing`) | May be updated late and irregularly by the Easee cloud; only as a sum and epoch anchor, not for time boundaries |
+| `wallbox_session_energy` | `session_energy` (kWh, no state class) | Preferred source for the energy per charging session; reset behaviour to be measured (12, prototype) |
+| `wallbox_power` | `power` (kW, `measurement`) | Basis for start and end of wallbox charging sessions |
+| `wallbox_status` | `status` (no device class) | 24 possible values in version 2026.11.0, among them `disconnected`, `awaiting_start`, `charging`, `completed`, `ready_to_charge`, `offline`, `error` and several `awaiting_*` and `error_*` values |
+
+- If the user selects a device of the `easee` platform in the hub flow, the flow proposes these entities (matched by source key as in SRC-02). The user confirms or selects manually.
+- An outage of the Easee cloud affects only the wallbox roles (OPS-02).
+
+**SRC-12 Report policy per role [F-08]**
+
+- The role table defines a policy per role, stored in the binding:
+  - `all`: every message (default for all vehicle roles);
+  - `changes_heartbeat`: every change of state or allowed attributes; unchanged messages at most every `PAR-23 report_heartbeat`.
+- `changes_heartbeat` applies to the context sources (wallbox, outdoor temperature), because their integrations often report every few seconds.
+- Throttled unchanged messages are not a loss and create no gap; throttling happens in the callback before the ordinal is assigned.
+- Expected volume: the Škoda integration polls every 5 minutes and writes every entity on each poll, so each bound vehicle entity yields about 12 observations per hour (R-05).
+
+## 4 Capture
+
+**CAP-01 Listeners:** Home Assistant helpers `async_track_state_change_event` and `async_track_state_report_event` with synchronous `@callback` listeners filtered by entity (both present in 2026.12.2). Listeners are registered again on binding changes.
+
+**CAP-02 Message kinds:** Each observation has exactly one kind: `changed` (state changed), `attributes` (only attributes changed), `forced` (force update without change), `reported` (unchanged message), `removed` (entity removed), `snapshot` (state machine at start or restart), `absent` (bound entity without a state at the snapshot). A Home Assistant message is not a new physical vehicle measurement.
+
+**CAP-03 Copy in the callback [F-03, F-05]**
+
+- Values and allowed attributes are copied immediately in the callback into immutable structures and limited to `PAR-04 obs_payload_max`; mutable state objects never enter the queue.
+- If the attributes exceed the limit, the observation is stored without attributes and with the flag `attrs_oversize`.
+- If an attribute cannot be copied or serialized, the observation is stored with the remaining data and the flag `copy_error`. Only if the state itself cannot be captured is the observation discarded and counted as a loss (COV-02).
+
+**CAP-04 Start observation [D-27]**
+
+- Listeners are registered before the snapshot, so no message is lost between snapshot and listener.
+- The snapshot is taken as soon as the config entries of all bound sources (Škoda, wallbox, temperature) are `loaded`, at the latest after `PAR-18 startup_snapshot_max_wait`; likewise after a source change or a restart of the writer.
+- Placeholder states restored by Home Assistant are stored with the flag `restored` and raise no source warning.
+- A missing role does not block others. No gap-free activation sequence or exact capture during setup is guaranteed.
+
+**CAP-05 Observation content:** Per observation: capture ID (CAP-06), binding, kind, raw state (text), numeric value (only finite numbers), allowed attributes (canonical JSON), flags and times. The unit belongs to the binding (a unit change creates a new binding, SRC-03) [D-22].
+
+| Field | Source |
+|---|---|
+| `event_at` | `event.time_fired` |
+| `ha_last_changed_at`, `ha_last_updated_at` | New state |
+| `ha_last_reported_at` | Event-specific (report event) |
+| `captured_at` | Wall clock in the callback, UTC, µs |
+| `captured_mono` | Monotonic clock in the callback; comparable only within one session |
+
+All times as INTEGER microseconds since the epoch, UTC [D-01]. Not stored: old state copies, batch IDs, acknowledgement times, the unit per observation. No source exposes a vehicle capture time on the observation level (verified on 2026.12.2); a field for it is added by migration only when a source provides one [D-22].
+
+**CAP-06 Capture ID:** The ID is the pair (session, ordinal). The ordinal is assigned on receipt in the callback, consecutively, also for messages that are discarded afterwards. Missing ordinals within a session therefore prove discarded messages [D-06].
+
+## 5 Write path
+
+**WRT-01 Data queue [F-03]:** Bounded `queue.Queue`, filled with `put_nowait`; limits `PAR-03 queue_max` (items) and `PAR-05 queue_bytes_max` (estimated bytes). When a limit is reached, the new message is discarded, the loss counter increased and a warning raised; existing entries are never displaced. `queue_max` must cover the expected peak rate over `PAR-09 backup_pause_max` with a reserve; confirmed with measured rates in the prototype.
+
+**WRT-02 Writer and batching:** One writer thread writes small batch transactions of up to `PAR-01 batch_max` observations or `PAR-02 batch_wait`. No future per event, no priority or fairness scheduler. The writer updates the session's `last_commit_at` in the same batch (COV-01).
+
+**WRT-03 Idempotence and unclear commit:** UNIQUE constraint on the capture ID; no `INSERT OR IGNORE`/`REPLACE`. If `COMMIT` raises an exception, a still open transaction is rolled back and the unchanged batch is reconciled through its IDs:
+
+| Finding | Reaction |
+|---|---|
+| All IDs present | Stored |
+| No ID present | Retry |
+| Partial presence, or reconciliation impossible | Warning; do not write the batch blindly again |
+| ID present with different content | Integrity error (WRT-04) |
+
+A regular retry needs no separate payload comparison and no acknowledgement contract.
+
+**WRT-04 Error classes**
+
+| Class | Examples | Reaction |
+|---|---|---|
+| Transient | `SQLITE_BUSY`, `SQLITE_LOCKED` | Retry with backoff `PAR-07`; the queue buffers |
+| Resource | `SQLITE_FULL`, disk full | Retry with backoff; storage repair issue; after queue overflow, losses as in WRT-01 |
+| Unclear commit | Exception at `COMMIT` | Reconciliation as in WRT-03 |
+| Single observation | Repeated failure of a batch without a data set error | Write the batch one by one; document an unwritable observation as a loss; continue [D-08] |
+| Integrity | Different content with the same ID, FK violation | Stop writing, `error`, repair issue |
+| Data set | `SQLITE_CORRUPT`, `SQLITE_NOTADB`, repeated `SQLITE_IOERR`, unknown schema | Stop writing, `error`, repair issue; no automatic repair or re-initialization |
+
+A successful commit is a local confirmation, not a guarantee against hardware defects.
+
+**WRT-05 Counters:** Per session: received, stored, discarded; in the runtime status also pending, queue fill level and unresolved commit. The counters are persisted in the session row with every commit. No complete loss accounting, no exact loss count after a crash.
+
+**WRT-06 Stop and unload:** A runtime lock protects setup, unload and writer start. When a vehicle is removed, its listeners are removed. On unload of the hub or Home Assistant stop: stop accepting, write the queue within `PAR-10 shutdown_flush` as far as possible, close the connection, close the session as `clean` – only on an orderly end. No blocking join in the event loop. Offline maintenance only with Home Assistant stopped.
+
+**WRT-07 Hanging writer:** If the writer does not respond within its deadlines, no second writer is started; status `error`, repair issue, possibly a recommendation to restart Home Assistant. No lifecycle state machine of its own, no OS lock system.
+
+## 6 Sessions and coverage
+
+**COV-01 Recording session:** Each start of the writer registers a session with a UUID, the Home Assistant, integration, Python and SQLite versions, time zone, start and activation time. `last_commit_at` is updated with every commit; on an orderly end `ended_at` and `end_status = clean`. If the start finds an open previous session, it is closed as `unclean` and a gap from its `last_commit_at` is recorded.
+
+**COV-02 Coverage and gaps [D-07]**
+
+- Capture coverage follows from the session intervals; the time between orderly ended sessions is not covered, without claiming a loss.
+- Recorded as a gap: unclean end of a session, queue overflow, observations that cannot be captured or written, source outage, continuation after the backup pause was exceeded. At the latest with the next successful commit.
+- Time boundaries and loss counts may be unknown; losses known from ordinal gaps are counted.
+
+**COV-03 Presentation:** Historical gaps and acute faults are shown separately. Completeness is never claimed afterwards. A missing source message is not a missing vehicle measurement.
+
+## 7 Database
+
+**DBS-01 Location:** `hass.config.path("skoda_analytics", "observations.db")`, local storage. Directory and file with restrictive permissions (0700/0600) as far as the platform allows. All authoritative data lives in the Home Assistant configuration directory.
+
+**DBS-02 SQLite configuration:** `journal_mode=DELETE`, `synchronous=EXTRA`, `foreign_keys=ON`, `busy_timeout` = `PAR-06`. Python ≥ 3.12 with `autocommit=True` and explicit SQL transactions (`BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK`); STRICT tables need SQLite ≥ 3.37. The reference installation runs Python 3.14.10 and SQLite 3.53.4 (23.1). The effective PRAGMAs and the runtime versions are checked after opening. No automatic mode selection, no WAL or checkpoint framework; WAL only with measured need. No absolute durability promise.
+
+**DBS-03 Schema 1:** Tables `meta`, `vehicle`, `binding`, `session`, `observation`, `gap` as `STRICT` tables with FK, UNIQUE and CHECK constraints for identity, kind, consent level and status [D-02]. An observation refers to exactly one binding; a binding belongs either to a vehicle or to the installation. No mandatory tables for drivers, models or projections. Indexes initially only on the capture ID and on (binding, sequence); more after measurement. Schema 1 is frozen with the first installation on the reference installation [F-13]; every later change is a migration (DBS-06).
+
+*Schema draft (informative, final in the prototype) [D-22]*
+
+```sql
+PRAGMA application_id = 0x534B4F41;  -- 'SKOA', file recognition
+PRAGMA user_version = 1;
+
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+  -- db_uuid, created_at, created_by_version
+
+CREATE TABLE vehicle (
+  vehicle_id TEXT PRIMARY KEY,               -- own UUID
+  label      TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE binding (
+  binding_id    INTEGER PRIMARY KEY,
+  scope         TEXT NOT NULL CHECK (scope IN ('vehicle','installation')),
+  vehicle_id    TEXT REFERENCES vehicle,     -- NULL for scope = installation
+  role          TEXT NOT NULL,               -- e.g. 'sensor.battery_percentage', 'wallbox_power'
+  roles_version INTEGER NOT NULL,
+  entity_reg_id TEXT NOT NULL,               -- entity registry ID, not entity_id or unique_id
+  device_id     TEXT, entry_id TEXT,
+  entity_id     TEXT NOT NULL,               -- informative, at binding time
+  unit          TEXT,
+  semantics     TEXT NOT NULL,               -- JSON: type, control character, allowlist
+  consent       TEXT NOT NULL CHECK (consent IN ('standard','optional','activity','location')),
+  report_policy TEXT NOT NULL CHECK (report_policy IN ('all','changes_heartbeat')),
+  valid_from    INTEGER NOT NULL,
+  valid_to      INTEGER,
+  end_reason    TEXT,
+  CHECK ((scope = 'vehicle') = (vehicle_id IS NOT NULL))
+) STRICT;
+
+CREATE TABLE session (
+  session_no     INTEGER PRIMARY KEY,        -- compact key used by observation
+  session_uuid   TEXT NOT NULL UNIQUE,
+  started_at     INTEGER NOT NULL, activated_at INTEGER,
+  last_commit_at INTEGER, ended_at INTEGER,
+  end_status     TEXT CHECK (end_status IN ('clean','unclean')),
+  ha_version TEXT NOT NULL, integration_version TEXT NOT NULL,
+  python_version TEXT NOT NULL, sqlite_version TEXT NOT NULL, tz TEXT NOT NULL,
+  n_received INTEGER NOT NULL DEFAULT 0,
+  n_stored   INTEGER NOT NULL DEFAULT 0,
+  n_dropped  INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+CREATE TABLE observation (
+  seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_no INTEGER NOT NULL REFERENCES session,
+  ordinal    INTEGER NOT NULL,
+  binding_id INTEGER NOT NULL REFERENCES binding,
+  kind       TEXT NOT NULL CHECK (kind IN
+             ('changed','attributes','forced','reported','removed','snapshot','absent')),
+  state      TEXT,                           -- raw text incl. unknown/unavailable
+  value_num  REAL,                           -- finite numbers only
+  attrs      TEXT,                           -- canonical JSON
+  flags      INTEGER NOT NULL DEFAULT 0,     -- restored, attrs_oversize, copy_error
+  event_at INTEGER, ha_last_changed_at INTEGER,
+  ha_last_updated_at INTEGER, ha_last_reported_at INTEGER,
+  captured_at INTEGER NOT NULL, captured_mono INTEGER NOT NULL,
+  UNIQUE (session_no, ordinal)
+) STRICT;
+CREATE INDEX observation_binding_seq ON observation (binding_id, seq);
+
+CREATE TABLE gap (
+  gap_id     INTEGER PRIMARY KEY,
+  session_no INTEGER REFERENCES session,
+  binding_id INTEGER REFERENCES binding,     -- NULL = all roles
+  cause      TEXT NOT NULL CHECK (cause IN ('unclean_end','overflow','copy_error',
+             'write_error','source_outage','backup_pause_overrun')),
+  start_at INTEGER, end_at INTEGER,          -- NULL = unknown
+  lost_count INTEGER                         -- NULL = unknown
+) STRICT;
+```
+
+**DBS-04 Value representation:** Raw text including `unknown`/`unavailable`; removal and absence as kinds of their own; JSON canonical (sorted keys, compact separators) and size-limited; no NaN/Inf as numeric values; timestamp states (for example `remaining_time_to_full_battery`) only as raw text. Unit or epoch changes are not interpreted as an odometer reset.
+
+**DBS-05 Sequences:** `seq` is the persisted processing order; `AUTOINCREMENT` prevents reuse in the continuous data set. Sequence gaps are no proof of loss. A restore can reset the sequence; afterwards a new session begins, and retained rows keep their provenance. A restore generation is introduced only together with persistent evaluations (ANA-01).
+
+**DBS-06 Schema version and migration:** Recorder 0.1 creates only schema 1, and only on a confirmed first setup or a confirmed fresh start (BAK-07). No speculative migration code. Every schema change after the first installation on the reference installation is a transactional migration with tests on a copy of a realistic data set (P), preceded by the recommendation of a current Home Assistant backup. A newer schema is never opened by older code: an older release finds an unknown `user_version`, refuses to write and reports it (WRT-04, data set class); downgrading the integration after a migration therefore needs a restore. Unknown or unsupported schemas and damaged data sets are never overwritten or re-initialized.
+
+**DBS-07 Startup check [D-03]:** Before accepting writes, the writer checks in its own thread: file present (for an existing setup), `application_id`, `user_version`, `PRAGMA quick_check`, effective PRAGMAs. Messages are buffered meanwhile. On failure: data set error as in WRT-04, no empty fallback.
+
+**DBS-08 Storage space:** Database size and free space are monitored; below `PAR-16 disk_min_free` a repair issue. No automatic truncation of old observations.
+
+**DBS-09 No access to the live file [D-25]:** Nothing but the writer opens `observations.db` while Home Assistant runs, in particular no tool over a network share (SMB): SQLite file locking is unreliable on network file systems, and a reader that finds a hot rollback journal would try to roll it back. Live checks use the status entities and the diagnostics; offline analysis uses only copies taken from a backup or made with Home Assistant stopped.
+
+## 8 Backup and restore
+
+**BAK-01 Principle:** The vehicle history is protected exclusively by regular Home Assistant backups. Schedule, retention, storage targets, success messages and restore are managed by Home Assistant. No backup schedule of its own, no copies, rotation, backup worker, backup sensors, backup monitoring, restore UI or import function. `observations.db` lies in the configuration directory and is part of every backup that includes the Home Assistant configuration, independent of the option to include the recorder database.
+
+**BAK-02 Consistent pause:** Through the public Home Assistant backup platform (`backup.py`), `async_pre_backup` pauses the writer at a transaction boundary. Home Assistant calls the hooks for core backups and, on Home Assistant OS, through the Supervisor's `backup/start` and `backup/end` (verified on 2026.12.2). The pause is level-triggered: the writer pauses as long as the request is set and confirms the entry through a future [D-05]. In DELETE mode the connection stays open without an open transaction; no rollback journal exists then. No transactions during the pause; messages continue to be buffered. The pause also takes effect during a backoff. Without an active writer the hooks have no effect.
+
+**BAK-03 Errors during preparation:** `async_pre_backup` waits at most `PAR-08 backup_pause_wait` for the confirmation. On timeout or an internal error the request is withdrawn (no late pause), normal writing continues, and a repair issue reports that the consistency of the database in this backup is not assured; no success message. Both hooks catch their own errors and never raise: an exception would make Home Assistant abort the backup. A cancellation of the Home Assistant task is not swallowed; the request is safely withdrawn.
+
+**BAK-04 End of the pause:** `async_post_backup` withdraws the request without file operations; repeated or late calls are harmless. Independently, the writer ends every pause itself after `PAR-09 backup_pause_max` (monotonic clock) and reports continuing during a possibly running backup as a consistency risk. No guarantee with a blocked Home Assistant process or a defective disk.
+
+**BAK-05 Ways to restore**
+
+- Normal way: restore a regular Home Assistant backup; this can also reset the rest of the Home Assistant configuration.
+- Documented expert way without integration code: take `skoda_analytics/observations.db` from a backup that is accessible with Home Assistant means or correctly decrypted, check it with `PRAGMA integrity_check` on a local copy, and put it in place only with Home Assistant fully stopped; save the existing data set including journal files beforehand; never combine unsuitable journal files with the replacement file.
+
+**BAK-06 Start after a restore:** Normal startup check (DBS-07, COV-01, SRC-03); detectable gaps as in COV-02. Unclear bindings and consents are confirmed before recording; location consents are not knowingly extended. If the database is missing for an existing setup or the data set is damaged or unclear: repair issue, no silent re-initialization, no automatic deletion. A fully restored Home Assistant cannot always detect a reset to an older data state.
+
+**BAK-07 Deliberate fresh start [F-02]:** The hub flow offers "Start over" only with explicit confirmation. An existing data set – also a damaged one – is not deleted but renamed with the connection closed to `observations.<timestamp>.retired.db` (including any journal file) and remains part of future backups until the user removes it. Adding another vehicle never creates a new data set.
+
+**BAK-08 Backup coverage**
+
+- The hub flow states briefly that the vehicle history is protected only by the Home Assistant backup and that regular automatic backups should be set up (Settings → System → Backups). This does not block the setup.
+- Notifications about missing or overdue backups use the existing Home Assistant backup entities and the user's own automations.
+- One-time evidence on the reference installation (T-BAK-01): a regular automatic backup contains `observations.db`, and the copy taken from the backup passes `PRAGMA integrity_check` and the startup check of the integration in an in-process test. A full restore of Home Assistant is not rehearsed (R-07). No further restorability is promised.
+
+## 9 Operation and monitoring
+
+**OPS-01 Periodic check:** Independent of the writer, a timer checks every `PAR-11 ops_interval`: last Home Assistant message and availability per core role, state of the bound sources' config entries, last commit, oldest pending message, error and loss counters, queue fill level, free storage.
+
+**OPS-02 Conditions and reactions**
+
+| Condition | Trigger | Reaction |
+|---|---|---|
+| Loss (overflow, observation that cannot be captured or written) | Immediately | Counter, status, gap (COV-02) |
+| Write error | Immediately | Status |
+| Persistent write error, or nothing stored despite pending data | > `PAR-12 write_stall` | Single repair issue; confirmed backup pause excepted |
+| Confirmed backup pause | During the pause | `backup_paused`; no stall alarm because of the pause |
+| Pause not confirmed, hook error, continuation after `backup_pause_max` | On detection | Repair issue "Consistency not assured in this backup" |
+| Core role missing, `unavailable`/`unknown` (without `restored`), or Škoda entry not `loaded` | > `PAR-13 source_grace` | Source repair issue; other roles continue |
+| No Home Assistant message for a core role | > `PAR-14 silence_default`; > `PAR-15 silence_regular` only with demonstrated regular reports | Repair issue on silence – no proven vehicle or recorder failure |
+| Unclear binding, new or vanished source or attributes, changed unit | On detection | Repair issue as in SRC-03/SRC-08 |
+| Conspicuous value (e.g. SoC outside 0–100, negative odometer jump) | On detection | Repair issue; store the raw value unchanged, never invent a value |
+| Storage low | < `PAR-16 disk_min_free` | Repair issue with action needed |
+| Untested Home Assistant minor version | At start | Single repair issue (SRC-09) |
+| Wallbox counter missing or `unavailable`/`unknown` | > `source_grace` | Source repair issue for the installation; vehicle roles unaffected |
+| Wallbox counter falls | On detection | Repair issue "Counter reset"; raw value stored |
+
+No warning only because a value is constant. With the Škoda integration reporting every 5 minutes, `silence_regular` applies to the vehicle roles once the prototype confirms the regular reports. A consented 24-hour report profile in the parked state calibrates the deadlines but does not block the release.
+
+**OPS-03 Repair issues:** Home Assistant repair issues (issue registry) with a stable `issue_id` per condition and affected vehicle; on recovery the issue is removed, historical gaps remain. Backup success and age are managed by Home Assistant (BAK-08).
+
+**OPS-04 Status entities [F-01]:** `recording_status` at the hub device, `source_status` per vehicle device. Attributes of `recording_status`: last commit, action needed; of `source_status`: report age per core role. Updated at most every `PAR-21 status_min_interval`, except on a state change. Stable `unique_id`s based on the hub or vehicle UUID. Context sources are monitored through repair issues and diagnostics, without a status entity of their own. Further entities only with an implemented function (ANA-04).
+
+**OPS-05 Status derivation [D-10]:** The first matching row applies.
+
+| `recording_status` | Condition |
+|---|---|
+| `error` | Writer stopped (data set or integrity error, failed startup check, hanging writer) |
+| `degraded` | Write error active, loss within `PAR-17 loss_hold`, queue fill level ≥ `PAR-19 queue_warn`, storage low |
+| `backup_paused` | Confirmed backup pause |
+| `recording` | otherwise |
+
+| `source_status` | Condition |
+|---|---|
+| `unbound` | Core role without a valid binding or suspended |
+| `unavailable` | Core role `unavailable`/`unknown` or Škoda entry not `loaded`, each > `source_grace` |
+| `stale` | Silence as in OPS-02 |
+| `ok` | otherwise |
+
+`source_status` describes the age of Home Assistant messages, not an assured vehicle freshness.
+
+**OPS-06 Diagnostics:** `diagnostics.py` returns counters, queue and storage pressure, an overview of sessions and gaps, roles and bindings, and version information, redacted with `async_redact_data`: no VIN, licence plate, tokens, coordinates, zone names, registry IDs, `unique_id`s, charger, circuit or site identifiers. Diagnostics are the means to check the database on the reference installation (DBS-09).
+
+**OPS-07 Notification blueprint (optional)**
+
+- Home Assistant automation blueprint, imported once by the user through its URL from the public repository; runs independently of the recorder; uses a freely chosen existing notification action; no companion app required.
+- Monitors both status entities including a missing state and `unknown`/`unavailable` after a start or reload grace period.
+- Normal `backup_paused` phases alone raise no alarm; real faults and the repair issues from BAK-03/04 do.
+- Notifies once after `PAR-20 blueprint_wait`, also after a Home Assistant start and through a periodic check; resets on recovery.
+- Home Assistant backup sensors are monitored separately through a native automation if needed. Without an active automation, repair issues stay passive. No warning on a complete Home Assistant failure.
+
+## 10 Privacy and security
+
+**SEC-01 Confidentiality of outputs:** No confidential details in general entities, logs (also debug), diagnostics or the repository (GRD-06); no additional telemetry. Recorder 0.1 has no detail API and no panel. The Home Assistant host administrator and compromised integrations are outside the isolation boundary.
+
+**SEC-02 Input handling:** Allowlist as in SRC-07, simple type and size checks, only parameterized SQL, fixed local data paths.
+
+**SEC-03 Revoking consent:** Location and context consents can be revoked per vehicle. A revocation ends the affected bindings from the change on; existing data is kept until deliberately deleted (GRD-05).
+
+**SEC-04 Deletion:** A documented offline deletion path (Home Assistant stopped, standard SQLite tools, on the file in the configuration directory) removes the data of one vehicle, the whole data set or the location data consistently; before the release this path is enough, no deletion UI. Existing Home Assistant backups may still contain deleted content; their retention is up to the user. No forensic destruction.
+
+**SEC-05 Later interfaces (from 0.4):** An API of its own is authorized on the server per action and vehicle; admin-only by default; a missing user context grants no admin right. XSS and permission checks for the paths actually implemented.
+
+**SEC-06 Repository hygiene:** Test fixtures are synthetic (invented VIN-like strings are marked as such and fail the VIN check digit). A pre-commit check and the CI reject files that contain patterns of real identifiers taken from a local, untracked denylist (the owner's VIN, licence plate, charger ID, coordinates of home), in addition to generic patterns (coordinates with more than three decimals, 17-character VINs with a valid check digit). Issues and pull requests follow the same rule.
+
+## 11 Parameters
+
+All values are initial values, calibrated in tests or operation; changes are documented here.
+
+| ID | Name | Initial value | Used in |
+|---|---|---|---|
+| PAR-01 | `batch_max` | 256 observations | WRT-02 |
+| PAR-02 | `batch_wait` | 1 s | WRT-02 |
+| PAR-03 | `queue_max` | 10,000 items [F-03] | WRT-01 |
+| PAR-04 | `obs_payload_max` | 4 KiB of serialized attributes per observation [F-03] | CAP-03 |
+| PAR-05 | `queue_bytes_max` | 16 MiB [F-03] | WRT-01 |
+| PAR-06 | `busy_timeout` | 5 s | DBS-02 |
+| PAR-07 | `retry_backoff` | exponential, 1 s to 5 min | WRT-04 |
+| PAR-08 | `backup_pause_wait` | 30 s | BAK-03 |
+| PAR-09 | `backup_pause_max` | 60 min | BAK-04, WRT-01 |
+| PAR-10 | `shutdown_flush` | 10 s | WRT-06 |
+| PAR-11 | `ops_interval` | 1 min | OPS-01 |
+| PAR-12 | `write_stall` | 2 min | OPS-02 |
+| PAR-13 | `source_grace` | 30 min | OPS-02, OPS-05 |
+| PAR-14 | `silence_default` | 12 h | OPS-02 |
+| PAR-15 | `silence_regular` | 30 min | OPS-02 |
+| PAR-16 | `disk_min_free` | 1 GiB | DBS-08, OPS-02 |
+| PAR-17 | `loss_hold` | 60 min | OPS-05 |
+| PAR-18 | `startup_snapshot_max_wait` | 2 min | CAP-04 |
+| PAR-19 | `queue_warn` | 80 % of `queue_max` or `queue_bytes_max` | OPS-05 |
+| PAR-20 | `blueprint_wait` | 30 min | OPS-07 |
+| PAR-21 | `status_min_interval` | 30 s | OPS-04 |
+| PAR-22 | `pilot_observation` | 14 days | QAS-04, T-QAS-02 |
+| PAR-23 | `report_heartbeat` | 5 min [F-08] | SRC-12 |
+
+## 12 Quality assurance
+
+**QAS-01 Tools [D-21]:** pytest in-process (place P) against `homeassistant` of the target minor version, Ruff, GitHub Actions on every push (hassfest, Marketplace/HACS validation, Ruff, pytest). Tests run on Linux (WSL or CI); Home Assistant tests do not run on Windows. The Home Assistant test helpers come from `pytest-homeassistant-custom-component` if a release for the target minor version exists; otherwise they are generated by a script in the repository from the Core tag of the target version (Apache-2.0 notice kept). The decision and the pinned versions are recorded in the support matrix. No coverage quota, no obligation for comprehensive static type checking or generic test infrastructure in the first release.
+
+**QAS-02 Test strategy [F-11]**
+
+- There is no second Home Assistant instance. Each test of chapter 21 names its place (P or R).
+- P: integration tests against the real state machine and registries of the target version; Škoda and wallbox entities as registry fixtures with the verified roles (SRC-05, SRC-11), including a simulated second vehicle; fault injection for SQLite and the file system; tests on copies of data sets (migrations, restore start). Test data is synthetic (GRD-06). Stored values are checked against independent expectations; physical vehicle accuracy is not claimed.
+- R: observation only. Role inventory and report profiles are read through the public API before the first installation; after the installation the status entities, repair issues, diagnostics and regular backups are checked. Never injected states on real entities (other automations read them), never fault injection, never direct database access (DBS-09).
+
+**QAS-03 Load before own operation:** Short realistic normal and burst test in P with one and two vehicles and a wallbox: bounded buffer, plausible commit times, detectable errors. No mandatory latency or RSS targets, no long-term simulation, no large replay benchmarks.
+
+**QAS-04 Own operation:** Report rate, database size, errors and gaps are observed on R through status entities and diagnostics, and the parameters are recalibrated if needed.
+
+**QAS-05 Distribution:** Installation through the Marketplace ("Add from link" with the URL of the public repository); `hacs.json` is required, otherwise installed versions get no updates. Before a general release: installation, update and reinstallation with an existing data set; only tested versions are promised. The version in `manifest.json` equals the release tag (SemVer).
+
+**QAS-06 Deployment to the reference installation [F-12, F-13]**
+
+- The first installation on R happens only after all 0.1 tests of place P have passed and T-SRC-03 has been done on R.
+- Every installation, update and the restart it needs requires the owner's approval each time. A first installation through the Marketplace needs no restart; updates do. Deployments are announced and not done during the nightly backup window or a charging session.
+- Rollback: reinstall the previous release. Because no release opens a newer schema (DBS-06), a rollback across a migration needs a restore of the backup taken before the update.
+- After each deployment: the self-check passes, the status is `recording`, no new repair issues, no blocking-call warnings in the log (T-ARC-01).
+
+*Procedure*
+
+| Step | Result |
+|---|---|
+| Source review (done for 2026.12.2, 23.1) | Role keys, entity set, event helpers, backup platform, subentries and versions verified; findings incorporated in 3.0 |
+| Technical prototype | In P: events, binding by role key, SQLite, writer, backup hooks with test data. On R, read-only through the API: role inventory of the real vehicle (T-SRC-03); real report intervals and peak rates from the recorder history and a live subscription (basis for PAR-03, PAR-14/15); reporting at the start of, during and after charging (SoC cadence, latency, system boundary of `charging_power`) as a basis for ENE-08/09; whether the Škoda integration provides an outdoor temperature or a ready-to-drive state (not in 2026.12.2); when the SoC is updated after parking (lag, ENE-22); Easee report cadence, delay of the lifetime counter, reset behaviour of the session energy, system boundary. Raw measurement data stays outside the repository (GRD-06) |
+| Recorder 0.1 | Vertical slice config flow → capture → writer → database → status → backup hooks; all 0.1 tests of place P (chapter 20) |
+| First installation on R | With the owner's approval (QAS-06); T-BAK-01 and the R parts of the 0.1 tests; from now on real recording |
+| Own operation | At least `pilot_observation`; T-QAS-02 |
+| General release (only if needed) | QAS-05 |
+
+---
+
+# Part B – Functional requirements for later releases
+
+Not relevant for the 0.1 release. Designed on the basis of the recorded evidence; no speculative components or tables. Before a release is implemented, the affected requirements are refined on real data into an implementation specification of their own (chapter 0). Known technical risks of Part B are listed in 23.3.
+
+## 13 History import (0.1.x, optional)
+
+**HIS-01 Access and limits**
+
+- Ongoing recording starts independently and before any import; without an import the recorder remains fully usable.
+- Only explicitly consented roles and periods; sensitive positions consented separately.
+- Only documented Home Assistant interfaces; no private recorder tables, no loopback with an admin token; other public history paths only after testing.
+- `recorder.get_history` returns states without attributes (`no_attributes=True`) with a capped start time; respect the result limit. Do not reconstruct parking coordinates from it; do not turn `home`/`not_home` into coordinates.
+- `last_reported` repetitions are missing; the recorder retention (14 days on the reference installation) is no proof of completeness; purged history cannot be recovered. Until own recording starts, the user can raise the Home Assistant retention appropriately (check load and storage first).
+
+**HIS-02 Import procedure:** Per role state the API semantics, attributes, limits and coverage. Bounded windows; reject truncation or make the window smaller. Boundary anchors with a provenance of their own; alias only with a proven binding epoch. Import cursor committed atomically with the data. If possible, repeat after the recorder lag (operation parameter). Keep or link uncertain overlaps, never count them as a second movement. Do not mark gaps as closed when only state changes are known. Never force changes to Home Assistant retention or excludes.
+
+**HIS-03 Import of the MyŠkoda trip list [D-20]**
+
+- The user can assign the CSV trip list of the MyŠkoda app (trip statistics export) to a vehicle and import it: through an upload step in the vehicle options or through an action with a file path in the Home Assistant configuration directory; the way is confirmed in the prototype of this release. No access to manufacturer services (GRD-03).
+- Fields taken per trip: start and end time, distance, mileage at start and end, driving and travel time, average speed, energy, SoC at start and end, public charging stops with SoC gain, short-trip flag, classification.
+- **Privacy:** Start and destination addresses and coordinates are discarded during the import, unless the vehicle has a location consent that explicitly includes historical data. The VIN contained in the file name is neither stored nor logged. A file is recognized only by a hash over the normalized rows. Real export files never enter the repository (GRD-06); test files are synthetic with the same format.
+- **Semantics:** The app's energy values are derived from whole SoC percent (ENE-07) and are marked as SoC-derived, never as a measurement. Start and end SoC are SoC observations (evidence class A); the end SoC counts as provisional (ENE-22). Public charging stops become charging segments with a SoC gain and without an energy measurement.
+- **Time:** The times have no time zone; they are read in the Home Assistant time zone; ambiguous times at the clock change are marked.
+- **Idempotence and overlap:** A trip is identified by (vehicle, start time, start mileage); repeated or overlapping imports create no duplicates. Different content for the same trip is a conflict; the first data stays. For periods with own recording, the own recording takes precedence; imported trips are linked and never counted twice (HIS-02).
+- **Plausibility:** Mileages are checked against existing recordings of the selected vehicle; if they do not fit, a warning is raised and nothing is imported.
+- Unknown formats (other columns or language) are rejected with a notice; known format variants are versioned.
+- **Storage:** Tables of their own for import runs and imported trips, with the raw row minus the discarded fields (GRD-05). This is the first schema change and is implemented as a transactional migration (DBS-06).
+- Imported trips are learning data for the energy model (ENE-15), so the vehicle profile is available without months of own recording.
+
+## 14 Analysis foundation and output (from 0.2)
+
+**ANA-01 Replaceable evaluation**
+
+- Reads only committed inputs through a stable input state `(restore generation, upper sequence, configuration state)`; initially a deterministic full recalculation with short paginated reads; no long read transaction in the recorder path.
+- The restore generation is introduced with this evaluation; on introduction, recalculate completely from the data set.
+- Publish results only when fully consistent; until then mark the previous view as current or outdated; never publish outdated generations or obsolete results.
+- Deletion, late inputs and changed parameters invalidate the affected evaluations.
+- Incremental checkpoints, shadow revisions and a second database only with measured need; no assumptions about shared transactions or FKs between databases.
+
+**ANA-02 Versioned inputs:** Capacity and battery parameters, place definitions, time zone, external observations, manual entries, training selection, model parameters and used non-deterministic suggestions are versioned – each only when needed – with their business validity and entry time. Evaluation tables are replaceable; deletion or restore invalidates old input states.
+
+**ANA-03 Reproducibility:** The same versioned inputs, algorithms and parameters give the same result within a defined tolerance; another model version creates a new revision. No new weather or AI queries on recalculation. Store publication metadata and significant corrections according to a documented retention; archive models only as far as promised reproduction requires. No byte-exact reproduction of old Home Assistant or Python versions. Large model changes with visible effects, no silent statistics revisions. Deletion may deliberately end reproducibility.
+
+**ANA-04 Domain sensors:** Only for implemented functions: from 0.2 known distance, detected trips/sections, last trip, unexplained distance; from 0.3 estimated driving and charging energy, consumption, energy coverage, unexplained energy, and selected learned vehicle coefficients (ENE-21); from 0.4 driver coverage, open assignments; per day/week/month/year/total where suitable. No zero placeholders, no sensors per filter combination. Revisable aggregates not as `total_increasing`; Home Assistant long-term statistics are not authoritative. Document units, device classes and definitions.
+
+## 15 Trips and charging (0.2)
+
+**TRP-01 Odometer segments**
+
+- Disjoint segments of the same vehicle and unit epoch; continuity across a proven unit conversion is allowed. A valid positive difference is evidence of movement.
+- Account for quantization and delayed values; integer differences may be uncertain by ±1 km; short trips may stay unobserved.
+- Put negative or implausible jumps in quarantine, re-evaluate them with later anchors, never discard them permanently; no artificial trip.
+- Known distance = assigned + unexplained distance; manual corrections separate.
+- Classification `unallocated`, `combined_segment`, `candidate_trip`, `confirmed_manual`. No competition between live and synthetic trip booking.
+
+**TRP-02 Segmentation:** With parking, charging and climate evidence; separate state dimensions for movement, charging, source quality, processing. An unknown parking position is no proof of movement, an unchanged position no proof of standstill. Indistinguishable sequences give one combined movement section with an unknown number of trips; no artificial splitting or driver identity. Debounce defined only on real data and validated by recalculation. A timer marks processing, not trip time.
+
+**TRP-03 Time reference and revision**
+
+- Observation interval ≠ trip interval; Home Assistant time is no physical boundary. Without a proven source time, open boundaries or a clearly marked assumption.
+- Distance that cannot be assigned reliably stays in a separate category of the total; no forced monthly assignment.
+- Segment state open / provisional / consolidated / revised; energy state independent.
+- Late observations invalidate time windows up to suitable anchors; recalculation window based on real data and load; older conflicts visible as `needs_rebuild`, processed in bounded background jobs without user maintenance; if resources do not suffice, the outdated view remains with its state. Recalculations and restarts are idempotent.
+- Validation against a voluntary pilot reference: precision/recall, merge/split errors, abstention rate; accuracy only claimed with a reference.
+
+**TRP-04 Charging segments and routes:** Charging segments are segments of their own next to movement segments, with start and end from charging state, cable state and charging power, including boundary uncertainty. AC/DC only when reported. Interrupted charging is split or merged according to a documented rule. Hidden charging (SoC rise without a charging message) is detected as a derived segment (ENE-08). A charging segment overlapping a movement segment is a visible conflict. If a wallbox is included, its counter increase, power and status (with a versioned mapping of the vendor's status values, D-23) refine start and end of charging at the wallbox; unknown status values count as unknown. Check the system boundary of the charging power. No exact separation of driving, standby and climate energy without suitable data; no forced positive consumption from standstill. Unknown duration: no speed estimate. MAY: group recurring routes by a consented start/destination area and distance, without a route.
+
+**TRP-05 SoC preparation and reconstruction**
+
+- Short SoC spikes, e.g. 67 % → 100 % → 54 % within a short time, go into quarantine as outliers; the raw value is kept (GRD-05). The time limit is an operation parameter.
+- Small SoC rises without charging are interpreted neither as recuperation nor as charging; only a rise beyond the quantization band counts as possible hidden charging (ENE-08).
+- Trips rebuilt from mileage increases carry the flag `reconstructed`. Filling in missing trips is idempotent and does not change existing trips.
+
+## 16 Energy and SoC reconstruction (0.3)
+
+**ENE-01 SoC interpolation (core function):** Produces **model-based allocations**, not measurements. For connected, sufficiently observed windows without double-counted end-point losses: common balance, intermediate anchors, charging, standby and unexplained energy. With unproven preconditions, unknown or only as a reference model. A constant SoC means neither zero consumption nor necessarily a positive estimate. No artificial splitting of inseparable trips.
+
+**ENE-02 Quantization model**
+
+- Model assumptions versioned. With ideal rounding, for a displayed value q: s ∈ [q − 0.5; q + 0.5] ∩ [0; 100]. Truncation or hysteresis assumptions by sensitivity analysis; the user does not have to guess the rounding.
+- E(s) ≈ C · s / 100, C = 77 kWh nominal; exact linearity is not guaranteed.
+- For k percentage points of difference, constant C and fresh synchronous anchors, conditionally ΔE ∈ [C/100 · (k − 1); C/100 · (k + 1)], i.e. [0.77 · (k − 1); 0.77 · (k + 1)] kWh; possibly narrower near 0 %/100 %.
+- No confidence interval, no comprehensive error band. Latency, BMS, capacity, standby/charging and distance quantization separately; without proven limits no narrow interval.
+
+**ENE-03 Net battery balance:** E_start − E_end + Σ L_k = Σ F_i + Σ S_j + R
+
+| Symbol | Meaning |
+|---|---|
+| E_start, E_end | Battery energy at the window anchors |
+| L_k | Net energy change of the battery in charging segment k (positive = inflow; battery side, never wallbox energy); consumption during charging is included (ENE-08) |
+| F_i | Signed net withdrawal during driving segment i |
+| S_j | Standby and climate withdrawal |
+| R | Unexplained remainder incl. unmodelled BMS effects |
+
+System boundary and anchors explicit; V2X with supporting evidence as a negative L_k. The balance also holds across charging (16.1). Do not use R to force a result; document conflicts. Individual F_i are generally not identifiable. Do not reject negative net energy in principle; claim no recuperation amount.
+
+**ENE-04 Reference algorithm**
+
+1. Disjoint windows with proven anchors; split or bridge charging segments as in ENE-08; with inseparable driving/standby energy, net windows first.
+2. With a plausible common driving energy T: F_i = T · d_i / Σd as a **model-based point value** (B1), after activation model-weighted (B3, ENE-14); the compatibility range (ENE-13) is always shown.
+3. Check all suitable intermediate SoC observations; with a contradiction, partial windows or unknown instead of global normalization.
+4. Optionally a provisional reference estimate d · c_ref / 100, marked separately; never added to the balanced energy.
+
+| Level | Content |
+|---|---|
+| B0 | Odometer/SoC difference and conditional net battery window |
+| B1 | Distance-proportional allocation – only with plausibly bounded disturbance energy and a suitable time relation, otherwise scenario model or abstention |
+| B2 | Separate optional reference estimate; never a balance item or training truth |
+| B3 | Model-weighted distribution with compatibility range (ENE-13 to ENE-16); active only after passed validation, otherwise B1 |
+
+Suitable anchor: same vehicle/battery/unit epoch, valid consistent values, proven time relation or marked assumption, defined gap boundary, common system boundary, charging in the window excluded or captured as a charging segment (ENE-08), comprehensible bounds for standby and remainder. A missing charging message is no proof of zero charging. Uncertainty in a common window is correlated. No obligation for optimizers; more complex methods only with proven added value (SHOULD). No AI for the energy balance. Freeze minimum distance, suitability thresholds and reference windows before validation; no forced priors.
+
+**ENE-05 Regression example (idealized):** C = 77 kWh, no charging/standby/BMS; SoC 80.0 % → 78.0 %.
+
+| Trip | Distance | Display afterwards | Allocation A (distance-proportional) | Allocation B |
+|---|---|---|---|---|
+| 1 | 1.5 km | 80 % | 0.231 kWh | 0.077 kWh |
+| 2 | 2.5 km | 79 % | 0.385 kWh | 0.385 kWh |
+| 3 | 2.0 km | 79 % | 0.308 kWh | 0.077 kWh |
+| 4 | 4.0 km | 78 % | 0.616 kWh | 1.001 kWh |
+| **Σ** | **10.0 km** | | **1.54 kWh** | **1.54 kWh** |
+
+Both are compatible; neither may count as measured. Without exactly known end points the total energy is about 0.77–2.31 kWh (ENE-02, k = 2). Regression test for abstention and provenance, not a proof of accuracy.
+
+**ENE-06 Output:** Per trip/window the energy provenance (native measurement / net window / model-based allocation / reference estimate / manual / unknown), system boundary, range where robust, coverage, revision, reasons. No consumption per 100 km with a denominator near zero or unknown energy. Per charging segment: L_k with provenance and interval (ENE-09), grid-side energy if available and the implied efficiency interval, sources separate. No capacity or state-of-health calibration without an independent measurement. Charging loss, cost, PV only with an additional source (SHOULD; charging loss as in ENE-09).
+
+**ENE-07 Training and validation:** Independent target and system boundary defined beforehand; own model energies and driver labels are no training truth, long SoC windows are not automatically independent driving energy. The energy values of the MyŠkoda trip list are no independent reference: they are multiples of 0.77 kWh, i.e. whole SoC percent times 77 kWh (in the examined export, for the large majority of trips exactly the SoC difference), and count as a SoC observation, never as a validation target. Chronological validation grouped by energy window, without leakage. Compare baseline and complex method at the same coverage with MAE/bias/interval criteria fixed beforehand; disclose gaps and selection bias. Temperature, cold start, route length only with proven benefit; the driver is never an energy predictor. Do not visualize model assumptions as empirical effects.
+
+### 16.1 Balance across charging
+
+**ENE-08 Charging segments in the balance (core function)**
+
+- An energy window may contain any number of charging segments; charging does not end the ability to balance. Each charging segment k enters the balance with L_k as in ENE-03.
+- Determination in a fixed order of precedence:
+  1. **Bracket anchors:** If suitable SoC anchors lie immediately before and after the charging segment, the window is split there. L_k = E(s_after) − E(s_before) is an observation-bound net value with the quantization band of ENE-02. The windows before and after are balanced separately; their shared anchors remain correlated.
+  2. **Bridging:** If a bracket anchor is missing, L_k is inserted as an interval from a charging energy source (ENE-09), and the window is balanced across the charging. The range of L_k is carried over fully into the ranges of F, S and R.
+  3. **Abstention:** Without bracket anchors and charging energy, only the parts separated from the charging segment by anchors can be balanced. Trips mixed with L_k get energy "unknown", never 0 or a negative value; their distance is kept.
+- **Charging start anchor:** the last fresh SoC after parking and before the proven start of charging; otherwise the first SoC during charging with a latency allowance [0; P_max · Δt], where P_max is the highest proven charging power (reported or by charge type) and Δt the time between the proven start of charging and the SoC message. The **charging end anchor** is determined symmetrically.
+- **Charging exclusion:** A window counts as free of charging only if charging is excluded for the whole window by evidence, e.g. a continuously observed charging state "not charging" or a disconnected cable without a coverage gap. Otherwise E_start − E_end is only a lower bound of the net withdrawal (L_k ≥ 0); only the lower bound or a scenario model is output, no point value.
+- **Hidden charging:** If the SoC rises beyond the quantization band without a reported charging, a derived charging segment with open time boundaries is created, L_k ≥ C/100 · (Δk − 1), with the note "hidden charging".
+- **Consumption during charging:** L_k is net. Consumption on the cable (e.g. preconditioning, battery temperature control) is included and not booked again as S_j.
+- **Anchors near 100 %:** SoC anchors immediately after charging near 100 % or at the charge limit are marked as less robust (saturation, possible corrections of the SoC display); later display jumps go into R.
+
+**ENE-09 Charging energy sources**
+
+| Provenance | Basis | Representation |
+|---|---|---|
+| SoC bracket | SoC anchors before and after charging | Net value with quantization and latency band; evidence class B |
+| Battery-side measurement | Independent source with a proven system boundary | Measurement; class C |
+| Grid-side measurement | Wallbox energy W, assigned to the vehicle as in ENE-11 | L_k ∈ [η_min · W; η_max · W]; η as a versioned model assumption per charge type (ANA-02), initial assumption AC 0.80–0.95; never a point value as a measurement |
+| Integrated charging power | `charging_power` over time | Only with a system boundary proven in the prototype and sufficiently dense reports; interval from sampling and system boundary |
+| Manual entry (from 0.4) | e.g. kWh from a charging station receipt | Class F; system boundary of the entry with η interval |
+| Unknown | – | Abstention as in ENE-08 |
+
+- Several sources are not averaged: the intersection of the intervals applies. If it is empty, a conflict is shown; the affected trips get a scenario model or "unknown".
+- Wallbox energy is never L_k; grid-side and battery-side charging energy are shown separately.
+- SHOULD: With both a SoC bracket and a wallbox measurement, the implied efficiency interval L_k / W is shown as a diagnosis – not as a measurement. It does not change η without independent validation.
+
+**ENE-10 Regression example across charging (idealized):** C = 77 kWh; no standby or BMS effects outside the charging. Trip A (20 km) from 80 % to 76 %, AC charging to 90 %, wallbox 12.4 kWh, trip B (30 km) from 90 % to 84 %.
+
+| Variant | Trip A | Charging L | Trip B |
+|---|---|---|---|
+| Bracket anchors 76 % and 90 % present | 2.31–3.85 kWh | 10.01–11.55 kWh (SoC bracket); implied η ≈ 0.81–0.93 | 3.85–5.39 kWh |
+| No SoC at start of charging, wallbox present | 1.45–4.85 kWh (bridging: 80 % → 90 % plus η · W with η 0.80–0.95) | 9.92–11.78 kWh (grid side) | 3.85–5.39 kWh |
+| No SoC at start of charging, no charging measurement | unknown (abstention) | unknown | 3.85–5.39 kWh |
+
+The example tests splitting, bridging, abstention and range propagation. It is not a proof of accuracy.
+
+**ENE-11 Assignment of wallbox energy**
+
+- Wallbox energy W per charging session comes primarily from the end value of `wallbox_session_energy` and is checked against the difference of `wallbox_energy_total` within a meter epoch. Use the total counter as an end anchor only after a lag (operation parameter), because it may be updated late. The counter resolution enters as a band. If both values contradict each other, a conflict is shown and the interval is formed from both.
+- A wallbox charging session is a connected period with charging power or the status mapped to "charging" (D-23); without these roles the energy increase counts. Its boundaries carry the uncertainty of the Home Assistant times; the delayed total counter determines no time boundaries.
+- W is assigned to a vehicle only if exactly one charging segment of this vehicle (TRP-04) overlaps the wallbox session and there is no contradiction (e.g. another vehicle is charging at the same time according to its Škoda data). No location data is needed for this; a tracker zone only supports it with consent.
+- If both vehicles charge overlapping, or the assignment is otherwise ambiguous, W stays "unassigned". In the balance, W may then serve at most as a common sum constraint of both vehicles. A time-proportional split is allowed only with sufficiently proven boundaries.
+- Wallbox energy without a matching charging segment (guest vehicle, the wallbox's own consumption, undetected charging) is shown as unassigned wallbox energy and forced on no vehicle. If it coincides with a hidden charging of a vehicle (ENE-08), it is only marked as a candidate.
+- Charging segments without wallbox energy count as charging elsewhere (e.g. public); W is unknown there.
+- From 0.4 the assignment can be corrected manually (LOG-03).
+
+### 16.2 Energy model
+
+The model combines the results of research on consumption models and on existing Home Assistant integrations (hass-ev-trip-logger, EV Assistant, Cardata Analytics). It stays deterministic, linear in its parameters and explainable and needs no AI. Without data it falls back to B1 without a break.
+
+**ENE-12 Model structure**
+
+| Layer | Task | Requirements |
+|---|---|---|
+| 1 Preparation | SoC spikes, trips, charging segments, plausibility | TRP-01 to TRP-05, ENE-08 |
+| 2 Balance windows | Anchors, charging bridging, quantization bands | ENE-02, ENE-03, ENE-08 to ENE-11 |
+| 3 Distribution | Compatibility range (always) and model point (B1 or B3) | ENE-13, ENE-14 |
+| 4 Learning | Vehicle-specific coefficients from single-trip, standby and multi-trip windows; adaptation over time | ENE-15, ENE-19, ENE-20 |
+| 5 Validation | Pseudo windows, activation rule for B3 | ENE-16 |
+| 6 Charging diagnosis | C/η, charging power, efficiency | ENE-17 |
+| 7 Output | Point, range, provenance, flags, learned vehicle profile | ENE-06, ENE-18, ENE-21 |
+
+The optimization problems per window are small (few trips). How they are solved is decided before 0.3 (R-09) [D-15].
+
+**ENE-13 Compatibility range (model-free)**
+
+- For each trip of a window, the smallest and largest values compatible with all anchors, quantization bands (ENE-02), charging intervals (ENE-08/09) and physical limits are determined (two linear programs each).
+- The physical limits per trip are versioned model parameters (ANA-02): a lower limit that allows net recovery downhill, and an upper limit from consumption per kilometre plus a start allowance. Their initial values are set in operation.
+- The range needs no consumption model, is always shown and is already the answer when it is narrow enough.
+
+**ENE-14 Model-weighted distribution (B3)**
+
+- For each trip i there is a model expectation μ_i from vehicle-specific coefficients (ENE-19): base consumption and speed share per km, auxiliary power per driving hour, and a temperature-dependent start allowance per trip start, reduced by preconditioning. Inputs are distance d_i, driving time τ_i, outdoor temperature T_i and preconditioning pre_i.
+- For standby phases j there is an expectation of the standby loss: s(T_j) · parking time_j.
+- Variance σ_i² = σ_0² + κ · μ_i, i.e. proportional to the expected energy [D-16]. With σ_0 = 0 and μ_i ∝ d_i, B3 is therefore exactly B1; the base method is a special case.
+- The model point minimizes Σ ((F_i − μ_i) / σ_i)² + Σ ((S_j − μ_Sj) / σ_Sj)² subject to the balance (ENE-03), all intermediate anchors and the limits of ENE-13. It therefore always lies within the compatibility range.
+- If a feature is missing, its term is dropped: without outdoor temperature c is constant, without a robust driving time b = 0, without learned parameters μ_i ∝ d_i (= B1).
+- A model range in addition to the compatibility range is shown only if ENE-16 proves its calibration.
+
+*Example with the data of ENE-05 (C = 77 kWh, total energy 1.54 kWh); simplified model values for B3 for illustration: base consumption 0.12 kWh/km, start allowance 0.15 kWh, other coefficients zero*
+
+| Trip | Distance | Compatibility range | B1 | B3 |
+|---|---|---|---|---|
+| 1 | 1.5 km | 0–0.385 kWh | 0.231 kWh | 0.282 kWh |
+| 2 | 2.5 km | 0–1.155 kWh | 0.385 kWh | 0.385 kWh |
+| 3 | 2.0 km | 0–0.770 kWh | 0.308 kWh | 0.334 kWh |
+| 4 | 4.0 km | 0.385–1.155 kWh | 0.616 kWh | 0.539 kWh |
+
+B3 shifts energy from the long trip to the short ones (start allowance) while satisfying all anchors. Both values are model points, not measurements; the range shows how little the data alone determines.
+
+**ENE-15 Vehicle-specific parameter learning [D-17, D-18, D-19]**
+
+- Each vehicle has its own parameter set θ_v (ENE-19). Data of one vehicle never flows into the parameters of the other, except with an explicitly chosen sharing (ENE-19).
+- Learning is done in SoC percent instead of kWh. Learning is thus independent of the capacity assumption, and battery ageing shows as a drift of the coefficients (ENE-20). For display, values are converted with C (ENE-02, ENE-17).
+- Learning data: (1) **single-trip windows** – exactly one trip between neighbouring anchors, charging excluded, end anchor as in ENE-22 – give an interval label per trip; sources are own recording and imported trip lists (HIS-03). (2) **Standby windows** without a trip and charging give labels for s(T). (3) **Multi-trip windows** give sum labels for Σ μ_i.
+- Loss function interval-censored: zero inside the label interval, robust (Huber) outside. Older windows are down-weighted over time (ENE-20). Regularization towards the vehicle prior (ENE-19); with little data the model therefore stays close to the prior or B1.
+- Physical constraints: k_0 > 0; k_v, P_aux, c_start and s ≥ 0; ρ ∈ [0; 1]. The problem stays convex (linear terms, constraints as bounds) and is solved deterministically.
+- **Release per coefficient:** A coefficient is estimated freely only if its data basis suffices and its uncertainty is below a threshold. Otherwise it stays at the prior and is shown as "not learned yet". Initial minimum data: k_0 from 20 single-trip windows; k_v from 30 windows with proven duration and a spread of average speed; P_aux and c_start per temperature support point from 5 windows; s from 10 standby windows; ρ from 5 trips each with and without preconditioning.
+- Excluded from learning: windows with a conflict, possible or hidden charging, anchors near 100 %, BMS jumps, reconstructed trips with uncertain boundaries, and own model outputs (ENE-07).
+- Re-estimation as a batch over all weighted data in bounded background jobs (initially daily and after every 10 new learning windows). Each estimate is a versioned parameter revision (ANA-02/03) and becomes active only after ENE-16; if it scores worse, the previous revision stays active.
+
+**ENE-16 Validation and activation**
+
+- **Pseudo windows:** Consecutive single-trip windows are combined into multi-trip windows whose intermediate anchors are hidden. B1 and B3 then distribute, and the result is compared with the hidden intervals. This gives a reference from own data without additional hardware.
+- Metrics: hit rate (point within the true interval), mean distance to the interval, bias, each also by temperature and distance class.
+- Chronological separation of learning and test data, grouped by window, without leakage; criteria frozen before the evaluation (ENE-07).
+- B3 is activated only if it beats B1 by these criteria; otherwise B1 applies. It must be disclosed that pseudo windows do not exactly match the distribution of real multi-trip windows.
+
+**ENE-17 Charging diagnosis**
+
+- **Identifiability:** With SoC and wallbox alone, usable capacity C and charging efficiency η cannot be determined separately, only their ratio C/η.
+- Diagnosis: median of W / ΔSoC · 100 over charging sessions with a SoC bracket and at least 30 % ΔSoC, from 5 sessions; gives the grid-side effective capacity C/η. With nominal C this yields η_eff. Shown as a diagnosis, not as a capacity or state-of-health calibration (ENE-06).
+- SHOULD: After validation an own η range (quantiles of the diagnosis) replaces the initial assumption of ENE-09; the change creates a new model version.
+- Charging power: derived charging sessions with an implied power above the configured maximum charging power of the vehicle (plus tolerance) are a conflict. They are not discarded but excluded from learning.
+- Integrated charging power (ENE-09) counts only with at least 3 measuring points over at least 50 % of the charging time.
+
+**ENE-18 Quality flags and exclusions**
+
+- Per trip: `implausible` for consumption outside a plausibility band (initially 8–40 kWh/100 km, after learning own quantiles); trips under 5 km excluded. This is only a flag; nothing is discarded or clamped.
+- Further flags: `reconstructed`, `combined_segment`, `charge_bridged`, `possible_hidden_charge`, model version and method (B1/B3).
+- Explicitly not adopted: the pessimistic maximum of several energy sources, distance × average consumption as a trip value (only as a marked reference estimate B2), fixed consumption limits, and the interpretation of small SoC rises as recuperation.
+
+### 16.3 Learning vehicle model
+
+**ENE-19 Vehicle coefficients and prior**
+
+The model of ENE-14 is described per vehicle by the following coefficients (units in SoC percent; display additionally in kWh):
+
+| Coefficient | Meaning | Learned from | Vehicle-dependent because of |
+|---|---|---|---|
+| k_0 | Base consumption per km | All single-trip and multi-trip windows | Mass, tyres, drivetrain efficiency |
+| k_v | Additional consumption per km with the square of the average speed | Trips with proven duration and different speeds | Air resistance (cW · A) |
+| P_aux(T) | Power of auxiliary consumers, mainly heating/air conditioning, per hour of driving | Trips with proven duration at different temperatures | Heat pump or resistance heating, thermal management |
+| c_start(T) | Allowance per trip start (heating cabin and battery) | Short trips, especially in the cold | Heating concept, thermal mass |
+| ρ | Share of c_start avoided by preconditioning on the cable | Trips with and without preconditioning on the cable shortly before departure | Thermal management |
+| s(T) | Standby loss per hour of parking | Standby windows | 12 V supply, telematics, battery temperature control |
+
+- Model expectation per trip: μ_i = d_i · (k_0 + k_v · v̄_i²) + τ_i · P_aux(T_i) + c_start(T_i) · (1 − ρ · pre_i). Here v̄_i = d_i / τ_i is the average speed including stops (only an approximation) and pre_i = 1 with proven preconditioning on the cable. P_aux, c_start and s are piecewise linear over temperature support points (initially −10, 0, 10, 20, 30 °C) with a smoothing penalty.
+- Missing features drop their terms (ENE-14). Without duration k_v and P_aux are dropped; without temperature P_aux, c_start and s are constant.
+- **Vehicle profile (prior):** When setting up the vehicle, the user may enter data sheet values: rated consumption, heat pump yes/no, usable capacity, maximum AC/DC charging power. Weak priors are derived from them; without entries a general EV prior applies. The profile is a versioned input (ANA-02).
+- MAY: The ratio of manufacturer range and SoC (a consumption learned by the vehicle itself) serves as an additional weak prior for k_0. It is never a label (GRD-04) and is used only if ENE-16 shows an advantage.
+- MAY: If two vehicles share the same model, the user can choose a partial sharing of the prior. The parameters stay separate.
+
+**ENE-20 Adaptation over time [D-19]**
+
+- **Forgetting:** Learning windows are weighted with w = 0.5^(age / half-life) (initially 120 days). The coefficients thus follow ageing, software updates and habits without a single winter dominating the model; the temperature dependence is in the coefficients themselves.
+- **Drift detection:** For each new single-trip window the deviation from the active model (normalized to the range) is monitored continuously, e.g. with a CUSUM method. With persistent deviation: notice "vehicle behaviour has changed", stronger down-weighting of data before the detected break and an earlier re-estimation.
+- **Event markers (from 0.4):** The user can mark events such as a tyre change (summer/winter), a software update or a workshop visit. Data before them is down-weighted more for the affected coefficients. Summer and winter tyres can be kept as epochs of their own with separate k_0 (MAY).
+- **Fallback:** If a new revision scores worse than the active one in validation (ENE-16), the active revision stays; two failures in a row create a notice.
+- Published trip values change only with an activated revision and are recognizable as revised (ANA-03); no silent statistics revisions.
+
+**ENE-21 Transparency of the learned model**
+
+- The learned vehicle profile is shown per vehicle: each coefficient in an understandable unit (e.g. base consumption in kWh/100 km, heating power at 0 °C in kW, start allowance in kWh, standby loss in % per day), with uncertainty, data basis, state (prior / learned) and history across revisions.
+- The curves P_aux(T) and c_start(T) are shown with their support points. Conclusions such as "the heat pump works" are not drawn; the model describes, it does not explain causes (STA-03).
+- Selected coefficients are available as Home Assistant sensors with attributes (ANA-04).
+
+**ENE-22 SoC lag after the end of a trip**
+
+- The SoC reported at or shortly after parking counts as provisional. The end anchor of a trip is the first SoC after a lag (operation parameter) or, if earlier, the SoC at the next start of driving or charging. A window formed this way contains the trip and the following standby time; the standby loss is modelled through s(T) (ENE-19).
+- A window with a provisional end anchor is not used for learning; in the display it is marked as provisional.
+- The same applies to charging start anchors (ENE-08): a SoC immediately after parking is no fresh anchor.
+- Finding from a MyŠkoda trip export of the reference vehicle: when a short trip of 5–12 km showed no SoC drop (about one in eight such trips), the SoC fell by 1.6 points on average during the following standby time, after trips with a 1–3 % drop only by 0.1–0.2 points. For standby times over 24 hours the median drop was 0 % per day. Part of the consumption therefore appears only after the trip; real standby loss lies below the resolution.
+
+## 17 Logbook and corrections (0.4)
+
+**LOG-01 Interface (0.4/0.5):** Responsive interface shipped with the integration, English and German, light/dark; no separate accounts, no build on the user's side, no external assets. Prefer standard mechanisms; panel or card after a usability and feasibility test. Areas: overview, logbook, statistics, drivers, charging, data quality. An API of its own only as far as needed, as in SEC-05, with paginated revision-bound lists. Setup, unload and frontend lifecycle tested.
+
+**LOG-02 Operating functions:** Create/rename/deactivate drivers (stable IDs); single and bulk assignment, undo, note, manual trip, split/merge, hide/restore, conflict preview. Voluntary filter for unassigned trips, no mandatory inbox; a default driver is only a guess; reminders optional and off. Details show evidence, model and revision changes, estimated values marked, missing values never shown as zero. SHOULD: local place names, saved filters. Usable on mobile, accessible input, charts with a data table.
+
+**LOG-03 Correction commands**
+
+- Idempotent authoritative commands with `command_id`, expected revision and correction state, actor, times, evidence anchors, field-related input; success only after commit.
+- With a parallel correction or an outdated projection: conflict or a provably unambiguous rebase; undo as a counter-command.
+- Lineage and evidence interval are decisive, not the trip ID; corrections are separate terms, raw data is never rewritten.
+
+| Case on recalculation | Behaviour |
+|---|---|
+| Unchanged evidence | Confirmed overrides stay; slight boundary shifts only with documented unambiguous equivalence |
+| Split | Do not copy confirmed values blindly to all parts; keep an override spanning them |
+| Merge | Only with consistent, fully confirmed evidence; otherwise a conflict |
+| Vanished trip | Command kept as `orphaned` |
+| Manual trip with later overlap | Conflict or link proposal; no double counting |
+| Hide | Filters the display, not the energy balance |
+
+Unresolved cases require no mandatory action (GRD-02).
+
+## 18 Statistics and comparisons (0.5)
+
+**STA-01 Filters and periods:** Uniform filter (vehicle, period, driver state, distance class, temperature source, data quality). Periods free, day, ISO week, month, quarter, year, rolling, seasons; winter belongs to the year of January/February (winter 2027 = Dec 2026 – Feb 2027). IANA time zone, half-open intervals, DST and leap years correct. Trips with a proven time are assigned to the start period; no falsely exact split across midnight; uncertain transitions separate; the known total stays.
+
+**STA-02 Metrics:** Known odometer distance incl. unexplained segments; single trips and combined sections separately (number of trips possibly unknown); driving energy and net windows strictly separate, standby/charging energy by system boundary; charging energy battery-side and grid-side separately; unassigned wallbox energy separate. Consumption = 100 · Σ qualified driving energy / Σ **the same** qualified distance; no averaging of trip ratios; missing energy never as 0. Coverage per metric (qualified/total known distance, unexplained distance, source gaps, model share, driver state); name an unknown total distance; coverage is not accuracy. Reference estimates not as measurements; overlapping windows not summed twice.
+
+**STA-03 Evidence classes and views**
+
+| Class | Content |
+|---|---|
+| A | Observed odometer and SoC values |
+| B | Conditionally derived net windows |
+| C | Independent driving measurement |
+| D | Model allocation |
+| E | Pure reference estimate |
+| F | Manual entry |
+
+A/B are no C measurement; no mixed energy ratio as the default. Two separate views: observation-bound or measured (for net windows no pure driving energy) and model-based; the default view explains share and basis. Per metric show denominator, unknown total, imputation share and model version; do not average shared window errors as independent. Temperature, driver and route comparisons only on robust evidence or marked as model-dependent; no causal conclusions or rankings from biased labels. Driver statistics from confirmed assignments, unknown/assumed separate; the total statistics contain everything.
+
+**STA-04 Previous-year and long-term comparison (core function)**
+
+- Bars current/previous year side by side; dashed line for the respective period mean; same unit, scale, filter; tooltip and table with reference years, n, coverage, provenance, model version. No zero bars, no interpolation over missing buckets, no misleading future.
+- Up to five suitable earlier years, without the current one; "long-term mean" from three years per bucket (product convention), named differently with one or two years.
+- Average quantities over comparable periods; efficiency pooled = 100 · ΣE_ref / Σd_ref as a kilometre-weighted reference; optionally equally weighted annual values, median, range, labelled separately.
+- Example: 1,000/2,000/3,000 km with 250/440/630 kWh → mean 2,000 km, 440 kWh; pooled 22.0 kWh/100 km; equally weighted (25.0/22.0/21.0) ≈ 22.7 kWh/100 km.
+
+**STA-05 Comparability:** Partial periods/YTD against the same local time span (cut-off day, time; leap year: common calendar days); full against full periods. DST fold/gaps with a documented ambiguity rule; do not split unclear boundaries. No difference with a missing or incompatible basis or a zero denominator. Same model/system boundary and filter, otherwise block or mark as not comparable; recalculate all periods with a uniform model where possible. Suitability thresholds per metric from operation before the analysis release (incl. time/anchor quality, imputation, unknowns); leave out unsuitable periods with a reason. Distance comparison also without energy history. Accessible, data table, mobile.
+
+## 19 Driver assignment (optional)
+
+**DRV-01 Principle and baseline:** No provider framework in 0.1; ANA-02 allows a later extension. First manual assignment (LOG-02), then a local rule- and frequency-based classification from confirmed trips, weekday/time window, consented place zones and distance. Respect missing time/place quality; abstain with similar patterns, an unknown driver or drift. No mandatory AI, no manufacturer or smartphone dependency.
+
+**DRV-02 Training and assignment:** Only confirmed labels as training data. Beforehand: a time-separated validation data set, minimum sample, precision/misassignment rate, coverage per driver; no assignment with low certainty. Suggestions by default; automatic provisional assignment only after opt-in and proven quality. Confirmed entries and rejections are protected. No energy or distance changes by AI. Store non-deterministic results versioned; no new queries on recalculation (ANA-03).
+
+**DRV-03 Ollama (optional):** Only with demonstrable added value over the baseline and explicit opt-in. Strictly configured local address and model; no redirects or cloud fallbacks; time, request, response and resource limits; no tools or write rights; a LAN is no security guarantee. Only minimized pseudonymous features; no VIN, coordinates, tokens or raw history. Validate the output structurally (known driver ID or `unknown`, evidence, no free command); never execute foreign text as an instruction; explanations only from deterministically computed metrics. On an outage, capture and statistics run unchanged; suggestions later in bounded jobs, outdated jobs discarded. Validate model changes.
+
+---
+
+# Part C – Release and evidence
+
+## 20 Releases
+
+| Release | Scope | Required tests |
+|---|---|---|
+| 0.1 | Recorder (Part A) | **Before the first installation on R:** all place-P tests of T-ARC (except T-ARC-03), T-SRC (except T-SRC-08), T-CAP, T-WRT, T-COV, T-DBS, T-BAK, T-OPS (T-OPS-04 only if implemented), T-SEC, T-QAS-01, and T-SRC-03 on R (read-only). **At the first installation on R (QAS-06):** T-BAK-01 and the R parts of T-ARC-01, T-ARC-02, T-SRC-09, T-DBS-01, T-SEC-02, T-QAS-03 (installation). **During own operation:** T-QAS-02 |
+| General release of 0.1 (if needed) | Marketplace distribution | T-QAS-03 (update, reinstallation), T-SRC-08 |
+| 0.1.x (optional) | History import from Home Assistant and the MyŠkoda trip list | T-HIS-01 to T-HIS-03 |
+| 0.2 | Distance segments, trip and charging evidence, recalculation, abstention | T-TRP-01 to T-TRP-04, T-ANA-01, T-ANA-02, T-ANA-03; T-ARC-03 only if needed |
+| 0.3 | SoC reconstruction B0–B3 incl. balance across charging, wallbox assignment, learning vehicle model and charging diagnosis | T-ENE-01 to T-ENE-16; decision on R-09 before implementation |
+| 0.4 | Logbook, corrections, permissions, responsive operation | T-LOG-01 to T-LOG-04 and the affected SEC tests |
+| 0.5 | Statistics and comparisons | T-STA-01 to T-STA-04, T-ANA-03 |
+| optional | Driver assignment / Ollama | T-DRV-01, T-DRV-02 |
+| 1.0 | Core functions by business criteria; unattended own operation; tested restore and correction path; no AI requirement | T-GRD-01 |
+
+## 21 Test catalogue
+
+All results are open. Several tests may be combined in one test run. "Place" as defined in chapter 0: P = in-process, R = reference installation (observation only, QAS-02). Test data in P is synthetic (GRD-06).
+
+### 21.1 Recorder 0.1
+
+| ID | Covers | Place | Check | Expectation |
+|---|---|---|---|---|
+| T-ARC-01 | ARC-04 | P, R | P: capture under burst load with Home Assistant's blocking-call detection enabled. R: log after deployment | No blocking-call report; no SQLite access in the event loop |
+| T-ARC-02 | ARC-02, ARC-03, ARC-05 | P, R | P: set up the hub (manifest without external dependencies, start after the Škoda integration), add two vehicles, remove one, reload, restart. R: one vehicle, the restart of the deployment | Exactly one runtime object and one writer; the runtime ends with the hub; data is kept |
+| T-SRC-01 | SRC-01 | P | First setup; remove and re-add a vehicle; reinstallation with an existing data set; second vehicle with the same Škoda device | Stable vehicle UUID; re-attachment only after confirmation; double binding rejected |
+| T-SRC-02 | SRC-02, SRC-03 | P | Two simulated vehicles; entity rename; reuse of an entity ID by another device; unit change; unclear binding | No mixing; rename without a new binding; unit change → new binding; unclear role suspended, the rest continues |
+| T-SRC-03 | SRC-04, SRC-05 | P, R | P: setup with missing/disabled roles. R: role inventory of the real vehicle through the API (read-only, redacted, stored outside the repository) | Correct display; a missing role blocks nothing; the inventory confirms the role table |
+| T-SRC-04 | SRC-06, SRC-07 | P | Recording per consent level; attributes with licence plate, token, URL and Easee fields (site key, network name, charger ID) | Coordinates only with location consent; context only with consent; excluded fields never stored |
+| T-SRC-05 | SRC-08 | P | Simulate a new role, a new attribute, a vanished role, a known exclusion | One repair issue per change, only name and type; none for known exclusions |
+| T-SRC-06 | GRD-03 | P | Whole test suite with a spy on service calls and network access | No service calls (in particular `update_entity`), no network access |
+| T-SRC-07 | SRC-09 | P | Start on a different minor version; missing interface simulated; `unique_id` in an unexpected form | Passed self-check: recording + single repair issue; failed: error state, no private APIs; unexpected `unique_id` form: role suspended |
+| T-SRC-08 | SRC-09, QAS-05 | P | Contract tests on a new Home Assistant minor version before committing to it | Support matrix only for passed combinations |
+| T-SRC-09 | SRC-10, SRC-11, SRC-12 | P, R | P: include a wallbox at the hub: select an Easee device (check the proposals); attribute with a charger ID; entity with a wrong unit or device class; two active vehicles; unit change; falling counter; power sensor with unchanged reports every 5 s; attribute with an RFID tag. R: proposals for the real Easee device at the first installation | Easee entities proposed correctly; charger ID never stored; wrong selection rejected; one observation per message at installation level; new binding on a unit change; reset stored and reported; changes complete, unchanged reports at most per heartbeat; RFID never stored |
+| T-SRC-10 | SRC-02 | P | Role keys from `unique_id` `<VIN>_<key>`: `lock` and `parking_position` without `translation_key`, `remaining_electric_range` with a different `translation_key`, `air_conditioning` as `binary_sensor` and `climate`; database, logs and diagnostics searched for the fixture VIN | Correct role per entity; both `air_conditioning` entities bound separately; the VIN and the `unique_id` appear nowhere |
+| T-CAP-01 | CAP-01, CAP-02 | P | Real state machine: state change, attributes only, force update, unchanged report, removal | Correct kind; identical values stored repeatedly |
+| T-CAP-02 | CAP-05 | P | Time fields against independently produced expectations | All time fields correct |
+| T-CAP-03 | CAP-03 | P | Mutate the state after queuing; oversized attributes; non-serializable attribute | Stored values unchanged; `attrs_oversize`/`copy_error` set and counted |
+| T-CAP-04 | CAP-04 | P | Home Assistant start with restored states; Škoda and wallbox integrations loading late; bound entity without a state | Listeners active before the snapshot; snapshot after loading or at the limit; flag `restored`; `absent` observation |
+| T-CAP-05 | CAP-06 | P | Context source with two active vehicles; queue overflow | Exactly one observation per message at installation level; ordinal gaps match discarded messages |
+| T-WRT-01 | WRT-03 | P | Inject errors during `COMMIT` (all/nothing/partly written; different content) | Retry without duplicates; partial presence → warning without blind writing; different content → integrity error |
+| T-WRT-02 | WRT-01, WRT-05 | P | Fill the queue by items and by bytes | Newest message discarded, counter, repair issue, gap; existing entries kept |
+| T-WRT-03 | WRT-04 | P | Locked database, full disk, unwritable single observation, damaged file | Reaction per error class; continuation after the fix; single observation isolated |
+| T-WRT-04 | WRT-06 | P | Stop, unload and reload under load | Queue written within the deadline; session `clean`; event loop not blocked |
+| T-WRT-05 | WRT-07 | P | Simulate a hanging writer | No second writer; `error`; repair issue |
+| T-COV-01 | COV-01, COV-02 | P | Simulated hard end: session left open, process state discarded, restart on the same file | Previous session `unclean`; gap from the last commit; data set readable |
+| T-COV-02 | COV-02, COV-03 | P | Source outage and overflow in one session | Gaps with cause; historical and acute display separate |
+| T-DBS-01 | DBS-01, DBS-02 | P, R | P: create a new database. R: diagnostics after the first installation | Path, permissions, effective PRAGMAs, `application_id`, `user_version` correct |
+| T-DBS-02 | DBS-06, DBS-07 | P | Missing database with an existing setup; foreign file; unknown or newer `user_version`; damaged file | Repair issue; no overwriting; no empty fallback; newer schema not written |
+| T-DBS-03 | DBS-03, DBS-04, DBS-05 | P | FK violation, invalid kind, NaN/Inf, deleting the highest row | Constraint applies; no numeric value; no sequence reuse |
+| T-DBS-04 | DBS-08 | P | Simulate free storage below the threshold | Repair issue; no truncation |
+| T-BAK-01 | BAK-01, BAK-05, BAK-06, BAK-08 | R, P | R: the next regular automatic backup after the first installation, taken during recording; `observations.db` taken from it (an unencrypted copy or one decrypted with Home Assistant means) onto a local disk. P: `PRAGMA integrity_check` and the integration's startup check on that copy, start on it as after a restore | `observations.db` contained; copy consistent; bindings kept; a new session begins; recording runs. A full restore of Home Assistant is not rehearsed (R-07) |
+| T-BAK-02 | BAK-02, BAK-03 | P | Writer blocked longer than `backup_pause_wait`; error in the hook | No exception to Home Assistant; backup continues; repair issue; no late pause |
+| T-BAK-03 | BAK-03 | P | Cancellation during preparation | Cancellation propagates; request withdrawn |
+| T-BAK-04 | BAK-04 | P | Missing, double and late `async_post_backup` | Continuation after the maximum with a repair issue; repeated calls harmless |
+| T-BAK-05 | BAK-02, OPS-05 | P | Normal pause with a simultaneous overflow | No stall alarm because of the pause; overflow visible, `degraded` before `backup_paused` |
+| T-BAK-06 | BAK-06, BAK-07 | P | Restore without a database; deliberate fresh start with an existing and a damaged data set | Repair issue; the fresh start renames the old data set, overwrites nothing |
+| T-OPS-01 | OPS-01, OPS-02, OPS-03 | P | Write stall, missing core source, Škoda entry disabled, silence, wallbox counter unavailable | Repair issues within the deadlines, once per condition; recovery removes the issue |
+| T-OPS-02 | OPS-02 | P | SoC outside 0–100, negative odometer jump, values constant for days | Repair issue on a conspicuous value, raw value stored; no alarm on constancy |
+| T-OPS-03 | OPS-04, OPS-05 | P | Combinations of conditions | Status according to the priority table; update rate limited |
+| T-OPS-04 | OPS-07 | P, R | P: blueprint as an automation against simulated status entities (setup failure, Home Assistant start, normal backup pause). R: the blueprint imports and loads | Notifies once after `blueprint_wait`; no notification on a normal pause; loads on R |
+| T-SEC-01 | SEC-03 | P | Revoke the location consent during recording | No coordinates from the change on; existing ones kept; binding ends |
+| T-SEC-02 | SEC-01, SEC-02, OPS-06 | P, R | P: debug logs and diagnostics against patterns of sensitive data. R: downloaded diagnostics after the first installation, checked locally | No VIN, licence plate, tokens, coordinates, zone names, registry IDs, `unique_id`s, charger or site identifiers |
+| T-SEC-03 | SEC-04 | P | Run the documented offline deletion path on a copy | Target data removed; `integrity_check` and FK check passed |
+| T-SEC-04 | SEC-06, GRD-06 | P | Commit a fixture with a valid-check-digit VIN, precise coordinates and a denylist entry | The pre-commit check and the CI reject it |
+| T-QAS-01 | QAS-02, QAS-03, WRT-02 | P | Normal and burst load with two vehicles and a wallbox (charging with a dense report rate) through fixtures of the verified roles | Batches according to `batch_max`/`batch_wait`; no unnoticed losses; plausible commit times |
+| T-QAS-02 | GRD-01, GRD-05, QAS-04 | R | Report rate, storage, gaps and repair issues in own operation through status entities and diagnostics | Observation target `pilot_observation`; database growth within the estimate of R-05 or the estimate revised |
+| T-QAS-03 | QAS-05, QAS-06 | R | Marketplace installation, update, reinstallation with an existing data set (each with the owner's approval) | Existing data set used unchanged |
+
+### 21.2 Later releases
+
+All in place P unless stated otherwise.
+
+| ID | Covers | Check | Expectation |
+|---|---|---|---|
+| T-HIS-01 | HIS-01, HIS-02, CAP-06 | Live, history and snapshot observation with the same value and time; repeated imports; NTP step back | Identities correct; uncertain overlap documented; distance not doubled |
+| T-HIS-02 | HIS-01, HIS-02 | `recorder.get_history` on R (read-only) and in P: coordinates only as an attribute, artificial boundary states, limit exceeded, exclude/purge | No invented coordinates; a boundary anchor is no new change; smaller windows or explicitly partial coverage |
+| T-HIS-03 | HIS-03, DBS-06 | Import a synthetic MyŠkoda export; import the same file again and an overlapping file; file of another vehicle (unfitting mileages); unknown format; trip at the clock change; migration to the new schema on a copy of an existing data set | No addresses, coordinates or VIN stored or logged; no duplicates; conflicts visible; foreign file rejected; unknown format rejected; ambiguous time marked; app energy marked as SoC-derived; migration transactional, existing data unchanged, older release refuses the new schema |
+| T-ARC-03 | ARC-01, QAS-03 | With demonstrated need: A/B one vs two databases with a representative projection load (candidate 10 million rows) and report peaks during recording, replay, backup, UI; measure capture latency, oldest message, drops, WAL, RSS, restore/publication, loop latency | Decision by criteria documented beforehand |
+| T-TRP-01 | TRP-01, TRP-02 | Round trip vs several short trips with identical end points | No unambiguous trip count; total distance exactly once |
+| T-TRP-02 | TRP-03, ANA-01 | Late mileage/SoC report across midnight and the recalculation boundary | No unfounded time boundary; invalidation visible; unexplained distance in the sum |
+| T-TRP-03 | TRP-04 | AC charging at home, DC charging on the road, interrupted charging, SoC rise without a charging message, charging without a SoC message, charging segment overlapping movement, unknown wallbox status value | Segments with boundaries and boundary uncertainty; hidden charging as a derived segment; overlap as a conflict; unknown status value counts as unknown |
+| T-TRP-04 | TRP-05 | SoC spike 67 % → 100 % → 54 %; small SoC rise while parked; rebuilt trip; run the fill-in twice | Spike in quarantine, raw value kept; neither recuperation nor charging claimed; flag `reconstructed`; the second fill-in changes nothing |
+| T-ANA-01 | ANA-01, ANA-03 | Recalculation during recording and on a generation change; long reads | Consistent or marked-outdated revision; recording runs; publication from an old generation rejected |
+| T-ANA-02 | ANA-02, ANA-03 | Recalculation with a changed time zone, place definition, capacity, weather/model version | Same input state → same result within tolerance; new version → new revision |
+| T-ANA-03 | ANA-04 | Historical downward correction, month change, restore | Correct sensors; no `total_increasing` resets; no time means as consumption; stable IDs |
+| T-ENE-01 | ENE-02, ENE-06 | SoC 0/100, same display, rounding/truncation, capacity variants, asynchronous anchors | Conditional bands correct; no narrow interval with unproven timing |
+| T-ENE-02 | ENE-01 to ENE-06, TRP-04 | Allocations from ENE-05; hidden charging, standby climate, negative net energy, BMS jump, contradictions, unclear time, denominator near zero | B0/B1/B2 correct; consistency or conflict recognizable; no forced driving energy, recuperation or double counting |
+| T-ENE-03 | ENE-07 | Baseline vs complex method with an independent reference, chronological, same coverage, frozen criteria | No activation without added value |
+| T-ENE-04 | ENE-07 | Train/test with a shared window, model-estimated labels, selective window choice | Leakage tests fail on a wrong split |
+| T-ENE-05 | ENE-01, ENE-04, ENE-06 | SoC interpolation of several short trips across later anchors with unknown standby energy | No double booking on revision; reference separate; provenance traceable |
+| T-ENE-06 | ENE-03, ENE-08, ENE-09, ENE-10 | All variants of ENE-10; charging start anchor only during charging (latency allowance); preconditioning on the cable; two charging sources with disjoint intervals; charging to the limit with a later SoC jump | Results as in ENE-10; no double-booked consumption during charging; conflict visible; mixed trips "unknown", never 0 or negative |
+| T-ENE-07 | ENE-08 | Window with a coverage gap without charging exclusion; hidden charging between two anchors | Only a lower bound or scenario, no point value; hidden charging reported with an L_k lower bound |
+| T-ENE-08 | ENE-09, ENE-11 | One vehicle charges at the wallbox; both vehicles charge overlapping; guest vehicle; public charging without wallbox energy; counter reset during charging; the wallbox's own consumption while idle; total counter updated only minutes after the end of charging; session energy and total counter contradict | Unambiguous cases assigned; ambiguous ones not; guest and idle energy shown separately; no negative energy; no W for public charging; time boundaries not from the delayed total counter; contradiction as a conflict with an interval |
+| T-ENE-09 | ENE-12, ENE-13, ENE-14 | Data from ENE-05; window with bridged charging; model without temperature and duration | Ranges and model points as in the example of ENE-14; the model point always within the range and consistent with all anchors; with μ ∝ d, B3 = B1 |
+| T-ENE-10 | ENE-15 | Synthetic trips with known parameters and 1 % rounding; little data; outliers; window with a conflict | Parameters recovered within tolerance; close to the prior with little data; outliers of limited effect; conflict windows not in learning |
+| T-ENE-11 | ENE-16, ENE-07 | Pseudo-window validation, once correctly chronological, once with a deliberately wrong split | The leakage test fails on the wrong split; B3 active only with a proven advantage |
+| T-ENE-12 | ENE-17, ENE-18 | Wrongly assumed capacity; derived charging with implausible power; trip with 45 kWh/100 km over 20 km; short trip of 3 km with 50 kWh/100 km | η diagnosis shifts and is marked as a diagnosis; the charging is a conflict, not in learning; only the 20 km trip marked `implausible` |
+| T-ENE-13 | ENE-15, ENE-19 | Two simulated vehicles with different coefficients (heat pump vs resistance heating, different base consumption), 1 % rounding, rare SoC reports | Coefficients per vehicle recovered within tolerance; no mixing; coefficients with a weak data basis stay at the prior and are marked so; no negative values |
+| T-ENE-14 | ENE-20 | Simulated break: base consumption +8 % after a tyre change; gradual capacity loss; event marker set or not set | Drift detected and reported; adaptation within a number of windows fixed beforehand; faster with a marker; a worse revision does not become active |
+| T-ENE-15 | ENE-19, ENE-21 | Vehicle profile with and without data sheet values; manufacturer range as a prior with and without a validation advantage; display of the profile | The prior acts only weakly and fades with a growing data basis; range used only with an advantage and never as a label; profile shown with uncertainty, state and history |
+| T-ENE-16 | ENE-22, ENE-08 | Trips with a delayed SoC update after parking (drop only hours later); charging shortly after parking; window with a still provisional end anchor | End anchor only after the lag or at the next start of driving or charging; no charging start anchor from a provisional SoC; provisional windows not in learning, marked in the display; learned coefficients without systematic bias |
+| T-LOG-01 | LOG-02, LOG-03 | Merge of different drivers, split of a corrected trip, vanished trip, manual trip with a later overlap | No lost commands; no double counting; conflict/orphan/undo traceable |
+| T-LOG-02 | LOG-03, SEC-05 | Two simultaneous commands with the same revision; publication in between; lost acknowledgement | At most the admissible change; idempotent retry; no last-writer-wins |
+| T-LOG-03 | ANA-01, LOG-01 | Paginated queries across publication and restore | Same revision or an explicit restart; no duplicate or missing rows |
+| T-LOG-04 | LOG-01, LOG-02, SEC-05 | Responsive UI, installation/reload/removal, light/dark, bulk assignment, undo, manual trip; the R part with the owner's approval | No mandatory interaction; server-side authorization |
+| T-STA-01 | STA-02, STA-03 | 90 of 100 km qualified plus an unbounded gap; only reference estimates | No claimed full coverage; no empirical delta |
+| T-STA-02 | STA-03 to STA-05, ENE-07 | Synthetic data with identical consumption and a temperature-dependent model; non-comparable periods/models | No effect claims from model assumptions; coupled errors respected; unknowns visible |
+| T-STA-03 | STA-01, STA-04, STA-05 | Calendar fixture: ISO week, DST, winter, leap year, partial month/YTD, missing bucket, n = 2/3/5 | Correct pooled mean and coverage; no future; real gaps; no zero imputation |
+| T-STA-04 | STA-04, STA-05, LOG-01 | Previous year and n-year mean as bars/line | Identical filters; coverage and provenance visible; accessible table |
+| T-DRV-01 | DRV-01, DRV-02 | Same patterns of different drivers, a new driver, few labels, drift | The baseline abstains; confirmed labels protected; metrics measured per driver |
+| T-DRV-02 | DRV-03, GRD-03 | Offline, timeout, oversized/wrong response, redirect, unknown ID, prompt injection, model change | Recorder unchanged; no unauthorized communication or write action |
+| T-GRD-01 | GRD-01 to GRD-06, QAS-01, QAS-04 | Real unattended own operation with representative use (R) | A missing driver, AI or cloud does not stop capture; update, restore of the database copy and correction path verified; no personal data in the repository |
+
+## 22 Decisions
+
+### 22.1 Owner decisions
+
+F-01 to F-09 confirmed on 2026-12-11, F-10 to F-13 on 2026-12-12.
+
+| ID | Question | Decision | Affects |
+|---|---|---|---|
+| F-01 | Configuration model: one config entry per vehicle, or a hub with vehicle subentries? | Hub + subentries. Database, writer and fresh start depend on exactly one entry; the installation-wide status has a natural device. | ARC-02, OPS-04, SRC-01 |
+| F-02 | Deliberate fresh start with an existing data set | Allowed in the config flow with confirmation; rename the old data set instead of deleting it | BAK-07 |
+| F-03 | Limits for payload and queue | 4 KiB per observation, 10,000 items, 16 MiB in total; checked against measured rates in the prototype | PAR-03/04/05 |
+| F-04 | Default and scope of optional sources | Vehicle sources: optional ones off, consents per vehicle. Context sources are selected at the hub (SRC-10). | SRC-06 |
+| F-05 | Attributes that cannot be copied | Store the observation with an error flag instead of discarding it | CAP-03 |
+| F-06 | Behaviour on untested Home Assistant versions | Continue with a passed self-check, single repair issue | SRC-09 |
+| F-07 | Licence | MIT – fewest obligations, common for custom integrations. Code taken from Home Assistant Core keeps its Apache-2.0 notice. | 1.1 |
+| F-08 | Throttling of unchanged reports of context sources | Yes: changes complete, unchanged reports at most every 5 min; vehicle roles unthrottled | SRC-12, PAR-23 |
+| F-09 | Wallbox | Easee, included in Home Assistant, lifetime counter available. Vendor-neutral roles with the Easee profile as a default; one wallbox per installation | SRC-10, SRC-11, ENE-11 |
+| F-10 | Repository and language | Public repository; everything in it in English, including this specification; user interface in English with a German localization; strictly no personal data in the repository | 1.1, GRD-06, SEC-06 |
+| F-11 | Test environment | No separate Home Assistant instance. Tests in-process (P) and observation on the production installation as the reference installation (R) | 1.2, QAS-01, QAS-02, chapter 21 |
+| F-12 | Deployments to the reference installation | Every installation, update and restart only with the owner's approval each time | QAS-06 |
+| F-13 | Time of the first installation on the reference installation | Only after all 0.1 tests of place P have passed; from then on real recording, schema changes only as migrations | DBS-03, DBS-06, QAS-06, chapter 20 |
+
+### 22.2 Open questions
+
+None at present.
+
+### 22.3 Developer decisions
+
+| ID | Decision | Reason |
+|---|---|---|
+| D-01 | Times as INTEGER µs UTC | Compact, sortable, lossless |
+| D-02 | `STRICT` tables, CHECK constraints, `application_id` | Type safety in the database; recognition of foreign files |
+| D-03 | `PRAGMA quick_check` at every start in the writer thread | Detect damage early without loading the event loop |
+| D-04 | Role key = (entity domain, source key); the source key is the part of the `unique_id` after the first underscore; `translation_key` is not used; the `unique_id` is never stored (revised in 3.0) | Verified on 2026.12.2: `translation_key` is missing for `lock` and `parking_position` and differs for the ranges; `air_conditioning` exists in two domains; the `unique_id` contains the VIN |
+| D-05 | Separate control channel; level-triggered pause | Control works with a full queue; no late pause from races |
+| D-06 | Ordinal on receipt | Losses within a session provable without extra bookkeeping |
+| D-07 | Coverage from sessions; `gap` only for losses and unclean ends | No gap noise from orderly restarts |
+| D-08 | Isolation of unwritable single observations | One bad record does not stop months of recording |
+| D-09 | No external dependencies; `after_dependencies: skoda` | Less update risk; ordered start |
+| D-10 | Defined states and priorities for both status entities | Unambiguous automations and tests |
+| D-11 | Writer as a daemon thread, join through an executor with a timeout | No hang on Home Assistant stop, no blocking of the loop |
+| D-12 | Context sources once at the hub instead of a fan-out per vehicle | No double wallbox energy with two vehicles; assignment is evaluation, not capture |
+| D-13 | Vendor-neutral wallbox roles through device class and unit | Works with any wallbox integration without vendor code |
+| D-14 | Easee profile only as a default for the roles; energy per session from the session energy, total counter as a check | Convenient setup without vendor logic in the core; a delayed total counter does not distort time boundaries |
+| D-15 | Small linear and quadratic programs per window; the solver is chosen before 0.3 (R-09) | Few variables per window; no dependency risk for Home Assistant |
+| D-16 | Variance proportional to the expected energy | B1 is an exact special case of B3; seamless fallback |
+| D-17 | Interval-censored, robust loss function with regularization towards the B1 prior | Uses rounded SoC data without false precision; stable with little data |
+| D-18 | Learning in SoC percent instead of kWh | Independent of the capacity assumption; ageing visible as drift |
+| D-19 | Weighted batch re-estimation with a half-life instead of an online filter | Reproducible (ANA-03), versionable, easy to check |
+| D-20 | Imported trips in tables of their own instead of as Home Assistant observations | Trip records are composite entries; the observation table stays reserved for Home Assistant messages |
+| D-21 | Test helpers from `pytest-homeassistant-custom-component` only if a release for the target minor version exists; otherwise generated by a repository script from the Core tag of the target version | On 2026-12-12 the latest release (0.13.375) pins Home Assistant 2026.10.4, two minor versions behind the reference installation; contract tests must run on the target version |
+| D-22 | Compact schema: integer session key in observations, unit only in the binding, no vehicle capture time columns | Smaller rows and indexes for a data set that is never truncated (R-05); no source provides a capture time (verified on 2026.12.2); a column is added by migration when one does |
+| D-23 | The recorder stores wallbox status values as raw text; their interpretation (connected, charging) is a versioned mapping in the evaluation | The Easee integration has 24 status values, not 6; mappings change with vendor versions, raw data does not |
+| D-24 | No pseudo role for the config entry state of the source integration; its state is monitored (OPS-01/02) and outages are recorded as gaps with the cause `source_outage` | No observation without an entity; entities become `unavailable` anyway when their entry is not loaded |
+| D-25 | Nothing but the writer opens the live `observations.db`; no access over a network share | SQLite locking is unreliable on network file systems; a reader can roll back a hot journal |
+| D-26 | Support matrix per Home Assistant minor version | Monthly minor releases are tested by contract tests; patch releases do not raise repair issues |
+| D-27 | The start snapshot waits for the config entries of all bound sources | The wallbox and temperature integrations may load after the Škoda integration |
+
+## 23 Status and risks
+
+### 23.1 Verified facts (2026-12-12)
+
+Checked against the source code of Home Assistant Core 2026.12.2 and, read-only through the API, on the reference installation.
+
+- **Reference installation:** Home Assistant OS 18.4, Core 2026.12.2, Python 3.14.10, SQLite 3.53.4. Automatic backups that include the configuration directory are set up. The recorder keeps 14 days of history.
+- **Škoda integration (`skoda`, Core, quality scale bronze):** `cloud_polling` every 5 minutes with one API request per poll; documented quota 20 requests per hour per VIN, shared by all instances using the same API key. One config entry and one device per VIN. `unique_id` = `<VIN>_<key>`. Entities of the reference vehicle: 10 sensors (incl. `licence_plate`), 8 binary sensors, `climate`, `device_tracker`, `number`, `switch` – see SRC-05. Not created for the reference vehicle: `fuel_level`, `remaining_range`, auxiliary heating, `sunroof`. No vehicle capture time per value. The integration offers actions (charging, charge limit, climate); the recorder never calls them (GRD-03).
+- **Easee integration (`easee`, community, version 2026.11.0):** `cloud_push`. Keys and units as in SRC-11; 24 status values; attributes contain charger, circuit and site identifiers, a site key, network names and addresses (SRC-07: no attribute is stored).
+- **Home Assistant interfaces:** `async_track_state_change_event` and `async_track_state_report_event` present; config subentries with subentry flows present; the backup platform hooks run for core backups and, on Home Assistant OS, through the Supervisor's `backup/start`/`backup/end`; an exception in a hook makes the backup fail (BAK-03).
+- **Context sources:** Several outdoor temperature sensors with device class `temperature` and state class `measurement` exist on the reference installation.
+- **Distribution:** The Marketplace (formerly HACS) installs from a public repository URL; `hacs.json` is required for updates; a first installation needs no restart, updates do.
+- **Test helpers:** `pytest-homeassistant-custom-component` 0.13.375 (2026-10-25) pins Home Assistant 2026.10.4 (D-21). Core 2026.12.2 lists `numpy==2.3.2` in its package constraints but not as a dependency of the `homeassistant` package (R-09).
+
+### 23.2 Open work
+
+- The technical prototype (12, procedure) and the recorder implementation are approved for implementation; no software exists yet; all evidence is outstanding.
+- Own operation starts after the 0.1 tests of place P and the owner's approval of the first installation (F-13, QAS-06).
+- To check for the recorder: real report intervals and peak rates, behaviour during charging, SoC lag after parking, Easee report cadence and counter behaviour, SQLite and storage operation, the backup on the reference installation, identity, warning paths including the blueprint.
+- To validate empirically for later releases: trip boundaries, capacity and quantization assumptions, energy anchors, charging anchors and efficiency assumptions, system boundary and report cadence of the wallbox, wallbox assignment, initial values and activation of the energy model, comparison thresholds, optional AI. No accuracy statement without an independent reference.
+- **Preliminary analysis of a MyŠkoda trip export of the reference vehicle:** From the trips without charging: base consumption 17.7 kWh/100 km; start allowance 0.11 kWh plus 0.025 kWh per degree below 15 °C; auxiliary consumers about 0.23 kW; speed share and standby loss not detectable. Temperature was only approximated by long-term monthly means. In a month-by-month forward check, the model hit 75 % of the trip intervals compared with 69 % for distribution by distance and halved the systematic underestimation. For distribution in pseudo windows, B1 was better (88.7 % vs 85.1 % hits); by ENE-16, B3 would stay deactivated for this.
+
+### 23.3 Risks
+
+| ID | Risk | Handling | Decided by |
+|---|---|---|---|
+| R-01 | The Home Assistant test helpers lag behind the target version | D-21: generate from the Core tag; contract tests on each new minor version (T-SRC-08) | 0.1 setup |
+| R-02 | The Škoda integration is young (bronze) and changes its entity set between minor versions (binary sensors, tracker, switch and number arrived in 2026.12) | Role table with `roles_version`, repair issues for new or vanished keys (SRC-08), self-check of the `unique_id` form (SRC-09), contract tests per minor version | Ongoing |
+| R-03 | Škoda API quota or cloud outage | The recorder is passive and uses no quota; outages show as `unavailable`, `source_status` and gaps | Accepted |
+| R-04 | The Easee integration is a community project; keys, units or attributes may change; its attributes are sensitive | Selection by device class and unit, proposals only as defaults, empty attribute allowlist, repair issues on changes | Ongoing |
+| R-05 | The data set grows without bound (GRD-05): about 12 observations per hour per bound vehicle entity, plus context sources; estimated at about 0.3 GB per year with the compact schema (D-22) and all consents; backups grow accordingly | Measured in own operation (T-QAS-02); storage repair issue (DBS-08); a decision on condensing, if ever, only as an owner decision with a migration | Own operation |
+| R-06 | Every update needs a restart of the production Home Assistant | F-12: approval each time; deployments only at milestones; first installation without a restart | Accepted |
+| R-07 | A full restore of Home Assistant is not rehearsed, because there is no second instance | T-BAK-01 checks the backup content and the database copy in P; the expert way (BAK-05) is documented | Accepted (1.3) |
+| R-08 | Accessing the live database over the network share can corrupt it | D-25, DBS-09 | Accepted rule |
+| R-09 | 0.3 needs small linear and quadratic programs; pure Python solvers are work of their own, `numpy` is pinned by Core but is not a guaranteed dependency, `scipy` is not available | Before 0.3: evaluate the closed-form interval arithmetic for ENE-13, a small pure-Python solver for the few variables per window, or `numpy` as a declared requirement within Core's constraint; decision as a developer decision with tests | Before 0.3 |
+| R-10 | Monthly Home Assistant minor releases | D-26: support matrix per minor version, contract tests per minor version | Ongoing |
+| R-11 | No vehicle capture time: all times are Home Assistant times; the SoC may lag (ENE-22) | Accepted by GRD-04; intervals instead of points in Part B | Accepted |
+| R-12 | The recorder history of the reference installation covers only 14 days; data before the first installation is lost unless imported | HIS-03 (trip export) and optionally HIS-01; the retention can be raised by the owner before the first installation | Owner, before 0.1 |
+| R-13 | Personal data could slip into the public repository (fixtures, logs, issues, measurement data) | GRD-06, SEC-06, T-SEC-04; raw measurements and exports stay outside the repository | Ongoing |
+
+## 24 Glossary
+
+| Term | Meaning |
+|---|---|
+| Home Assistant / Škoda integration | Home Assistant Core / the official Core integration `skoda` |
+| Marketplace | Successor of HACS in Home Assistant since 2026.11 |
+| Reference installation (R) / in-process (P) | The owner's production Home Assistant / pytest against the real state machine without a running instance (chapter 0) |
+| Hub / vehicle subentry | Config entry of the installation / config subentry per vehicle |
+| Recorder | Capture, persistence and operational monitoring |
+| Home Assistant message / observation | Delivered Home Assistant event / stored allowed record; no guarantee of a new vehicle measurement |
+| Raw data | Allowed unchanged Home Assistant evidence, not necessarily native manufacturer data |
+| Role / role key / binding | Business meaning / (entity domain, source key) / versioned assignment to entity, vehicle and semantics |
+| Consent level | Group of sources with a common recording consent (SRC-06) |
+| Runtime object / writer | Runtime management of the hub / thread with the exclusive database connection |
+| Control channel | Transfer of pause and stop separate from the data queue |
+| Session / capture ID / ordinal | Period of one writer activation / (session, ordinal) / running receipt number |
+| Context source | Vehicle-independent source at the hub (wallbox, outdoor temperature) |
+| Wallbox charging session / meter epoch | Connected energy increase at the wallbox counter / counter section between two resets |
+| Snapshot | Observation of the Home Assistant state machine at start or restart |
+| Commit | Successful database transaction under qualified storage assumptions |
+| Gap / coverage | Provable loss or uncertain end / period covered by sessions |
+| Primary database / projection | Authoritative SQLite file / replaceable evaluation result |
+| Sequence / restore generation / revision | Persisted order / identity of the restored data set (from 0.2) / result state |
+| SoC / energy window | State of charge in percent / disjoint balance interval with anchors and system boundaries |
+| Charging segment / bracket anchor | Period of a (possibly derived) charging / SoC anchor immediately before or after a charging segment |
+| Data coverage | Share of qualified known data; not a measure of accuracy |
+| B0–B3, A–F | Reference levels (ENE-04), evidence classes (STA-03) |
+| Compatibility range / model point | Range of values of a trip compatible with all data / weighted distribution within that range (ENE-13/14) |
+| Vehicle profile / coefficient | Versioned vehicle-specific parameters of the energy model with a prior from the data sheet (ENE-19) |
+| Lag | Delay with which the SoC shows the trip consumption after parking (ENE-22) |
+| Half-life / epoch | Time after which a learning window counts only half / period with its own coefficient set, e.g. winter tyres (ENE-20) |
+| Single-trip, standby, pseudo window | Window with exactly one trip / only standby / test window formed from single-trip windows with hidden intermediate anchors (ENE-15/16) |
+
+## 25 References
+
+- **Home Assistant Core 2026.12.2:** [event helpers](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/helpers/event.py), [state machine](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/core.py), [config entries and subentries](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/config_entries.py), [Škoda integration](https://github.com/home-assistant/core/tree/2026.12.2/homeassistant/components/skoda), [backup manager](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/backup/manager.py), [backup WebSocket commands](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/backup/websocket.py), [recorder actions](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/recorder/services.py), [package constraints](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/package_constraints.txt).
+- **Home Assistant documentation:** [Škoda](https://www.home-assistant.io/integrations/skoda/), [Marketplace](https://www.home-assistant.io/integrations/marketplace/), [Recorder](https://www.home-assistant.io/integrations/recorder/), [Config entries](https://developers.home-assistant.io/docs/config_entries_index/), [Entity registry](https://developers.home-assistant.io/docs/entity_registry_index/), [Device registry](https://developers.home-assistant.io/docs/device_registry_index/), [Blocking operations](https://developers.home-assistant.io/docs/asyncio_blocking_operations/), [Backup platform](https://developers.home-assistant.io/docs/core/platform/backup/), [Backups](https://www.home-assistant.io/common-tasks/general/backups/), [Backup entities](https://www.home-assistant.io/integrations/backup/), [Blueprints](https://www.home-assistant.io/docs/automation/using_blueprints/), [Sensors](https://developers.home-assistant.io/docs/core/entity/sensor/), [Repairs](https://developers.home-assistant.io/docs/core/platform/repairs/).
+- **Testing:** [pytest-homeassistant-custom-component](https://github.com/MatthewFlamm/pytest-homeassistant-custom-component).
+- **SQLite/Python:** [PRAGMA synchronous](https://www.sqlite.org/pragma.html#pragma_synchronous), [WAL](https://www.sqlite.org/wal.html), [Atomic commit](https://www.sqlite.org/atomiccommit.html), [AUTOINCREMENT](https://www.sqlite.org/autoinc.html), [STRICT tables](https://www.sqlite.org/stricttables.html), [How to corrupt a database](https://www.sqlite.org/howtocorrupt.html) (network file systems), [Python sqlite3](https://docs.python.org/3/library/sqlite3.html).
+- **Consumption models:** [De Cauwer et al. 2015](https://ideas.repec.org/a/gam/jeners/v8y2015i8p8573-8593d54101.html), [De Cauwer et al. 2017](https://econpapers.repec.org/RePEc:gam:jeners:v:10:y:2017:i:5:p:608-:d:97323), [Fiori et al. 2016 (VT-CPEM)](https://econpapers.repec.org/RePEc:eee:appene:v:168:y:2016:i:c:p:257-268), [Geotab: temperature and range](https://www.geotab.com/blog/ev-range).
+- **Comparable integrations:** [hass-ev-trip-logger](https://github.com/boraita/hass-ev-trip-logger), [EV Assistant](https://github.com/weskona/ev_assistant), [Cardata Analytics](https://github.com/lemuba/cardata-analytics).
+- **Wallbox (Easee):** [easee_hass (cloud)](https://github.com/nordicopen/easee_hass), [ha-easee-ble (Bluetooth)](https://github.com/parrel/ha-easee-ble).
+- **AI:** [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs).
+
+## 26 Change history
+
+**3.0 (2026-12-12)** – English edition for the public repository; assumptions verified against Core 2026.12.2 and the reference installation; technical debt reduced.
+
+- Owner decisions F-10 to F-13: public repository in English with German localization; no separate Home Assistant instance, tests in-process (P) and on the reference installation (R); approval per deployment; first installation only after all 0.1 tests of place P.
+- New: places of verification (chapter 0), GRD-06 and SEC-06 (no personal data in the repository), DBS-09 (no access to the live file), QAS-06 (deployment), status and risks with verified facts and a risk register (23), tests T-SRC-10 and T-SEC-04, place column in the test catalogue.
+- Changed: role key from `unique_id` and domain instead of `translation_key` (D-04); role table, allowlists and known exclusions from the verified entity set (SRC-05, SRC-07); Easee profile with the real status values and without attributes (SRC-11); wallbox status interpretation moved to the evaluation (D-23); no pseudo role for the config entry state (D-24); compact schema without vehicle capture time and per-observation unit (D-22); snapshot waits for all sources (D-27); support matrix per minor version (D-26); test helpers per D-21; backup evidence without a restore on the reference installation (T-BAK-01, R-07); migration and downgrade rules (DBS-06); solver for 0.3 left open as R-09.
+- Removed: the owner's real figures from the preliminary analysis (number of trips, distance, period) and the trim of the reference vehicle – the corresponding functions (trip import, logbook, statistics) are unchanged; the ID mapping from versions 1.4/1.5.
+
+**2.7 (2026-12-12)** – Import of the MyŠkoda trip list (HIS-03, D-20); SoC lag after the end of a trip (ENE-22); preliminary analysis of the app data.
+**2.6 (2026-12-12)** – Learning vehicle model (ENE-19 to ENE-21), decisions D-18 and D-19.
+**2.5 (2026-12-11)** – Energy model (16.2): compatibility range, B3 with B1 as a special case, parameter learning, pseudo-window validation, charging diagnosis; TRP-05.
+**2.4 (2026-12-11)** – F-08 and F-09 confirmed; Easee as the reference wallbox (SRC-11, D-14, ENE-11).
+**2.3 (2026-12-11)** – Wallbox as a context source at the hub (SRC-10 to SRC-12, ENE-11).
+**2.2 (2026-12-11)** – Energy balance across charging (ENE-08 to ENE-10).
+**2.1 (2026-12-11)** – Owner decisions F-01 to F-07; licence MIT.
+**2.0 (2026-12-11)** – Technical revision with the current ID scheme.
+**1.5 (2026-12-11)** – Editorial restructuring. **1.4** – Initial version.

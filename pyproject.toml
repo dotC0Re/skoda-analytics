@@ -1,0 +1,24 @@
+[project]
+name = "skoda-analytics"
+# Kept equal to the version in manifest.json and the release tag; nothing reads it.
+version = "0.0.1"
+description = "Passive recorder and analytics for Škoda vehicles in Home Assistant"
+requires-python = ">=3.14.2"
+license = "MIT"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Let Home Assistant install its httpx alias before respx is imported.
+addopts = "-p no:respx"
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "ASYNC"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["custom_components", "scripts"]
