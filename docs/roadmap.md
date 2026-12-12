@@ -9,9 +9,9 @@ where the project stands and what comes next; it repeats no requirements.
 |---|---|---|
 | 0 Repository setup | Repository, licence, tooling, CI, integration skeleton with a hub config flow that creates no database, private-data check (SEC-06, T-SEC-04) | Done |
 | Technical prototype | Chapter 12, procedure: in place P events, binding by role key, SQLite, writer and backup hooks with synthetic data; on R read-only through the API the role inventory (T-SRC-03), report intervals and peak rates, behaviour during charging, SoC lag after parking, Easee cadence and counter behaviour | Done |
-| Recorder 0.1 | Vertical slice config flow → capture → writer → database → status → backup hooks; all 0.1 tests of place P (chapter 20) | Done (place P) |
-| First installation on R | Only after all 0.1 tests of place P and T-SRC-03, with the owner's approval (F-12, F-13, QAS-06); T-BAK-01 and the R parts of the 0.1 tests | **Next** |
-| Own operation | At least `pilot_observation` (PAR-22); T-QAS-02 | Planned |
+| Recorder 0.1 | Vertical slice config flow → capture → writer → database → status → backup hooks; all 0.1 tests of place P (chapter 20) | Done |
+| First installation on R | Only after all 0.1 tests of place P and T-SRC-03, with the owner's approval (F-12, F-13, QAS-06); T-BAK-01 and the R parts of the 0.1 tests | Done on 2026-12-12 except T-BAK-01 |
+| Own operation | At least `pilot_observation` (PAR-22); T-QAS-02 | **Next** |
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
 | 0.1.x | History import (chapter 13) | Optional |
 | 0.2 | Trips and charging (chapter 15) | Later |
@@ -20,20 +20,26 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.5 | Statistics (chapter 18) | Later |
 | 1.0 | Business criteria, unattended own operation (T-GRD-01) | Later |
 
-## Next step: first installation on R
+## Next step: own operation
 
-Recorder 0.1 is implemented in `custom_components/skoda_analytics/`; the
-prototype code is removed. All 0.1 tests of place P (21.1) run in `tests/`
-with synthetic data. T-OPS-04 is not applicable: the optional notification
-blueprint (OPS-07) is not part of 0.1.
+Release 0.1.0 was installed on R on 2026-12-12 through the built-in
+marketplace, with the owner's approval (F-12). The R parts of the 0.1 tests,
+checked read-only through the API and the downloaded diagnostics:
 
-Before the installation:
+- T-ARC-01: no blocking-call report and no log entry of the integration.
+- T-ARC-02: restarts of the deployment ended every session `clean`.
+- T-SRC-03: the real vehicle binds every role of the role table; no missing,
+  disabled, unknown or suspended role.
+- T-SRC-09: the Easee proposals were accepted unchanged; all four wallbox
+  roles and the outdoor temperature are bound.
+- T-DBS-01: path, file and directory permissions, PRAGMAs,
+  `application_id` and `user_version` as specified.
+- T-SEC-02: the diagnostics contain no VIN, registry ID, entity ID or
+  coordinates; the only identifier is the config entry ID in the header that
+  Home Assistant adds to every diagnostics file.
 
-1. Release 0.1.0: version in `manifest.json` and release tag equal.
-2. The owner's approval for the installation through the Marketplace (F-12).
-3. After the installation: the R parts of T-ARC-01/02, T-SRC-03/09,
-   T-DBS-01 and T-SEC-02 through the API and the diagnostics, then T-BAK-01
-   with the next automatic backup.
+Open: T-BAK-01 with the next automatic backup; T-QAS-02 during own operation
+(at least `pilot_observation`).
 
 ## Findings of the technical prototype
 
