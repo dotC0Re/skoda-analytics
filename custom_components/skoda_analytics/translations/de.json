@@ -15,7 +15,7 @@
       },
       "start_over": {
         "title": "Neu beginnen",
-        "description": "Der vorhandene Datenbestand wird nicht gelöscht: Er wird in observations.<Zeit>.retired.db umbenannt und bleibt in künftigen Backups, bis du ihn entfernst. Ein neuer, leerer Datenbestand wird angelegt. Absenden fährt fort."
+        "description": "Der vorhandene Datenbestand wird nicht gelöscht: Er wird in observations.ZEITSTEMPEL.retired.db umbenannt und bleibt in künftigen Backups, bis du ihn entfernst. Ein neuer, leerer Datenbestand wird angelegt. Absenden fährt fort."
       },
       "context": {
         "title": "Kontextquellen",

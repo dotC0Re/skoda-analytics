@@ -15,7 +15,7 @@
       },
       "start_over": {
         "title": "Start over",
-        "description": "The existing data set is not deleted: it is renamed to observations.<time>.retired.db and stays in future backups until you remove it. A new, empty data set is created. Submit to continue."
+        "description": "The existing data set is not deleted: it is renamed to observations.TIMESTAMP.retired.db and stays in future backups until you remove it. A new, empty data set is created. Submit to continue."
       },
       "context": {
         "title": "Context sources",
