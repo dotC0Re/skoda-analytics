@@ -2,7 +2,7 @@
 
 * Public repository `dotC0Re/skoda-analytics`: Home Assistant custom
   integration `skoda_analytics`, installable through the Marketplace.
-* `docs/specification.md` (version 3.0) is authoritative. `docs/roadmap.md`
+* `docs/specification.md` (version 3.1) is authoritative. `docs/roadmap.md`
   holds the phases, the next step and deviations with their reason;
   `docs/support-matrix.md` the tested versions. Build only the scope of the
   current phase.

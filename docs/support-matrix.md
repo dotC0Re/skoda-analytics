@@ -22,18 +22,20 @@ minor version count as tested (D-26).
 
 ## Test helpers (QAS-01, D-21)
 
-Checked on 2026-12-12:
+Checked on 2026-12-12 (details and sources: specification 23.1):
 
-- `pytest-homeassistant-custom-component`: latest release 0.13.375, pins
-  Home Assistant 2026.10.4 – not usable for the target minor version.
 - `pytest-homeassistant`: published by Home Assistant Core from
-  `packages/pytest-homeassistant` of the Core repository, versioned with Core.
-  Release 2026.12.2 pins `homeassistant==2026.12.2`. Licence Apache-2.0
-  (notice shipped in the package).
+  `packages/pytest-homeassistant` of the Core repository together with each
+  Core release (betas and patches included since 2026.11.0b4), versioned and
+  pinned to it. Release 2026.12.2 pins `homeassistant==2026.12.2`. Licence
+  Apache-2.0 (notice shipped in the package).
+- `pytest-homeassistant-custom-component`: latest release 0.13.375, pins
+  Home Assistant 2026.10.4 – not used; never install both packages together.
 
-Decision: the tests use `pytest-homeassistant==2026.12.2`, which provides the
-helpers from the Core tag of the target version. No generator script is
-needed (see the deviation in `docs/roadmap.md`).
+Fallback if a release is missing (D-21): keep the previous pin, then install
+the package from the archive of the Core tag
+(`https://github.com/home-assistant/core/archive/refs/tags/<version>.tar.gz#subdirectory=packages/pytest-homeassistant`)
+with `homeassistant` pinned separately; verified with 2026.12.2.
 
 Pinned in `requirements_test.txt`:
 
@@ -47,6 +49,7 @@ Tests run on Linux only: in CI on `ubuntu-latest` with Python 3.14, locally in
 a throwaway `python:3.14` Docker container (`scripts/check.ps1`). No Home
 Assistant instance is started (F-11).
 
-On each new Home Assistant minor version: pin the matching
-`pytest-homeassistant` and `homeassistant`, run the contract tests (T-SRC-08)
-and add a row above only for passed combinations.
+On each new Home Assistant version follow QAS-07: pin `homeassistant` and
+`pytest-homeassistant` to the same version, run `scripts/check.ps1` and CI;
+on a new minor version run the contract tests (T-SRC-08) and add a row above
+only for passed combinations.

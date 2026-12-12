@@ -1,6 +1,6 @@
 # Roadmap
 
-`docs/specification.md` (version 3.0) is authoritative. This file only tracks
+`docs/specification.md` (version 3.1) is authoritative. This file only tracks
 where the project stands and what comes next; it repeats no requirements.
 
 ## Phases
@@ -36,4 +36,4 @@ where the project stands and what comes next; it repeats no requirements.
 
 | Topic | Deviation | Reason |
 |---|---|---|
-| D-21 test helpers | Home Assistant Core publishes its own test helpers as `pytest-homeassistant` on PyPI, versioned with Core (2026.12.2 on 2026-12-10). The project pins that package instead of generating the helpers with its own script. | Same source and version as the Core tag of the target version, Apache-2.0 notice included in the package; no generator to maintain. `pytest-homeassistant-custom-component` still ends at 0.13.375 (Home Assistant 2026.10.4). See `docs/support-matrix.md`. |
+| – | None at present. The use of `pytest-homeassistant` instead of a generator script, recorded here during phase 0, is covered by D-21 since specification 3.1. | – |

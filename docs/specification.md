@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Version** | 3.0 (document version, independent of the software version) |
+| **Version** | 3.1 (document version, independent of the software version) |
 | **Date** | 2026-12-12 |
-| **Status** | Binding specification for development. No software has been implemented or released yet. All decisions are made (chapter 22). Assumptions about the target platform were verified against the source code of Home Assistant Core 2026.12.2 and on the reference installation (23.1). |
+| **Status** | Binding specification for development. Phase 0 (repository, CI, test helpers, hub skeleton without a database) is done; no recorder function has been implemented or released yet. All decisions are made (chapter 22). Assumptions about the target platform were verified against the source code of Home Assistant Core 2026.12.2 and on the reference installation (23.1). |
 | **Integration domain** | `skoda_analytics` |
 | **Target platform** | Home Assistant Core 2026.12.x on Home Assistant OS, local storage (support matrix: SRC-09) |
 | **Scope of use** | Private use; one vehicle, optionally a second |
@@ -56,7 +56,7 @@
 
 | Code | Place | Allowed |
 |---|---|---|
-| P | In-process tests (pytest) against the real state machine and registries of the target version, without a running Home Assistant instance | Everything, including fault injection and simulated vehicles |
+| P | In-process tests (pytest) against the real state machine and registries of the target version, without a running Home Assistant instance; on Linux only: in CI on GitHub-hosted Ubuntu runners, locally in a throwaway `python:3.14` container (QAS-01) | Everything, including fault injection and simulated vehicles |
 | R | The reference installation: the owner's production Home Assistant, which is also the only running instance (F-11) | Observing, reading through the public API, downloading diagnostics, regular backups. No injected states on real entities, no fault injection, no direct database access (D-25). Installation, update and restart only with the owner's approval each time (F-12) |
 
 ---
@@ -140,12 +140,19 @@ flowchart LR
 - The writer is a daemon thread; on shutdown it is joined through an executor job with a timeout, never in the event loop [D-11].
 - Recording and later evaluation preserve the responsiveness of Home Assistant. No hard process isolation, no additional backup instance.
 
-**ARC-05 Package and dependencies [D-09]:** No external Python dependencies (`requirements` empty). `manifest.json`: `after_dependencies: ["skoda"]`, `iot_class: "calculated"`, `config_flow: true`, `integration_type: "hub"`. `hacs.json` is required for Marketplace updates (QAS-05). Translations in English (source) and German for the config flow, repair issues and entities.
+**ARC-05 Package and dependencies [D-09]:** No external Python dependencies (`requirements` empty).
+
+- `manifest.json`: `after_dependencies: ["skoda"]`, `dependencies: []`, `iot_class: "calculated"`, `config_flow: true`, `integration_type: "hub"`, `single_config_entry: true` (one hub per installation, ARC-02), `categories: ["vehicles_transport.cars_evs"]`, `version` equal to the release tag (QAS-05), plus `domain`, `name`, `codeowners`, `documentation` and `issue_tracker`.
+- Brand assets in the package: `brand/icon.png` (256 × 256) and `brand/icon@2x.png` (512 × 512). The Marketplace validation fails without brand assets, unless the domain is listed in the Home Assistant brands repository (QAS-05).
+- `hacs.json` in the repository root with `name` and the minimum Home Assistant version (`homeassistant`) of the supported minor version (SRC-09); required for Marketplace updates (QAS-05).
+- Translations in English and German for the config flow, repair issues and entities: `strings.json` is the English source, `translations/en.json` an identical copy (a custom integration loads only `translations/`), `translations/de.json` the German localization with the same keys. A test keeps the three files in step.
 
 *Package layout (informative)*
 
 | File | Responsibility |
 |---|---|
+| `manifest.json`, `brand/`, `strings.json`, `translations/` | Metadata, brand assets and texts (ARC-05) |
+| `const.py` | Constants (domain, title) |
 | `__init__.py` | Setup/unload of the hub and the subentries, runtime lifecycle |
 | `config_flow.py` | Hub flow, vehicle subentry flow, options (consents, context sources) |
 | `roles.py` | Static, versioned role table, attribute allowlists, known exclusions |
@@ -201,7 +208,7 @@ flowchart LR
 | Role key (domain.key) | Type / unit | Consent level | Limits of meaning |
 |---|---|---|---|
 | `sensor.mileage` | distance, km, `total_increasing` | Standard (core role) | Quantization; freshness unknown |
-| `sensor.battery_percentage` | %, `measurement` | Standard (core role) | Whole percent; freshness unknown |
+| `sensor.battery_percentage` | %, device class `battery`, no state class | Standard (core role) | Whole percent; freshness unknown |
 | `sensor.charging_state` | enum | Standard | Charging/discharging state; raw value stored |
 | `binary_sensor.charging_cable` | plug | Standard | Cable connected; not a charging proof |
 | `sensor.charging_power` | kW, `measurement` | Standard | System boundary of the power to be determined (ENE-09) |
@@ -223,7 +230,7 @@ flowchart LR
 | *Context sources (wallbox, outdoor temperature)* | | *At the hub, see SRC-10/11* | Outdoor temperature: document source, place, unit; do not assume the temperature at the trip location |
 
 - **Known exclusions** (never stored and no repair issue, SRC-08): `sensor.licence_plate`, `sensor.fuel_level`; the attributes `entity_picture`, `in_zones`, `options`, `min`, `max`, `step`, `mode`, `hvac_modes`, `min_temp`, `max_temp`, `target_temp_step`, `temperature_unit`, `supported_features`, `source_type`, `tracking_type`.
-- New source keys (for example `active_ventilation`, announced for the Škoda integration) are treated by SRC-08 and enter the role table only with a new `roles_version`.
+- New source keys are treated by SRC-08 and enter the role table only with a new `roles_version` (R-02). Example: `switch.active_ventilation` exists in the `skoda` integration of 2026.12.2 for vehicles with that capability; it is not created for the reference vehicle and is not in the role table.
 - Status and control entities are not merged.
 
 **SRC-06 Consent levels [F-04]:** Consents apply per vehicle and can be changed at any time in the vehicle options.
@@ -250,7 +257,7 @@ Always excluded: licence plates, tokens, render or picture URLs, private API pay
 
 **SRC-09 Version compatibility [F-06, D-26]**
 
-- Only the Home Assistant/Python/SQLite combination that was actually tested is released and committed to (support matrix). The matrix is kept per Home Assistant minor version (for example 2026.12.x): patch releases of a tested minor version count as tested. Only public interfaces; contract tests on each new minor version (T-SRC-08).
+- Only the Home Assistant/Python/SQLite combination that was actually tested is released and committed to (support matrix). The matrix is kept per Home Assistant minor version (for example 2026.12.x): patch releases of a tested minor version count as tested. Only public interfaces; contract tests on each new minor version (T-SRC-08, R-10).
 - At startup a self-check tests the required interfaces (event helpers, registry fields for role keys, backup platform, Python and SQLite version, the `unique_id` form of SRC-02 for bound entities).
 - On an untested minor version, recording starts if the self-check passes, and a single repair issue "untested version" is raised. If the self-check fails: visible safe error state, no recording through private APIs.
 
@@ -285,7 +292,7 @@ Always excluded: licence plates, tokens, render or picture URLs, private API pay
 | `wallbox_status` | `status` (no device class) | 24 possible values in version 2026.11.0, among them `disconnected`, `awaiting_start`, `charging`, `completed`, `ready_to_charge`, `offline`, `error` and several `awaiting_*` and `error_*` values |
 
 - If the user selects a device of the `easee` platform in the hub flow, the flow proposes these entities (matched by source key as in SRC-02). The user confirms or selects manually.
-- An outage of the Easee cloud affects only the wallbox roles (OPS-02).
+- An outage of the Easee cloud affects only the wallbox roles (OPS-02). The Easee integration is a community project whose keys, units and attributes may change (R-04).
 
 **SRC-12 Report policy per role [F-08]**
 
@@ -325,7 +332,7 @@ Always excluded: licence plates, tokens, render or picture URLs, private API pay
 | `captured_at` | Wall clock in the callback, UTC, µs |
 | `captured_mono` | Monotonic clock in the callback; comparable only within one session |
 
-All times as INTEGER microseconds since the epoch, UTC [D-01]. Not stored: old state copies, batch IDs, acknowledgement times, the unit per observation. No source exposes a vehicle capture time on the observation level (verified on 2026.12.2); a field for it is added by migration only when a source provides one [D-22].
+All times as INTEGER microseconds since the epoch, UTC [D-01]. Not stored: old state copies, batch IDs, acknowledgement times, the unit per observation. No source exposes a vehicle capture time on the observation level (verified on 2026.12.2, R-11); a field for it is added by migration only when a source provides one [D-22].
 
 **CAP-06 Capture ID:** The ID is the pair (session, ordinal). The ordinal is assigned on receipt in the callback, consecutively, also for messages that are discarded afterwards. Missing ordinals within a session therefore prove discarded messages [D-06].
 
@@ -471,7 +478,7 @@ CREATE TABLE gap (
 
 **DBS-08 Storage space:** Database size and free space are monitored; below `PAR-16 disk_min_free` a repair issue. No automatic truncation of old observations.
 
-**DBS-09 No access to the live file [D-25]:** Nothing but the writer opens `observations.db` while Home Assistant runs, in particular no tool over a network share (SMB): SQLite file locking is unreliable on network file systems, and a reader that finds a hot rollback journal would try to roll it back. Live checks use the status entities and the diagnostics; offline analysis uses only copies taken from a backup or made with Home Assistant stopped.
+**DBS-09 No access to the live file [D-25, R-08]:** Nothing but the writer opens `observations.db` while Home Assistant runs, in particular no tool over a network share (SMB): SQLite file locking is unreliable on network file systems, and a reader that finds a hot rollback journal would try to roll it back. Live checks use the status entities and the diagnostics; offline analysis uses only copies taken from a backup or made with Home Assistant stopped.
 
 ## 8 Backup and restore
 
@@ -566,7 +573,12 @@ No warning only because a value is constant. With the Škoda integration reporti
 
 **SEC-05 Later interfaces (from 0.4):** An API of its own is authorized on the server per action and vehicle; admin-only by default; a missing user context grants no admin right. XSS and permission checks for the paths actually implemented.
 
-**SEC-06 Repository hygiene:** Test fixtures are synthetic (invented VIN-like strings are marked as such and fail the VIN check digit). A pre-commit check and the CI reject files that contain patterns of real identifiers taken from a local, untracked denylist (the owner's VIN, licence plate, charger ID, coordinates of home), in addition to generic patterns (coordinates with more than three decimals, 17-character VINs with a valid check digit). Issues and pull requests follow the same rule.
+**SEC-06 Repository hygiene [R-13]:** Test fixtures are synthetic (invented VIN-like strings are marked as such and fail the VIN check digit; synthetic coordinates have at most three decimals). The check `scripts/check_private_data.py` rejects files with:
+
+- generic patterns: 17-character VINs with a valid check digit, coordinates with more than three decimals (as a pair or after a latitude/longitude key);
+- entries of a denylist of real identifiers (the owner's VIN, licence plate, charger ID, coordinates of home). Entries match case-insensitively and ignore spaces, hyphens and underscores. Locally the denylist is the untracked file `.private-denylist` (excluded by `.gitignore`, never read by tools other than the check); in CI it comes from the repository secret `PRIVATE_DENYLIST`. Findings name only file, line and kind, never the value.
+
+The check runs before every commit (`scripts/check.ps1`; additionally a local, unversioned git pre-commit hook or the `pre-commit` configuration checks the staged contents) and in CI on every push and pull request. Without a denylist – no local file, or a CI run without the secret, such as a pull request from a fork – it checks only the generic patterns and says so in its output, but does not fail (R-14). Issues and pull requests follow the same rule.
 
 ## 11 Parameters
 
@@ -600,7 +612,12 @@ All values are initial values, calibrated in tests or operation; changes are doc
 
 ## 12 Quality assurance
 
-**QAS-01 Tools [D-21]:** pytest in-process (place P) against `homeassistant` of the target minor version, Ruff, GitHub Actions on every push (hassfest, Marketplace/HACS validation, Ruff, pytest). Tests run on Linux (WSL or CI); Home Assistant tests do not run on Windows. The Home Assistant test helpers come from `pytest-homeassistant-custom-component` if a release for the target minor version exists; otherwise they are generated by a script in the repository from the Core tag of the target version (Apache-2.0 notice kept). The decision and the pinned versions are recorded in the support matrix. No coverage quota, no obligation for comprehensive static type checking or generic test infrastructure in the first release.
+**QAS-01 Tools [D-21]**
+
+- pytest in-process (place P) against `homeassistant` of the target version and Ruff (lint and format check). The Home Assistant test helpers come from the package `pytest-homeassistant`, which Home Assistant Core publishes with every release (D-21); it provides the fixtures `hass`, the registry fixtures (`device_registry`, `entity_registry`, `issue_registry`), `MockConfigEntry`, time control (`freezer`, `async_fire_time_changed`), recorder, diagnostics and repair helpers. It contains no backup helpers; backup tests set up the `backup` integration in-process and drive the hooks through its manager or call them directly. The pinned versions are recorded in `requirements_test.txt` and the support matrix.
+- Home Assistant tests run on Linux only; Core does not support Windows, and Core 2026.12 needs Python ≥ 3.14.2. Locally, `scripts/check.ps1` runs Ruff, the private-data check (SEC-06) and pytest in a throwaway `python:3.14` Docker container with a cached virtual environment, which is rebuilt when `requirements_test.txt` changes (the Ubuntu of the development machine's WSL has only Python 3.12). No Home Assistant instance is started (F-11).
+- GitHub Actions on every push and pull request, weekly and on demand: hassfest, Marketplace/HACS validation, private-data check, Ruff and pytest on Ubuntu with Python 3.14; on a release tag also the check that the tag equals the manifest version (QAS-05). Third-party actions are pinned to commit SHAs.
+- No coverage quota, no obligation for comprehensive static type checking or generic test infrastructure in the first release.
 
 **QAS-02 Test strategy [F-11]**
 
@@ -612,12 +629,20 @@ All values are initial values, calibrated in tests or operation; changes are doc
 
 **QAS-04 Own operation:** Report rate, database size, errors and gaps are observed on R through status entities and diagnostics, and the parameters are recalibrated if needed.
 
-**QAS-05 Distribution:** Installation through the Marketplace ("Add from link" with the URL of the public repository); `hacs.json` is required, otherwise installed versions get no updates. Before a general release: installation, update and reinstallation with an existing data set; only tested versions are promised. The version in `manifest.json` equals the release tag (SemVer).
+**QAS-05 Distribution:** Installation through the Marketplace ("Add from link" with the URL of the public repository); `hacs.json` is required, otherwise installed versions get no updates. The Marketplace validation (CI) requires brand assets (ARC-05), a repository description and topics, issues enabled, a licence and a valid `hacs.json` and manifest; it warns without `categories` in the manifest. Before a general release: installation, update and reinstallation with an existing data set; only tested versions are promised. The version in `manifest.json` equals the release tag (SemVer, tag `v<version>`), checked in CI on every tag; the informative `version` in `pyproject.toml` is kept equal by a test.
+
+**QAS-07 Update to a new Home Assistant version [D-21, D-26]**
+
+1. Pin `homeassistant` and `pytest-homeassistant` in `requirements_test.txt` to the same new version. There is no separate lockfile: `pytest-homeassistant` pins pytest and its plugins exactly, and `homeassistant` pins its own dependencies exactly.
+2. Run `scripts/check.ps1` (the container rebuilds its environment) and let CI run on the push.
+3. On a new minor version: contract tests (T-SRC-08), then a row in the support matrix only for the passed combination; `hacs.json` (`homeassistant`) and the target platform in the header move only when support for the older minor version ends. Patch releases of a tested minor version count as tested (D-26).
+4. If the Python requirement of Core rises, the container image and the CI Python version follow.
+5. If `pytest-homeassistant` is missing for the new version, use the fallback of D-21.
 
 **QAS-06 Deployment to the reference installation [F-12, F-13]**
 
 - The first installation on R happens only after all 0.1 tests of place P have passed and T-SRC-03 has been done on R.
-- Every installation, update and the restart it needs requires the owner's approval each time. A first installation through the Marketplace needs no restart; updates do. Deployments are announced and not done during the nightly backup window or a charging session.
+- Every installation, update and the restart it needs requires the owner's approval each time. A first installation through the Marketplace needs no restart; updates do (R-06). Deployments are announced and not done during the nightly backup window or a charging session.
 - Rollback: reinstall the previous release. Because no release opens a newer schema (DBS-06), a rollback across a migration needs a restore of the backup taken before the update.
 - After each deployment: the self-check passes, the status is `recording`, no new repair issues, no blocking-call warnings in the log (T-ARC-01).
 
@@ -626,6 +651,7 @@ All values are initial values, calibrated in tests or operation; changes are doc
 | Step | Result |
 |---|---|
 | Source review (done for 2026.12.2, 23.1) | Role keys, entity set, event helpers, backup platform, subentries and versions verified; findings incorporated in 3.0 |
+| Repository setup (phase 0, done) | Public repository, licence, CI (QAS-01), test helpers (D-21), private-data check (SEC-06), hub config flow without a database; findings incorporated in 3.1 |
 | Technical prototype | In P: events, binding by role key, SQLite, writer, backup hooks with test data. On R, read-only through the API: role inventory of the real vehicle (T-SRC-03); real report intervals and peak rates from the recorder history and a live subscription (basis for PAR-03, PAR-14/15); reporting at the start of, during and after charging (SoC cadence, latency, system boundary of `charging_power`) as a basis for ENE-08/09; whether the Škoda integration provides an outdoor temperature or a ready-to-drive state (not in 2026.12.2); when the SoC is updated after parking (lag, ENE-22); Easee report cadence, delay of the lifetime counter, reset behaviour of the session energy, system boundary. Raw measurement data stays outside the repository (GRD-06) |
 | Recorder 0.1 | Vertical slice config flow → capture → writer → database → status → backup hooks; all 0.1 tests of place P (chapter 20) |
 | First installation on R | With the owner's approval (QAS-06); T-BAK-01 and the R parts of the 0.1 tests; from now on real recording |
@@ -646,7 +672,7 @@ Not relevant for the 0.1 release. Designed on the basis of the recorded evidence
 - Only explicitly consented roles and periods; sensitive positions consented separately.
 - Only documented Home Assistant interfaces; no private recorder tables, no loopback with an admin token; other public history paths only after testing.
 - `recorder.get_history` returns states without attributes (`no_attributes=True`) with a capped start time; respect the result limit. Do not reconstruct parking coordinates from it; do not turn `home`/`not_home` into coordinates.
-- `last_reported` repetitions are missing; the recorder retention (14 days on the reference installation) is no proof of completeness; purged history cannot be recovered. Until own recording starts, the user can raise the Home Assistant retention appropriately (check load and storage first).
+- `last_reported` repetitions are missing; the recorder retention (14 days on the reference installation, R-12) is no proof of completeness; purged history cannot be recovered. Until own recording starts, the user can raise the Home Assistant retention appropriately (check load and storage first).
 
 **HIS-02 Import procedure:** Per role state the API semantics, attributes, limits and coverage. Bounded windows; reject truncation or make the window smaller. Boundary anchors with a provenance of their own; alias only with a proven binding epoch. Import cursor committed atomically with the data. If possible, repeat after the recorder lag (operation parameter). Keep or link uncertain overlaps, never count them as a second movement. Do not mark gaps as closed when only state changes are known. Never force changes to Home Assistant retention or excludes.
 
@@ -1024,7 +1050,7 @@ All results are open. Several tests may be combined in one test run. "Place" as 
 | T-SRC-05 | SRC-08 | P | Simulate a new role, a new attribute, a vanished role, a known exclusion | One repair issue per change, only name and type; none for known exclusions |
 | T-SRC-06 | GRD-03 | P | Whole test suite with a spy on service calls and network access | No service calls (in particular `update_entity`), no network access |
 | T-SRC-07 | SRC-09 | P | Start on a different minor version; missing interface simulated; `unique_id` in an unexpected form | Passed self-check: recording + single repair issue; failed: error state, no private APIs; unexpected `unique_id` form: role suspended |
-| T-SRC-08 | SRC-09, QAS-05 | P | Contract tests on a new Home Assistant minor version before committing to it | Support matrix only for passed combinations |
+| T-SRC-08 | SRC-09, QAS-05, QAS-07 | P | Contract tests on a new Home Assistant minor version before committing to it, with `homeassistant` and `pytest-homeassistant` pinned to that version (QAS-07) | Support matrix only for passed combinations |
 | T-SRC-09 | SRC-10, SRC-11, SRC-12 | P, R | P: include a wallbox at the hub: select an Easee device (check the proposals); attribute with a charger ID; entity with a wrong unit or device class; two active vehicles; unit change; falling counter; power sensor with unchanged reports every 5 s; attribute with an RFID tag. R: proposals for the real Easee device at the first installation | Easee entities proposed correctly; charger ID never stored; wrong selection rejected; one observation per message at installation level; new binding on a unit change; reset stored and reported; changes complete, unchanged reports at most per heartbeat; RFID never stored |
 | T-SRC-10 | SRC-02 | P | Role keys from `unique_id` `<VIN>_<key>`: `lock` and `parking_position` without `translation_key`, `remaining_electric_range` with a different `translation_key`, `air_conditioning` as `binary_sensor` and `climate`; database, logs and diagnostics searched for the fixture VIN | Correct role per entity; both `air_conditioning` entities bound separately; the VIN and the `unique_id` appear nowhere |
 | T-CAP-01 | CAP-01, CAP-02 | P | Real state machine: state change, attributes only, force update, unchanged report, removal | Correct kind; identical values stored repeatedly |
@@ -1056,7 +1082,7 @@ All results are open. Several tests may be combined in one test run. "Place" as 
 | T-SEC-01 | SEC-03 | P | Revoke the location consent during recording | No coordinates from the change on; existing ones kept; binding ends |
 | T-SEC-02 | SEC-01, SEC-02, OPS-06 | P, R | P: debug logs and diagnostics against patterns of sensitive data. R: downloaded diagnostics after the first installation, checked locally | No VIN, licence plate, tokens, coordinates, zone names, registry IDs, `unique_id`s, charger or site identifiers |
 | T-SEC-03 | SEC-04 | P | Run the documented offline deletion path on a copy | Target data removed; `integrity_check` and FK check passed |
-| T-SEC-04 | SEC-06, GRD-06 | P | Commit a fixture with a valid-check-digit VIN, precise coordinates and a denylist entry | The pre-commit check and the CI reject it |
+| T-SEC-04 | SEC-06, GRD-06 | P | In a throwaway git repository with the check as its pre-commit hook: commit a fixture with a valid-check-digit VIN, precise coordinates and a denylist entry; run the check in CI mode with the denylist from `PRIVATE_DENYLIST`; synthetic data; no denylist at all | The commit and the CI mode reject it without printing the value; synthetic data passes; without a denylist only the generic patterns apply, with a notice; the CI workflow and the hook call the check |
 | T-QAS-01 | QAS-02, QAS-03, WRT-02 | P | Normal and burst load with two vehicles and a wallbox (charging with a dense report rate) through fixtures of the verified roles | Batches according to `batch_max`/`batch_wait`; no unnoticed losses; plausible commit times |
 | T-QAS-02 | GRD-01, GRD-05, QAS-04 | R | Report rate, storage, gaps and repair issues in own operation through status entities and diagnostics | Observation target `pilot_observation`; database growth within the estimate of R-05 or the estimate revised |
 | T-QAS-03 | QAS-05, QAS-06 | R | Marketplace installation, update, reinstallation with an existing data set (each with the owner's approval) | Existing data set used unchanged |
@@ -1156,7 +1182,7 @@ None at present.
 | D-18 | Learning in SoC percent instead of kWh | Independent of the capacity assumption; ageing visible as drift |
 | D-19 | Weighted batch re-estimation with a half-life instead of an online filter | Reproducible (ANA-03), versionable, easy to check |
 | D-20 | Imported trips in tables of their own instead of as Home Assistant observations | Trip records are composite entries; the observation table stays reserved for Home Assistant messages |
-| D-21 | Test helpers from `pytest-homeassistant-custom-component` only if a release for the target minor version exists; otherwise generated by a repository script from the Core tag of the target version | On 2026-12-12 the latest release (0.13.375) pins Home Assistant 2026.10.4, two minor versions behind the reference installation; contract tests must run on the target version |
+| D-21 | Test helpers from `pytest-homeassistant`, the package Home Assistant Core builds from `packages/pytest-homeassistant` of the Core repository and publishes with each release; pinned to exactly the Core version under test (QAS-07); never installed together with `pytest-homeassistant-custom-component`. Fallback if a release is missing or late: wait (normally it appears together with Core) and test on the previous pin meanwhile; if it stays missing, install it from the archive of the Core tag (`https://github.com/home-assistant/core/archive/refs/tags/<version>.tar.gz#subdirectory=packages/pytest-homeassistant`) with `homeassistant` pinned separately; only if Core stops providing it, generate the helpers from the Core tag with a repository script (revised in 3.1) | Same source, version and Apache-2.0 licence as Core; one release for every Core release including betas and patches since 2026.11.0b4, uploaded in the same publish job; no generator to maintain. `pytest-homeassistant-custom-component` still ended at 0.13.375 (Home Assistant 2026.10.4) on 2026-12-12. The fallback from the tag archive was verified with 2026.12.2 (23.1) |
 | D-22 | Compact schema: integer session key in observations, unit only in the binding, no vehicle capture time columns | Smaller rows and indexes for a data set that is never truncated (R-05); no source provides a capture time (verified on 2026.12.2); a column is added by migration when one does |
 | D-23 | The recorder stores wallbox status values as raw text; their interpretation (connected, charging) is a versioned mapping in the evaluation | The Easee integration has 24 status values, not 6; mappings change with vendor versions, raw data does not |
 | D-24 | No pseudo role for the config entry state of the source integration; its state is monitored (OPS-01/02) and outages are recorded as gaps with the cause `source_outage` | No observation without an entity; entities become `unavailable` anyway when their entry is not loaded |
@@ -1168,19 +1194,27 @@ None at present.
 
 ### 23.1 Verified facts (2026-12-12)
 
-Checked against the source code of Home Assistant Core 2026.12.2 and, read-only through the API, on the reference installation.
+Checked against the source code of Home Assistant Core 2026.12.2 and, read-only through the API, on the reference installation; the phase 0 facts also against PyPI, the Core repository at tag 2026.12.2, the CI runs and the files of this repository.
 
 - **Reference installation:** Home Assistant OS 18.4, Core 2026.12.2, Python 3.14.10, SQLite 3.53.4. Automatic backups that include the configuration directory are set up. The recorder keeps 14 days of history.
-- **Škoda integration (`skoda`, Core, quality scale bronze):** `cloud_polling` every 5 minutes with one API request per poll; documented quota 20 requests per hour per VIN, shared by all instances using the same API key. One config entry and one device per VIN. `unique_id` = `<VIN>_<key>`. Entities of the reference vehicle: 10 sensors (incl. `licence_plate`), 8 binary sensors, `climate`, `device_tracker`, `number`, `switch` – see SRC-05. Not created for the reference vehicle: `fuel_level`, `remaining_range`, auxiliary heating, `sunroof`. No vehicle capture time per value. The integration offers actions (charging, charge limit, climate); the recorder never calls them (GRD-03).
-- **Easee integration (`easee`, community, version 2026.11.0):** `cloud_push`. Keys and units as in SRC-11; 24 status values; attributes contain charger, circuit and site identifiers, a site key, network names and addresses (SRC-07: no attribute is stored).
+- **Škoda integration (`skoda`, Core, quality scale bronze):** `cloud_polling` every 5 minutes with one API request per poll; documented quota 20 requests per hour per VIN, shared by all instances using the same API key (R-03). One config entry and one device per VIN. `unique_id` = `<VIN>_<key>`. Entities of the reference vehicle: 10 sensors (incl. `licence_plate`), 8 binary sensors, `climate`, `device_tracker`, `number`, `switch` – see SRC-05. Not created for the reference vehicle: `fuel_level`, `remaining_range`, auxiliary heating, `sunroof`. No vehicle capture time per value. The integration offers actions (charging, charge limit, climate); the recorder never calls them (GRD-03).
+- **Easee integration (`easee`, community, version 2026.11.0):** `cloud_push`. Keys and units as in SRC-11; `unique_id` = `<product ID>_<key>`, device identifier = product ID (source of `nordicopen/easee_hass` at version 2026.11.0); 24 status values; attributes contain charger, circuit and site identifiers, a site key, network names and addresses (SRC-07: no attribute is stored).
 - **Home Assistant interfaces:** `async_track_state_change_event` and `async_track_state_report_event` present; config subentries with subentry flows present; the backup platform hooks run for core backups and, on Home Assistant OS, through the Supervisor's `backup/start`/`backup/end`; an exception in a hook makes the backup fail (BAK-03).
 - **Context sources:** Several outdoor temperature sensors with device class `temperature` and state class `measurement` exist on the reference installation.
-- **Distribution:** The Marketplace (formerly HACS) installs from a public repository URL; `hacs.json` is required for updates; a first installation needs no restart, updates do.
-- **Test helpers:** `pytest-homeassistant-custom-component` 0.13.375 (2026-10-25) pins Home Assistant 2026.10.4 (D-21). Core 2026.12.2 lists `numpy==2.3.2` in its package constraints but not as a dependency of the `homeassistant` package (R-09).
+- **Distribution:** The Marketplace (formerly HACS) installs from a public repository URL; `hacs.json` is required for updates; a first installation needs no restart, updates do. The Marketplace validation `hacs/action` 22.5.0 runs ten checks; it fails without brand assets, looking first for `custom_components/<domain>/brand/icon.png` and then in the Home Assistant brands repository, and warns about a manifest without `categories` (CI runs of this repository on 2026-12-12).
+- **Test helpers (D-21):**
+  - `pytest-homeassistant` lives in `packages/pytest-homeassistant` of the Core repository (Apache-2.0, `LICENSE.md` in the package); `tests/common.py` no longer exists at tag 2026.12.2, its helpers are `pytest_homeassistant.common`, and Core's own `tests/conftest.py` only adapts the package. The source carries version 0.0.0; the release script `packages/package_release.py` sets the Core version and pins `homeassistant==<version>`, and the publish job in `.github/workflows/builder.yml` uploads both packages to PyPI together.
+  - On PyPI there is one release for every Core release from 2026.11.0b4 on, betas and patches included, uploaded about 5 to 15 seconds after `homeassistant`; the only exception was 2026.11.0, about 19 hours later. Core 2026.11.0b0 to b3 had no release. Release 2026.12.2 requires Python ≥ 3.14.2 and pins pytest 9.2.0, pytest-asyncio 1.5.0 and further test tools exactly. The name was used in 2020 by an unrelated project (versions 0.1.0 to 0.1.3); exact pins exclude it.
+  - The package provides `hass`, registry fixtures, `MockConfigEntry`, `freezer` and `async_fire_time_changed`, recorder, diagnostics and repair helpers; it has no backup helpers (Core's `tests/components/backup/common.py` is not packaged). An in-process test with `pytest-homeassistant` 2026.12.2 set up the `backup` integration, registered a backup platform and saw its pre- and post-backup hooks called by the backup manager.
+  - Installed from the archive of the Core tag 2026.12.2 instead of PyPI, the package reports version 0.0.0 and the test suite of this repository passes (fallback of D-21).
+  - `pytest-homeassistant-custom-component` 0.13.375 (2026-10-25) pins Home Assistant 2026.10.4.
+  - Core 2026.12.2 lists `numpy==2.3.2` in its package constraints but not as a dependency of the `homeassistant` package (R-09).
+- **Development environment:** Ubuntu 24.04 in WSL provides only Python 3.12, so local tests run in a throwaway `python:3.14` Docker container (QAS-01).
+- **Battery percentage:** the `skoda` sensor `battery_percentage` has device class `battery` and no state class in 2026.12.2 (SRC-05).
 
 ### 23.2 Open work
 
-- The technical prototype (12, procedure) and the recorder implementation are approved for implementation; no software exists yet; all evidence is outstanding.
+- Phase 0 is done: repository, CI, test helpers (D-21), private-data check (SEC-06) and a hub config flow that creates no database. The technical prototype (12, procedure) and the recorder implementation are approved for implementation; no recorder function exists yet; all evidence of chapter 21 is outstanding except the parts of T-SEC-04 that phase 0 already tests.
 - Own operation starts after the 0.1 tests of place P and the owner's approval of the first installation (F-13, QAS-06).
 - To check for the recorder: real report intervals and peak rates, behaviour during charging, SoC lag after parking, Easee report cadence and counter behaviour, SQLite and storage operation, the backup on the reference installation, identity, warning paths including the blueprint.
 - To validate empirically for later releases: trip boundaries, capacity and quantization assumptions, energy anchors, charging anchors and efficiency assumptions, system boundary and report cadence of the wallbox, wallbox assignment, initial values and activation of the energy model, comparison thresholds, optional AI. No accuracy statement without an independent reference.
@@ -1190,7 +1224,7 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 
 | ID | Risk | Handling | Decided by |
 |---|---|---|---|
-| R-01 | The Home Assistant test helpers lag behind the target version | D-21: generate from the Core tag; contract tests on each new minor version (T-SRC-08) | 0.1 setup |
+| R-01 | The test helpers lag behind the target version or change. Reassessed in 3.1: low, because Core publishes `pytest-homeassistant` with every release (23.1); the package is young (since 2026.11) and may still change fixtures, arrive late or be discontinued | D-21: exact pins on the Core version, update per QAS-07, fallback from the Core tag archive (verified) and as a last resort a generator; contract tests on each new minor version (T-SRC-08) | Ongoing |
 | R-02 | The Škoda integration is young (bronze) and changes its entity set between minor versions (binary sensors, tracker, switch and number arrived in 2026.12) | Role table with `roles_version`, repair issues for new or vanished keys (SRC-08), self-check of the `unique_id` form (SRC-09), contract tests per minor version | Ongoing |
 | R-03 | Škoda API quota or cloud outage | The recorder is passive and uses no quota; outages show as `unavailable`, `source_status` and gaps | Accepted |
 | R-04 | The Easee integration is a community project; keys, units or attributes may change; its attributes are sensitive | Selection by device class and unit, proposals only as defaults, empty attribute allowlist, repair issues on changes | Ongoing |
@@ -1203,6 +1237,7 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 | R-11 | No vehicle capture time: all times are Home Assistant times; the SoC may lag (ENE-22) | Accepted by GRD-04; intervals instead of points in Part B | Accepted |
 | R-12 | The recorder history of the reference installation covers only 14 days; data before the first installation is lost unless imported | HIS-03 (trip export) and optionally HIS-01; the retention can be raised by the owner before the first installation | Owner, before 0.1 |
 | R-13 | Personal data could slip into the public repository (fixtures, logs, issues, measurement data) | GRD-06, SEC-06, T-SEC-04; raw measurements and exports stay outside the repository | Ongoing |
+| R-14 | Without a denylist the private-data check finds only generic patterns: CI runs without the secret `PRIVATE_DENYLIST` (pull requests from forks, a deleted or outdated secret) and checkouts without the local `.private-denylist` pass real licence plates, charger IDs or zone names | The owner runs the check with the local denylist before every commit (`scripts/check.ps1`, git hook); the check states when it runs without a denylist; outside pull requests are checked locally before merging; the owner keeps the secret in step with the local file | Ongoing |
 
 ## 24 Glossary
 
@@ -1210,6 +1245,8 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 |---|---|
 | Home Assistant / Škoda integration | Home Assistant Core / the official Core integration `skoda` |
 | Marketplace | Successor of HACS in Home Assistant since 2026.11 |
+| Test helpers | The package `pytest-homeassistant` that Home Assistant Core publishes with each release (D-21) |
+| Denylist | List of the owner's real identifiers for the private-data check; local file or CI secret, never in the repository (SEC-06) |
 | Reference installation (R) / in-process (P) | The owner's production Home Assistant / pytest against the real state machine without a running instance (chapter 0) |
 | Hub / vehicle subentry | Config entry of the installation / config subentry per vehicle |
 | Recorder | Capture, persistence and operational monitoring |
@@ -1241,7 +1278,8 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 
 - **Home Assistant Core 2026.12.2:** [event helpers](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/helpers/event.py), [state machine](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/core.py), [config entries and subentries](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/config_entries.py), [Škoda integration](https://github.com/home-assistant/core/tree/2026.12.2/homeassistant/components/skoda), [backup manager](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/backup/manager.py), [backup WebSocket commands](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/backup/websocket.py), [recorder actions](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/recorder/services.py), [package constraints](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/package_constraints.txt).
 - **Home Assistant documentation:** [Škoda](https://www.home-assistant.io/integrations/skoda/), [Marketplace](https://www.home-assistant.io/integrations/marketplace/), [Recorder](https://www.home-assistant.io/integrations/recorder/), [Config entries](https://developers.home-assistant.io/docs/config_entries_index/), [Entity registry](https://developers.home-assistant.io/docs/entity_registry_index/), [Device registry](https://developers.home-assistant.io/docs/device_registry_index/), [Blocking operations](https://developers.home-assistant.io/docs/asyncio_blocking_operations/), [Backup platform](https://developers.home-assistant.io/docs/core/platform/backup/), [Backups](https://www.home-assistant.io/common-tasks/general/backups/), [Backup entities](https://www.home-assistant.io/integrations/backup/), [Blueprints](https://www.home-assistant.io/docs/automation/using_blueprints/), [Sensors](https://developers.home-assistant.io/docs/core/entity/sensor/), [Repairs](https://developers.home-assistant.io/docs/core/platform/repairs/).
-- **Testing:** [pytest-homeassistant-custom-component](https://github.com/MatthewFlamm/pytest-homeassistant-custom-component).
+- **Testing:** [pytest-homeassistant on PyPI](https://pypi.org/project/pytest-homeassistant/), [its source at Core 2026.12.2](https://github.com/home-assistant/core/tree/2026.12.2/packages/pytest-homeassistant), [release script](https://github.com/home-assistant/core/blob/2026.12.2/packages/package_release.py), [Core publish workflow](https://github.com/home-assistant/core/blob/2026.12.2/.github/workflows/builder.yml), [pytest-homeassistant-custom-component](https://github.com/MatthewFlamm/pytest-homeassistant-custom-component) (no longer used).
+- **Marketplace validation:** [hacs/action](https://github.com/hacs/action), [integration categories](https://contributors.home-assistant.io/core/integrations/categories/).
 - **SQLite/Python:** [PRAGMA synchronous](https://www.sqlite.org/pragma.html#pragma_synchronous), [WAL](https://www.sqlite.org/wal.html), [Atomic commit](https://www.sqlite.org/atomiccommit.html), [AUTOINCREMENT](https://www.sqlite.org/autoinc.html), [STRICT tables](https://www.sqlite.org/stricttables.html), [How to corrupt a database](https://www.sqlite.org/howtocorrupt.html) (network file systems), [Python sqlite3](https://docs.python.org/3/library/sqlite3.html).
 - **Consumption models:** [De Cauwer et al. 2015](https://ideas.repec.org/a/gam/jeners/v8y2015i8p8573-8593d54101.html), [De Cauwer et al. 2017](https://econpapers.repec.org/RePEc:gam:jeners:v:10:y:2017:i:5:p:608-:d:97323), [Fiori et al. 2016 (VT-CPEM)](https://econpapers.repec.org/RePEc:eee:appene:v:168:y:2016:i:c:p:257-268), [Geotab: temperature and range](https://www.geotab.com/blog/ev-range).
 - **Comparable integrations:** [hass-ev-trip-logger](https://github.com/boraita/hass-ev-trip-logger), [EV Assistant](https://github.com/weskona/ev_assistant), [Cardata Analytics](https://github.com/lemuba/cardata-analytics).
@@ -1249,6 +1287,20 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 - **AI:** [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs).
 
 ## 26 Change history
+
+**3.1 (2026-12-12)** – Findings of phase 0 (repository setup) incorporated; assumptions on manifest, config flow, localization, CI and packaging checked against the repository.
+
+- Header and 23.2: phase 0 done, no recorder function yet.
+- Chapter 0: place P runs on Linux only, in CI or in a throwaway `python:3.14` container.
+- ARC-05: complete manifest (`single_config_entry`, `categories`, `dependencies`), brand assets, `hacs.json` with the minimum version, the three translation files kept in step by a test; package layout extended.
+- SRC-05: `battery_percentage` without state class; `switch.active_ventilation` exists in 2026.12.2 but not on the reference vehicle.
+- SEC-06: check script, local denylist and CI secret, behaviour without a denylist.
+- QAS-01: test helpers from `pytest-homeassistant`, local container run, CI jobs; QAS-05: requirements of the Marketplace validation, version check of tag, manifest and `pyproject.toml`; new QAS-07: update to a new Home Assistant version.
+- Procedure (12): repository setup as a done step.
+- Tests: T-SEC-04 as tested in phase 0; T-SRC-08 with the pins of QAS-07.
+- D-21 revised: `pytest-homeassistant` pinned to the Core version, fallback from the Core tag archive, generator only as a last resort.
+- 23.1: facts on `pytest-homeassistant`, the Marketplace validation, the Easee `unique_id` form, the development environment and `battery_percentage`; R-01 reassessed; new R-14 (check without a denylist).
+- Glossary and references: test helpers, denylist, sources of the test helpers and of the Marketplace validation.
 
 **3.0 (2026-12-12)** – English edition for the public repository; assumptions verified against Core 2026.12.2 and the reference installation; technical debt reduced.
 
