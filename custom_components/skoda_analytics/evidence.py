@@ -11,6 +11,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from .validation import Trip
+
 if TYPE_CHECKING:
     from .db import Database
     from .runtime import Runtime
@@ -172,6 +174,41 @@ def read_imported_page(
         Evidence(binding_id, at, *_value(state, num), "ha_history", f"i:{iid}", None)
         for iid, at, state, num in rows
     ]
+
+
+def read_trips_page(
+    db: Database, after_id: int, upper_import: int, limit: int
+) -> list[tuple[str, Trip]]:
+    """Imported MyŠkoda trips of finished runs, by trip ID (TRP-13)."""
+    rows = db.conn.execute(
+        "SELECT t.vehicle_id, t.trip_id, t.start_at, t.end_at, t.odo_start_km,"
+        " t.odo_end_km, t.distance_km, t.time_flags, t.driving_min, t.travel_min,"
+        " t.soc_start, t.soc_end, t.public_stops, t.public_soc_gain,"
+        " t.inconsistent FROM imported_trip t"
+        " JOIN import_run r ON r.run_id = t.run_id"
+        " WHERE t.trip_id > ? AND t.run_id <= ? AND r.status != 'running'"
+        " ORDER BY t.trip_id LIMIT ?",
+        (after_id, upper_import, limit),
+    ).fetchall()
+    return [(row[0], Trip(*row[1:])) for row in rows]
+
+
+async def async_read_trips(
+    runtime: Runtime, state: InputState, page_rows: int
+) -> dict[str, list[Trip]]:
+    """All imported MyŠkoda trips inside the input state, per vehicle."""
+    result: dict[str, list[Trip]] = {}
+    after = 0
+    while state.upper_import:
+        page = await runtime.async_query(
+            lambda db, a=after: read_trips_page(db, a, state.upper_import, page_rows)
+        )
+        for vehicle_id, trip in page:
+            result.setdefault(vehicle_id, []).append(trip)
+        if len(page) < page_rows:
+            break
+        after = page[-1][1].trip_id
+    return result
 
 
 async def async_read_binding(

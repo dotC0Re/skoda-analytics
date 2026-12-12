@@ -15,8 +15,7 @@ Interpretations and limits of this first version, each with its reason:
 * `as_of` (the horizon for `open`, `provisional` and `consolidated`) is the
   newest evidence time of the input state, never the wall clock (ANA-05:
   the same input state gives identical rows). Heartbeat reports advance it.
-* The state `revised` (comparison with the published rows) and the
-  MyŠkoda link (TRP-13, step 5) are not set yet.
+* The state `revised` (comparison with the published rows) is not set yet.
 """
 
 from __future__ import annotations
@@ -39,13 +38,14 @@ from homeassistant.helpers.event import (
     async_track_time_interval,
 )
 
-from . import charging, segments
+from . import charging, segments, validation
 from .db import now_us
 from .evidence import (
     Evidence,
     InputState,
     RoleBinding,
     async_read_binding,
+    async_read_trips,
     read_bindings,
     read_input_state,
 )
@@ -85,6 +85,7 @@ class Outcome:
     )
     counts: dict[str, Any] = field(default_factory=dict)
     mileage_times: dict[str, list[int]] = field(default_factory=dict)
+    links: list[validation.Link] = field(default_factory=list)
 
 
 def config_hash(bindings: Sequence[RoleBinding]) -> str:
@@ -93,6 +94,7 @@ def config_hash(bindings: Sequence[RoleBinding]) -> str:
         "algorithm": ALGORITHM_VERSION,
         "segments": dataclasses.asdict(segments.Params()),
         "charging": dataclasses.asdict(charging.ChargingParams()),
+        "link": dataclasses.asdict(validation.LinkParams()),
         "mappings": [
             charging.CHARGING_STATE_MAPPING_VERSION,
             charging.WALLBOX_STATUS_MAPPING_VERSION,
@@ -150,7 +152,9 @@ def _parking(cable: Sequence[Evidence], state: Sequence[Evidence]) -> list:
 
 
 def compute(
-    bindings: Sequence[RoleBinding], evidence: dict[int, list[Evidence]]
+    bindings: Sequence[RoleBinding],
+    evidence: dict[int, list[Evidence]],
+    trips: dict[str, list[validation.Trip]] | None = None,
 ) -> Outcome:
     """The whole evaluation of one input state, deterministic (ANA-05)."""
     by_role: dict[tuple[str | None, str], list[Evidence]] = defaultdict(list)
@@ -169,6 +173,7 @@ def compute(
 
     outcome = Outcome()
     results: dict[str, segments.Result] = {}
+    linked: dict[str, validation.Linked] = {}
     for vid in vehicles:
         readings = [
             segments.Reading(
@@ -184,6 +189,9 @@ def compute(
             role(vid, "sensor.charging_state"),
         )
         results[vid] = segments.evaluate(vid, readings, departures, parking, now=as_of)
+        linked[vid] = validation.link(
+            vid, results[vid].segments, (trips or {}).get(vid, ()), now=as_of
+        )
         outcome.mileage_times[vid] = [r.at for r in readings if r.value is not None]
 
     def samples(vid: str | None, name: str) -> tuple[charging.Sample, ...]:
@@ -198,6 +206,7 @@ def compute(
             charge_type=samples(vid, "sensor.charge_type"),
             soc=samples(vid, "sensor.battery_percentage"),
             odometer_increases=results[vid].increases,
+            public_stops=linked[vid].public_stops,
         )
         for vid in vehicles
     ]
@@ -220,7 +229,7 @@ def compute(
     cparams = charging.ChargingParams()
     for vid in vehicles:
         valid = charged.soc.get(vid, ())
-        for seg in results[vid].segments:
+        for seg in linked[vid].segments:
             flags = seg.flags
             if any(_overlap(seg, lo, hi) for lo, hi in conflicts[vid]):
                 flags |= segments.CHARGING_CONFLICT
@@ -234,9 +243,11 @@ def compute(
                 "soc_after": after,
             }
             outcome.segments.append((dataclasses.replace(seg, flags=flags), soc))
+        outcome.segments += linked[vid].imported
+        outcome.links += linked[vid].links
         outcome.findings += [
             (f.vehicle_id, f.kind, f.state, f.at_lo, f.at_hi, {"keys": list(f.keys)})
-            for f in results[vid].findings
+            for f in (*results[vid].findings, *linked[vid].findings)
         ]
     outcome.charges = list(charged.segments)
     outcome.sessions = list(charged.sessions)
@@ -245,6 +256,10 @@ def compute(
         for f in charged.findings
     ]
     outcome.counts = _counts(outcome)
+    for number, vid in enumerate(vehicles, 1):  # no vehicle IDs (D-43)
+        outcome.counts |= {
+            f"vehicle_{number}.{k}": v for k, v in sorted(linked[vid].rates.items())
+        }
     return outcome
 
 
@@ -322,6 +337,20 @@ def publish(
             for s, soc in outcome.segments
         ],
     )  # fmt: skip
+    segment_ids = {
+        (vid, unit, odo): sid
+        for sid, vid, unit, odo in db.conn.execute(
+            "SELECT segment_id, vehicle_id, unit, odo_start FROM segment"
+        )
+    }
+    db.conn.executemany(
+        "INSERT INTO segment_link (segment_id, trip_id, overlap_km) VALUES (?, ?, ?)",
+        [
+            (segment_ids[link.segment_key], link.trip_id, link.overlap_km)
+            for link in outcome.links
+            if link.segment_key in segment_ids
+        ],
+    )
     session_ids = {}
     for w in outcome.sessions:
         session_ids[w.evidence_key] = db.conn.execute(
@@ -494,8 +523,9 @@ class Evaluator:
                 )
                 for b in bindings
             }
+            trips = await async_read_trips(self.runtime, state, params.eval_page_rows)
             outcome = await self.hass.async_add_executor_job(
-                compute, bindings, evidence
+                compute, bindings, evidence, trips
             )
             chash = config_hash(bindings)
             run_id = await self.runtime.async_transaction(

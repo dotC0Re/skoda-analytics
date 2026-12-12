@@ -11,6 +11,7 @@ from custom_components.skoda_analytics.evidence import (
     RoleBinding,
     read_input_state,
 )
+from custom_components.skoda_analytics.validation import Trip
 
 from .conftest import flushed, rows, setup_hub, until, vehicle
 from .synthetic import add_skoda_vehicle
@@ -113,3 +114,12 @@ async def test_domain_sensors(hass: HomeAssistant) -> None:
     assert "previous" in month.attributes
     assert state("detected_sections_year") is not None
     assert state("last_trip") is not None
+
+
+def test_compute_with_myskoda_trips() -> None:
+    """TRP-13, F-22: an app trip before own recording becomes a segment."""
+    trip = Trip(7, -600 * MIN, -560 * MIN, 950, 990, 40, soc_start=90, soc_end=82)
+    outcome = compute([MILEAGE, SOC], _day(), {"car": [trip]})
+    imported = [s for s, _ in outcome.segments if s.source == "myskoda"]
+    assert [(s.odo_start, s.odo_end) for s in imported] == [(950.0, 990.0)]
+    assert any(k.startswith("vehicle_1.validation.") for k in outcome.counts)
