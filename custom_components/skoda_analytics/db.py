@@ -504,6 +504,7 @@ class Database:
         page = self.conn.execute("PRAGMA page_count").fetchone()[0]
         size = self.conn.execute("PRAGMA page_size").fetchone()[0]
         return {
+            "evaluation": self._evaluation_overview(),
             "sessions": {
                 "count": sessions[0],
                 "stored": sessions[1] or 0,
@@ -518,6 +519,47 @@ class Database:
             "size_bytes": page * size,
             "pragmas": self.pragmas(),
             "sqlite_version": sqlite3.sqlite_version,
+        }
+
+    def _evaluation_overview(self) -> dict[str, Any]:
+        """Counts, states and meta keys of the evaluation, no values (D-43)."""
+
+        def grouped(table: str, *columns: str) -> dict[str, int]:
+            keys = ", ".join(columns)
+            return {
+                "/".join(map(str, row[:-1])): row[-1]
+                for row in self.conn.execute(
+                    f"SELECT {keys}, count(*) FROM {table}"  # noqa: S608
+                    f" GROUP BY {keys} ORDER BY {keys}"
+                )
+            }
+
+        tables = (
+            "eval_run",
+            "segment",
+            "wallbox_session",
+            "charging_segment",
+            "finding",
+            "segment_link",
+        )
+        meta = dict(
+            self.conn.execute(
+                "SELECT key, value FROM meta WHERE key IN ('generation',"
+                " 'eval_published_run', 'eval_invalid_from', 'eval_invalid_count')"
+            )
+        )
+        last = self.conn.execute(
+            "SELECT counts FROM eval_run ORDER BY run_id DESC LIMIT 1"
+        ).fetchone()
+        return {
+            "rows": {
+                table: self.conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]  # noqa: S608
+                for table in tables
+            },
+            "segments": grouped("segment", "class", "state"),
+            "findings": grouped("finding", "kind", "state"),
+            "meta": meta,
+            "last_run_counts": json.loads(last[0]) if last else None,
         }
 
     def vehicles_with_last_observation(self) -> list[tuple[str, str, int | None]]:

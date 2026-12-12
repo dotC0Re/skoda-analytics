@@ -37,6 +37,17 @@ Replace `VEHICLE_ID` with the value of the vehicle and run:
 ```sql
 -- delete: vehicle
 BEGIN IMMEDIATE;
+-- The evaluation (trips and charging) is derived from the data deleted here:
+-- empty it, invalidate it and raise the restore generation (D-35).
+DELETE FROM segment_link;
+DELETE FROM finding;
+DELETE FROM charging_segment;
+DELETE FROM wallbox_session;
+DELETE FROM segment;
+DELETE FROM eval_run;
+UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)
+  WHERE key IN ('generation', 'eval_invalid_count');
+UPDATE meta SET value = 'all' WHERE key = 'eval_invalid_from';
 DELETE FROM imported_state WHERE binding_id IN
   (SELECT binding_id FROM binding WHERE vehicle_id = 'VEHICLE_ID');
 DELETE FROM gap WHERE binding_id IN
@@ -52,6 +63,12 @@ DELETE FROM vehicle WHERE vehicle_id = 'VEHICLE_ID';
 COMMIT;
 ```
 
+The first statements empty the six evaluation tables (segments, charging
+segments, wallbox sessions, findings, links and runs), in the order the
+foreign keys allow, and raise the restore generation. They are replaceable:
+the next start rebuilds all of them from the remaining data. The `meta` key
+`eval_published_run` stays, so run numbers keep rising.
+
 Remove the vehicle in Home Assistant as well (hub → vehicle → delete), or it
 is recorded again under a new identity on the next start.
 
@@ -65,6 +82,17 @@ Assistant history never contains coordinates.
 ```sql
 -- delete: location
 BEGIN IMMEDIATE;
+-- The evaluation (trips and charging) is derived from the data deleted here:
+-- empty it, invalidate it and raise the restore generation (D-35).
+DELETE FROM segment_link;
+DELETE FROM finding;
+DELETE FROM charging_segment;
+DELETE FROM wallbox_session;
+DELETE FROM segment;
+DELETE FROM eval_run;
+UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)
+  WHERE key IN ('generation', 'eval_invalid_count');
+UPDATE meta SET value = 'all' WHERE key = 'eval_invalid_from';
 UPDATE observation
   SET attrs = json_remove(attrs, '$.latitude', '$.longitude', '$.gps_accuracy')
   WHERE attrs IS NOT NULL
@@ -76,6 +104,10 @@ UPDATE imported_trip
 UPDATE trip_conflict SET raw = json_remove(raw, '$.start', '$.end');
 COMMIT;
 ```
+
+The evaluation tables contain no coordinates. They are emptied and rebuilt
+here as well, so that no path leaves a derived result behind that does not
+match the stored data.
 
 Revoke the location consent of the vehicle as well (hub → vehicle →
 reconfigure → label and consents), or new coordinates are recorded after the
@@ -90,6 +122,9 @@ its journal:
 ```sh
 rm /config/skoda_analytics/observations.db /config/skoda_analytics/observations.db-journal
 ```
+
+The file contains the evaluation tables, so nothing derived remains. A new
+file starts with generation 1 and a full rebuild.
 
 Renamed data sets of a fresh start (`observations.<time>.retired.db`) are
 separate files; delete them the same way.

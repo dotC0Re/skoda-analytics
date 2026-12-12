@@ -38,6 +38,60 @@ DOC = Path(__file__).parents[1] / "docs" / "offline-deletion.md"
 ALL = ("activity", "location", "optional", "standard")
 TZ = ZoneInfo("Europe/Berlin")
 
+ODOMETER, MOMENT = 123456.789, 1_777_777_777_123_456  # synthetic, must not leak
+EVALUATION = (
+    "segment_link",
+    "finding",
+    "charging_segment",
+    "wallbox_session",
+    "segment",
+    "eval_run",
+)
+
+
+async def _add_evaluation(runtime, vehicle_id: str, trip_id: int | None = None) -> None:
+    """One synthetic row in each of the six evaluation tables."""
+
+    def write(db, _session) -> None:
+        run = db.conn.execute(
+            "INSERT INTO eval_run (kind, generation, upper_seq, config_hash,"
+            " started_at, published_at, counts) VALUES ('rebuild', 1, 5, 'h', ?, ?,"
+            " '{\"segment.candidate_trip.provisional\": 1}')",
+            (MOMENT, MOMENT),
+        ).lastrowid
+        segment = db.conn.execute(
+            "INSERT INTO segment (run_id, vehicle_id, class, state, source, unit,"
+            " odo_start, odo_end, start_lo, start_hi, start_basis, evidence)"
+            " VALUES (?, ?, 'candidate_trip', 'provisional', 'own', 'km', ?, ?, ?, ?,"
+            " 'x', '{}')",
+            (run, vehicle_id, ODOMETER, ODOMETER + 5, MOMENT, MOMENT),
+        ).lastrowid
+        session = db.conn.execute(
+            "INSERT INTO wallbox_session (run_id, evidence_key, state, mapping_version,"
+            " start_lo, start_hi, link, evidence)"
+            " VALUES (?, 'k', 'open', 1, ?, ?, 'none', '{}')",
+            (run, MOMENT, MOMENT),
+        ).lastrowid
+        db.conn.execute(
+            "INSERT INTO charging_segment (run_id, vehicle_id, evidence_key, kind,"
+            " state, mapping_version, site, session_id, start_basis, evidence)"
+            " VALUES (?, ?, 'k', 'reported', 'open', 1, 'wallbox', ?, 'x', '{}')",
+            (run, vehicle_id, session),
+        )
+        db.conn.execute(
+            "INSERT INTO finding (run_id, vehicle_id, kind, state, at_lo, evidence)"
+            " VALUES (?, ?, 'soc_spike', 'quarantined', ?, '{}')",
+            (run, vehicle_id, MOMENT),
+        )
+        if trip_id is not None:
+            db.conn.execute(
+                "INSERT INTO segment_link VALUES (?, ?, 1.5)", (segment, trip_id)
+            )
+        db.conn.execute("UPDATE meta SET value = '4' WHERE key = 'eval_published_run'")
+        db.conn.execute("UPDATE meta SET value = '' WHERE key = 'eval_invalid_from'")
+
+    await runtime.async_transaction(write)
+
 
 async def _two_vehicles_and_context(hass: HomeAssistant):
     a = add_skoda_vehicle(hass)
@@ -74,7 +128,17 @@ async def test_no_sensitive_data(
     """T-SEC-02, T-SRC-10: logs, diagnostics and database without identifiers."""
     caplog.set_level(logging.DEBUG, logger="custom_components.skoda_analytics")
     entry, a, b = await _two_vehicles_and_context(hass)
-    diagnostics = json.dumps(await async_get_config_entry_diagnostics(hass, entry))
+    await _add_evaluation(entry.runtime_data, "vehicle-synthetic-a")
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    diagnostics = json.dumps(result)
+    evaluation = result["database"]["evaluation"]  # D-43: counts and states only
+    assert evaluation["rows"]["segment"] == 1 and evaluation["rows"]["finding"] == 1
+    assert evaluation["segments"] == {"candidate_trip/provisional": 1}
+    assert evaluation["findings"] == {"soc_spike/quarantined": 1}
+    assert evaluation["meta"]["eval_published_run"] == "4"
+    assert evaluation["last_run_counts"] == {"segment.candidate_trip.provisional": 1}
+    for value in (ODOMETER, str(int(ODOMETER)), MOMENT, str(MOMENT)[:10]):
+        assert str(value) not in diagnostics
     assert await hass.config_entries.async_unload(entry.entry_id)
     logs = "\n".join(
         r.getMessage()
@@ -135,6 +199,12 @@ async def test_offline_deletion_path(hass: HomeAssistant, tmp_path: Path) -> Non
             (run, b_binding),
         )
     )
+    trip_id = await runtime.async_transaction(
+        lambda db, s: db.conn.execute(
+            "SELECT trip_id FROM imported_trip WHERE vehicle_id = ?", (b_id,)
+        ).fetchone()[0]
+    )
+    await _add_evaluation(runtime, b_id, trip_id)
     await flushed(hass, entry)
     assert await hass.config_entries.async_unload(entry.entry_id)
     copy = tmp_path / "observations.db"
@@ -146,6 +216,10 @@ async def test_offline_deletion_path(hass: HomeAssistant, tmp_path: Path) -> Non
     conn.execute("PRAGMA foreign_keys = ON")
     location = "SELECT count(*) FROM observation WHERE attrs LIKE '%latitude%'"
     assert conn.execute(location).fetchone()[0] > 0
+    for table in EVALUATION:
+        assert conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 1, table
+    meta = "SELECT value FROM meta WHERE key = ?"
+    assert conn.execute(meta, ("generation",)).fetchone() == ("1",)
     conn.executescript(blocks["delete:vehicle"].replace("VEHICLE_ID", b_id))
     conn.executescript(blocks["delete:location"])
 
@@ -166,6 +240,12 @@ async def test_offline_deletion_path(hass: HomeAssistant, tmp_path: Path) -> Non
     assert count(location) == 0
     assert count("SELECT count(*) FROM binding WHERE vehicle_id IS NOT NULL") > 0
     assert count("SELECT count(*) FROM binding WHERE scope = 'installation'") == 2
+    for table in EVALUATION:  # D-35: replaceable, rebuilt at the next start
+        assert count(f"SELECT count(*) FROM {table}") == 0, table
+    assert conn.execute(meta, ("generation",)).fetchone() == ("3",)  # two paths
+    assert conn.execute(meta, ("eval_invalid_from",)).fetchone() == ("all",)
+    assert conn.execute(meta, ("eval_invalid_count",)).fetchone() == ("2",)
+    assert conn.execute(meta, ("eval_published_run",)).fetchone() == ("4",)
     assert [r[0] for r in conn.execute("PRAGMA integrity_check")] == ["ok"]
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     conn.close()
