@@ -11,14 +11,15 @@ from pathlib import Path
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.skoda_analytics.const import CONF_DB_UUID, DOMAIN
+from custom_components.skoda_analytics.const import CONF_DB_UUID, CONF_WALLBOX, DOMAIN
 from custom_components.skoda_analytics.db import Database
 from custom_components.skoda_analytics.runtime import db_path
 
 from .conftest import FAST, flushed, rows, setup_hub, until, vehicle
-from .synthetic import VIN_B, add_skoda_vehicle
+from .synthetic import VIN_B, add_easee_charger, add_skoda_vehicle
 
 
 def _error(code: int | None) -> sqlite3.Error:
@@ -255,13 +256,17 @@ async def test_unclean_end(
 async def test_burst_and_stop_under_load(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """T-QAS-01, T-WRT-04, T-ARC-01: two vehicles, batches, clean stop.
+    """T-QAS-01, T-WRT-04, T-ARC-01, T-CAP-05: two vehicles, wallbox, clean stop.
 
     Home Assistant's blocking-call detection is active in every test: no
     SQLite access happens in the event loop.
     """
     a = add_skoda_vehicle(hass)
     b = add_skoda_vehicle(hass, VIN_B, "synthetic_b")
+    charger = add_easee_charger(hass)
+    registry = er.async_get(hass)
+    counter = registry.async_get(charger.entity_ids[("sensor", "lifetime_energy")])
+    power = registry.async_get(charger.entity_ids[("sensor", "power")])
     sizes: list[int] = []
     real_insert = Database.insert_observations
 
@@ -271,7 +276,14 @@ async def test_burst_and_stop_under_load(
 
     monkeypatch.setattr(Database, "insert_observations", insert)
     entry = await setup_hub(
-        hass, [vehicle(a.device_id), vehicle(b.device_id, "Synthetic B")]
+        hass,
+        [vehicle(a.device_id), vehicle(b.device_id, "Synthetic B")],
+        options={
+            CONF_WALLBOX: {
+                "wallbox_energy_total": counter.id,
+                "wallbox_power": power.id,
+            }
+        },
     )
     runtime = entry.runtime_data
     for i in range(40):  # 40 polls of every bound entity, all at once
@@ -292,3 +304,11 @@ async def test_burst_and_stop_under_load(
     assert counts == [
         ("clean", capture.received, capture.received, 0, capture.received)
     ]
+    # One observation per message at installation level, despite two vehicles.
+    per_context = await hass.async_add_executor_job(
+        _read,
+        db_path(hass),
+        "SELECT count(*) FROM observation JOIN binding USING (binding_id)"
+        " WHERE scope = 'installation' GROUP BY binding_id",
+    )
+    assert per_context == [(41,), (41,)]

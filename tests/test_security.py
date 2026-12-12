@@ -1,0 +1,135 @@
+"""Privacy and deletion (SEC-01 to SEC-04, OPS-06; T-SEC-02, T-SEC-03, T-SRC-10)."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import shutil
+import sqlite3
+from pathlib import Path
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+
+from custom_components.skoda_analytics.const import CONF_TEMPERATURE, CONF_WALLBOX
+from custom_components.skoda_analytics.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
+from custom_components.skoda_analytics.runtime import db_path
+
+from .conftest import flushed, setup_hub, vehicle
+from .synthetic import (
+    EASEE_ATTRIBUTES,
+    EASEE_PRODUCT_ID,
+    VIN_A,
+    VIN_B,
+    add_easee_charger,
+    add_skoda_vehicle,
+    add_temperature_sensor,
+)
+
+DOC = Path(__file__).parents[1] / "docs" / "offline-deletion.md"
+ALL = ("activity", "location", "optional", "standard")
+
+
+async def _two_vehicles_and_context(hass: HomeAssistant):
+    a = add_skoda_vehicle(hass)
+    b = add_skoda_vehicle(hass, VIN_B, "synthetic_b")
+    charger = add_easee_charger(hass)
+    temperature = add_temperature_sensor(hass)
+    registry = er.async_get(hass)
+    entry = await setup_hub(
+        hass,
+        [
+            vehicle(a.device_id, consents=ALL),
+            vehicle(b.device_id, "Synthetic B", consents=ALL),
+        ],
+        options={
+            CONF_WALLBOX: {
+                "wallbox_energy_total": registry.async_get(
+                    charger.entity_ids[("sensor", "lifetime_energy")]
+                ).id
+            },
+            CONF_TEMPERATURE: [registry.async_get(temperature).id],
+        },
+    )
+    for car in (a, b):
+        tracker = car.entity_ids[("device_tracker", "parking_position")]
+        state = hass.states.get(tracker)
+        hass.states.async_set(tracker, "not_home", state.attributes)
+    await flushed(hass, entry)
+    return entry, a, b
+
+
+async def test_no_sensitive_data(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """T-SEC-02, T-SRC-10: logs, diagnostics and database without identifiers."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.skoda_analytics")
+    entry, a, b = await _two_vehicles_and_context(hass)
+    diagnostics = json.dumps(await async_get_config_entry_diagnostics(hass, entry))
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    logs = "\n".join(
+        r.getMessage()
+        for r in caplog.records
+        if r.name.startswith("custom_components.skoda_analytics")
+    )
+    database = db_path(hass).read_bytes()
+
+    identifiers = [VIN_A, VIN_B, EASEE_PRODUCT_ID]
+    identifiers += [str(v) for k, v in EASEE_ATTRIBUTES.items() if k != "site_id"]
+    for value in identifiers:
+        assert value.encode() not in database
+    registry = er.async_get(hass)
+    entities = [
+        e for e in registry.entities.values() if e.platform != "skoda_analytics"
+    ]
+    private = [*identifiers, "SYN-TH 1", "50.123", "14.456", "zone.home"]
+    private += [e.id for e in entities] + [e.unique_id for e in entities]
+    private += [a.device_id, b.device_id]
+    for value in private:
+        assert value not in diagnostics, value
+        assert value not in logs, value
+    assert not re.search(r"\b[A-HJ-NPR-Z0-9]{17}\b", diagnostics + logs)
+
+
+def _sql_blocks(doc: str) -> dict[str, str]:
+    blocks = re.findall(r"```sql\n-- (\w+)(?:: (\w+))?\n(.*?)```", doc, re.S)
+    return {f"{kind}{':' + name if name else ''}": sql for kind, name, sql in blocks}
+
+
+async def test_offline_deletion_path(hass: HomeAssistant, tmp_path: Path) -> None:
+    """T-SEC-03: the documented SQL on a copy removes the target consistently."""
+    entry, _, _ = await _two_vehicles_and_context(hass)
+    runtime = entry.runtime_data
+    b_id = "vehicle-synthetic-b"
+    b_binding = next(bid for bid, x in runtime.bindings.items() if x.vehicle_id == b_id)
+    runtime.add_gap("source_outage", b_binding, 1, 2)
+    await flushed(hass, entry)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    copy = tmp_path / "observations.db"
+    shutil.copyfile(db_path(hass), copy)
+    blocks = _sql_blocks(DOC.read_text(encoding="utf-8"))
+    assert set(blocks) == {"delete:vehicle", "delete:location", "check"}
+
+    conn = sqlite3.connect(copy, autocommit=True)
+    conn.execute("PRAGMA foreign_keys = ON")
+    location = "SELECT count(*) FROM observation WHERE attrs LIKE '%latitude%'"
+    assert conn.execute(location).fetchone()[0] > 0
+    conn.executescript(blocks["delete:vehicle"].replace("VEHICLE_ID", b_id))
+    conn.executescript(blocks["delete:location"])
+
+    def count(sql: str) -> int:
+        return conn.execute(sql).fetchone()[0]
+
+    assert count(f"SELECT count(*) FROM binding WHERE vehicle_id = '{b_id}'") == 0
+    assert count(f"SELECT count(*) FROM vehicle WHERE vehicle_id = '{b_id}'") == 0
+    assert count("SELECT count(*) FROM gap WHERE binding_id IS NOT NULL") == 0
+    assert count(location) == 0
+    assert count("SELECT count(*) FROM binding WHERE vehicle_id IS NOT NULL") > 0
+    assert count("SELECT count(*) FROM binding WHERE scope = 'installation'") == 2
+    assert [r[0] for r in conn.execute("PRAGMA integrity_check")] == ["ok"]
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    conn.close()

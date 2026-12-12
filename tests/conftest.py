@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from homeassistant.config_entries import ConfigSubentryData
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceRegistry
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.skoda_analytics import const
@@ -46,6 +46,21 @@ FAST = Params(
 def hass_config_dir(hass_tmp_config_dir: str) -> str:
     """Each test gets its own configuration directory and data set."""
     return hass_tmp_config_dir
+
+
+@pytest.fixture(autouse=True)
+def no_service_calls(monkeypatch: pytest.MonkeyPatch):
+    """T-SRC-06: no test may see a service call (network: pytest-socket)."""
+    calls: list[str] = []
+    real = ServiceRegistry.async_call
+
+    async def spy(self, domain: str, service: str, *args: Any, **kwargs: Any) -> Any:
+        calls.append(f"{domain}.{service}")
+        return await real(self, domain, service, *args, **kwargs)
+
+    monkeypatch.setattr(ServiceRegistry, "async_call", spy)
+    yield
+    assert not calls, calls
 
 
 @pytest.fixture(autouse=True)

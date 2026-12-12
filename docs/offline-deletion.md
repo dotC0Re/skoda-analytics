@@ -1,0 +1,93 @@
+# Offline deletion (SEC-04)
+
+Škoda Analytics has no deletion function in its user interface. Data is
+deleted offline with standard SQLite tools, directly on the data set in the
+Home Assistant configuration directory. Each path below removes its data
+consistently: afterwards `PRAGMA integrity_check` and
+`PRAGMA foreign_key_check` pass.
+
+Deleted content may still be contained in existing Home Assistant backups;
+their retention is up to you. The deletion is not forensic: freed pages are
+overwritten only by later writes, unless you run `VACUUM` as shown below.
+
+## Before you start
+
+1. Stop Home Assistant. Never open `observations.db` while Home Assistant
+   runs.
+2. Make a copy of `skoda_analytics/observations.db` in the configuration
+   directory and keep it until you have checked the result.
+3. Open the data set with the SQLite command line tool:
+
+   ```sh
+   sqlite3 /config/skoda_analytics/observations.db
+   ```
+
+4. Run `PRAGMA foreign_keys = ON;` first in every session.
+
+## Delete the data of one vehicle
+
+Find the vehicle by its label:
+
+```sql
+SELECT vehicle_id, label FROM vehicle;
+```
+
+Replace `VEHICLE_ID` with the value of the vehicle and run:
+
+```sql
+-- delete: vehicle
+BEGIN IMMEDIATE;
+DELETE FROM gap WHERE binding_id IN
+  (SELECT binding_id FROM binding WHERE vehicle_id = 'VEHICLE_ID');
+DELETE FROM observation WHERE binding_id IN
+  (SELECT binding_id FROM binding WHERE vehicle_id = 'VEHICLE_ID');
+DELETE FROM binding WHERE vehicle_id = 'VEHICLE_ID';
+DELETE FROM vehicle WHERE vehicle_id = 'VEHICLE_ID';
+COMMIT;
+```
+
+Remove the vehicle in Home Assistant as well (hub → vehicle → delete), or it
+is recorded again under a new identity on the next start.
+
+## Delete the location data
+
+Removes the coordinates of the parking position from all stored
+observations. The parking position state itself (activity context) is kept.
+
+```sql
+-- delete: location
+BEGIN IMMEDIATE;
+UPDATE observation
+  SET attrs = json_remove(attrs, '$.latitude', '$.longitude', '$.gps_accuracy')
+  WHERE attrs IS NOT NULL
+    AND binding_id IN (SELECT binding_id FROM binding
+                       WHERE role = 'device_tracker.parking_position');
+COMMIT;
+```
+
+Revoke the location consent of the vehicle as well (hub → vehicle →
+reconfigure), or new coordinates are recorded after the next start.
+
+## Delete the whole data set
+
+Remove the hub integration in Home Assistant first, then delete the file and
+its journal:
+
+```sh
+rm /config/skoda_analytics/observations.db /config/skoda_analytics/observations.db-journal
+```
+
+Renamed data sets of a fresh start (`observations.<time>.retired.db`) are
+separate files; delete them the same way.
+
+## Check the result
+
+```sql
+-- check
+PRAGMA integrity_check;
+PRAGMA foreign_key_check;
+```
+
+`integrity_check` must return `ok`, and `foreign_key_check` must return no
+rows. Optionally run `VACUUM;` to rebuild the file without the freed pages.
+Then start Home Assistant again.

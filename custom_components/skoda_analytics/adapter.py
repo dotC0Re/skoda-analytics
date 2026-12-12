@@ -67,7 +67,7 @@ class ObsQueue:
     """Bounded by items and estimated bytes; never displaces entries (WRT-01)."""
 
     def __init__(self, max_items: int, max_bytes: int) -> None:
-        self._queue: queue.Queue[Observation] = queue.Queue(max_items)
+        self._queue: queue.Queue[Observation] = queue.Queue()
         self.max_items = max_items
         self.max_bytes = max_bytes
         self.bytes = 0
@@ -76,12 +76,12 @@ class ObsQueue:
     def put_nowait(self, obs: Observation) -> bool:
         """Queue the observation; False if a limit is reached."""
         with self._lock:
-            if self.bytes + obs.size > self.max_bytes:
+            if (
+                self._queue.qsize() >= self.max_items
+                or self.bytes + obs.size > self.max_bytes
+            ):
                 return False
-            try:
-                self._queue.put_nowait(obs)
-            except queue.Full:
-                return False
+            self._queue.put_nowait(obs)
             self.bytes += obs.size
             return True
 
@@ -166,7 +166,7 @@ class Capture:
         self._by_entity: dict[str, int] = {}
         self._last: dict[int, tuple[str, str | None, float]] = {}
         self._unsub: list[Callable[[], None]] = []
-        self._inventoried: set[int] = set()
+        self._attribute_names: dict[int, frozenset[str]] = {}  # SRC-08
         self.last_seen: dict[int, float] = {}  # binding -> monotonic seconds
         self.regular: set[int] = set()  # bindings with unchanged reports
         self.ordinal = 0
@@ -300,9 +300,9 @@ class Capture:
         if (
             state is not None
             and binding.scope == "vehicle"
-            and binding_id not in self._inventoried
-        ):
-            self._inventoried.add(binding_id)
+            and self._attribute_names.get(binding_id) != state.attributes.keys()
+        ):  # a changed set of names: report names and types, never values
+            self._attribute_names[binding_id] = frozenset(state.attributes)
             names = {k: type(v).__name__ for k, v in state.attributes.items()}
             self._hooks.on_attributes(binding_id, binding, names)
         self._hooks.on_value(binding_id, binding, value)

@@ -243,3 +243,27 @@ async def test_unload(hass: HomeAssistant) -> None:
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
     assert await hass.async_add_executor_job(Path(db_path(hass)).exists)
+
+
+async def test_reinstall_with_existing_data_set(hass: HomeAssistant) -> None:
+    """T-SRC-01: a new hub takes over the data set; vehicles can be re-attached."""
+    car = add_skoda_vehicle(hass)
+    old = await setup_hub(hass, [vehicle(car.device_id, vehicle_id="v-known")])
+    db_uuid = old.data[CONF_DB_UUID]
+    await hass.config_entries.async_remove(old.entry_id)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "use_existing"}
+    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    entry = result["result"]
+    await until(hass, lambda: entry.runtime_data.activated)
+    assert entry.data[CONF_DB_UUID] == db_uuid
+
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_VEHICLE), context={"source": SOURCE_USER}
+    )
+    assert result["menu_options"] == ["new_vehicle", "reattach"]

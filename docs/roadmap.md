@@ -9,8 +9,8 @@ where the project stands and what comes next; it repeats no requirements.
 |---|---|---|
 | 0 Repository setup | Repository, licence, tooling, CI, integration skeleton with a hub config flow that creates no database, private-data check (SEC-06, T-SEC-04) | Done |
 | Technical prototype | Chapter 12, procedure: in place P events, binding by role key, SQLite, writer and backup hooks with synthetic data; on R read-only through the API the role inventory (T-SRC-03), report intervals and peak rates, behaviour during charging, SoC lag after parking, Easee cadence and counter behaviour | Done |
-| Recorder 0.1 | Vertical slice config flow → capture → writer → database → status → backup hooks; all 0.1 tests of place P (chapter 20) | **Next** |
-| First installation on R | Only after all 0.1 tests of place P and T-SRC-03, with the owner's approval (F-12, F-13, QAS-06); T-BAK-01 and the R parts of the 0.1 tests | Planned |
+| Recorder 0.1 | Vertical slice config flow → capture → writer → database → status → backup hooks; all 0.1 tests of place P (chapter 20) | Done (place P) |
+| First installation on R | Only after all 0.1 tests of place P and T-SRC-03, with the owner's approval (F-12, F-13, QAS-06); T-BAK-01 and the R parts of the 0.1 tests | **Next** |
 | Own operation | At least `pilot_observation` (PAR-22); T-QAS-02 | Planned |
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
 | 0.1.x | History import (chapter 13) | Optional |
@@ -20,11 +20,20 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.5 | Statistics (chapter 18) | Later |
 | 1.0 | Business criteria, unattended own operation (T-GRD-01) | Later |
 
-## Next step: Recorder 0.1
+## Next step: first installation on R
 
-Vertical slice as in chapter 12 on the basis of `prototype/`, with the fixed
-values below; all 0.1 tests of place P (chapter 20). Specification 3.2
-contains the measured facts of the prototype (23.1).
+Recorder 0.1 is implemented in `custom_components/skoda_analytics/`; the
+prototype code is removed. All 0.1 tests of place P (21.1) run in `tests/`
+with synthetic data. T-OPS-04 is not applicable: the optional notification
+blueprint (OPS-07) is not part of 0.1.
+
+Before the installation:
+
+1. Release 0.1.0: version in `manifest.json` and release tag equal.
+2. The owner's approval for the installation through the Marketplace (F-12).
+3. After the installation: the R parts of T-ARC-01/02, T-SRC-03/09,
+   T-DBS-01 and T-SEC-02 through the API and the diagnostics, then T-BAK-01
+   with the next automatic backup.
 
 ## Findings of the technical prototype
 
@@ -32,7 +41,7 @@ Done on 2026-12-12. Place P with synthetic data only; place R read-only through
 the API, aggregated and anonymous (GRD-06). Raw data stays outside the
 repository.
 
-### Place P (`prototype/`, `tests/prototype/`)
+### Place P (prototype code, removed with Recorder 0.1)
 
 - Binding by role key works on the real registries of 2026.12.2: two
   vehicles stay apart, `lock` and `parking_position` bind without a
@@ -139,7 +148,7 @@ repository.
 
 ### Fixed for Recorder 0.1
 
-- **Schema 1** = the draft of DBS-03 as exercised in `prototype/schema.sql`,
+- **Schema 1** = the draft of DBS-03 as exercised in the prototype,
   plus `CHECK (value_num IS NULL OR abs(value_num) <= 1.7976931348623157e308)`
   on `observation.value_num`. Indexes stay as in DBS-03; `session_no` as a
   compact key also suits many short sessions. `ha_last_reported_at` stays:
