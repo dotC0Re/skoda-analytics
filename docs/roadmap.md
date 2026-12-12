@@ -8,8 +8,8 @@ where the project stands and what comes next; it repeats no requirements.
 | Phase | Scope | Status |
 |---|---|---|
 | 0 Repository setup | Repository, licence, tooling, CI, integration skeleton with a hub config flow that creates no database, private-data check (SEC-06, T-SEC-04) | Done |
-| Technical prototype | Chapter 12, procedure: in place P events, binding by role key, SQLite, writer and backup hooks with synthetic data; on R read-only through the API the role inventory (T-SRC-03), report intervals and peak rates, behaviour during charging, SoC lag after parking, Easee cadence and counter behaviour | **In progress:** P done; R history done, live part running |
-| Recorder 0.1 | Vertical slice config flow → capture → writer → database → status → backup hooks; all 0.1 tests of place P (chapter 20) | Planned |
+| Technical prototype | Chapter 12, procedure: in place P events, binding by role key, SQLite, writer and backup hooks with synthetic data; on R read-only through the API the role inventory (T-SRC-03), report intervals and peak rates, behaviour during charging, SoC lag after parking, Easee cadence and counter behaviour | Done |
+| Recorder 0.1 | Vertical slice config flow → capture → writer → database → status → backup hooks; all 0.1 tests of place P (chapter 20) | **Next** |
 | First installation on R | Only after all 0.1 tests of place P and T-SRC-03, with the owner's approval (F-12, F-13, QAS-06); T-BAK-01 and the R parts of the 0.1 tests | Planned |
 | Own operation | At least `pilot_observation` (PAR-22); T-QAS-02 | Planned |
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
@@ -20,21 +20,17 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.5 | Statistics (chapter 18) | Later |
 | 1.0 | Business criteria, unattended own operation (T-GRD-01) | Later |
 
-## Next step: technical prototype
+## Next step: Recorder 0.1
 
-1. In place P: synthetic Škoda and Easee registry fixtures with the verified
-   role keys (SRC-05, SRC-11), listeners (CAP-01), a throwaway writer and the
-   schema draft (DBS-03), backup hooks (BAK-02 to BAK-04).
-2. On R, read-only through the API: role inventory of the real vehicle
-   (T-SRC-03), report intervals and peak rates from the recorder history (in
-   daily blocks) and a live subscription, charging behaviour, Easee behaviour.
-   Raw measurements stay outside the repository (GRD-06); only aggregated,
-   anonymous findings enter it.
-3. Fix PAR-03, PAR-14/15 and the schema of Recorder 0.1 from the findings.
+1. Bring the measured facts of the prototype into the specification
+   (SRC-11 counter behaviour and status raw texts, SRC-12 report cadence,
+   OPS-02 silence, R-05 volume); no requirement changes for 0.1.
+2. Vertical slice as in chapter 12 on the basis of `prototype/`, with the
+   fixed values below; all 0.1 tests of place P (chapter 20).
 
 ## Findings of the technical prototype
 
-Status 2026-12-12. Place P with synthetic data only; place R read-only through
+Done on 2026-12-12. Place P with synthetic data only; place R read-only through
 the API, aggregated and anonymous (GRD-06). Raw data stays outside the
 repository.
 
@@ -71,57 +67,95 @@ repository.
 
 - T-SRC-03: the key set of the real vehicle matches SRC-05 exactly (plus the
   known exclusion `licence_plate`); the roles marked "not on reference
-  vehicle" are absent. Every Škoda and Easee `unique_id` has the form
-  `<device identifier>_<key>`.
+  vehicle" are absent; no key is unknown to the role table. Every Škoda and
+  Easee `unique_id` has the form `<device identifier>_<key>`; all four Easee
+  profile roles are present with the classes of SRC-11. Easee attributes
+  contain site, circuit and network identifiers, which confirms that no
+  wallbox attributes are stored.
 - The registry has no state class for `battery_percentage` and
   `remaining_electric_range`; a state class can appear in the state
-  attributes through a local customization. Recorder 0.1 takes device class,
-  unit and state class for binding checks from the registry and records the
-  values seen in the state attributes only as information in the binding
-  semantics.
+  attributes through a local customization. The role table fixes the
+  semantics; binding checks compare device class, unit and state class with
+  the registry; values seen in the state attributes are kept only as
+  information in the binding semantics.
 - The Škoda integration provides no outdoor temperature and no ready-to-drive
-  state; the climate attribute `current_temperature` can be null.
-- A failed Škoda poll turns all vehicle entities `unavailable` at once; such
+  state; the climate attribute `current_temperature` can be null. A tracker
+  excluded from the recorder has no history, so the history import (chapter
+  13) cannot recover it.
+
+### Place R, report cadence (live)
+
+- Every Škoda entity is written on every poll, parked, driving and charging:
+  interval 301 s with jitter below a second; all entities of a poll arrive
+  within about 50 ms. Unchanged values arrive as `reported`; the tracker
+  arrives as `forced` on every poll (force update), so its `last_changed`
+  moves without a state change. This confirms SRC-12 and the volume of
+  R-05: about 12 observations per hour per bound vehicle entity, most of
+  them `reported` while parked.
+- `state_reported` cannot be subscribed over the WebSocket API without an
+  event filter, and the state API returns a stale `last_reported` for
+  unchanged states. Report cadence is therefore never inferred from the
+  REST or WebSocket state API; the recorder's own filtered listener (CAP-01)
+  is unaffected.
+- Easee idle: power, status and both energy counters are silent; only
+  connectivity, cost and temperature entities report. Easee charging: power
+  only on change, every 5–15 minutes; `session_energy` in steps of about
+  5–6 minutes.
+- Peak rates of one vehicle, the wallbox and several context sources:
+  a few dozen messages per minute and a few hundred per hour; restarts write
+  one message per entity within a second.
+- Failed Škoda polls turn all vehicle entities `unavailable` at once; such
   episodes lasted one poll, the longest about 20 minutes. `source_grace`
-  (PAR-13, 30 min) covers them.
-- Home Assistant restarts can occur several times a day during
-  reconfiguration. Each restart gives a new session and one snapshot per
-  bound entity (COV-01, CAP-04); the volume is negligible, orderly restarts
-  create no gaps.
+  (PAR-13, 30 min) covers them. Home Assistant restarts can occur several
+  times a day during reconfiguration; each gives a new session and one
+  snapshot per bound entity (COV-01, CAP-04), orderly restarts create no
+  gaps.
+
+### Place R, trips and charging
+
 - SoC after parking (ENE-22): at most trip ends the SoC changes in the same
   poll as the mileage; a later change while parked was rare and came one poll
-  later. Other later changes coincided with the next departure.
-- Easee: the raw text of `power` alternates between `0` and `0.0`, which
-  counts as a change under SRC-12 (raw text; no numeric comparison in the
-  recorder); `status` reports the raw text `unknown 0` during start-up. Both
-  are stored unchanged (D-23).
-- The recorder history contains no unchanged repetitions (`state_reported`)
-  and no charging session in the observed window; both come from the live
-  part.
+  later. Other later changes came with the next departure. A lag of about two
+  polls suffices for ENE-22 (operation parameter, Part B).
+- Charging start: the wallbox reports plug-in and `charging` within a
+  minute; the vehicle shows cable, charging state, charge type and charging
+  power together on its next poll (latency up to one poll). Charging end:
+  the vehicle follows on its next poll.
+- While charging the SoC is reported on every poll and changes in whole
+  percent at most once per poll.
+- Vehicle `charging_power` was a few percent below the wallbox power during
+  the observed AC session (one session; a range, not a calibration).
+- `session_energy` resets at plug-in, before charging starts, and keeps its
+  value after the end. Its last step can miss the final minutes, so it is a
+  lower bound of the session energy, short by up to one step.
+- `lifetime_energy` updates about hourly, independently of session start and
+  end; it never decreased. It stays the sum and epoch anchor (SRC-11); its
+  lag after a session end is up to about an hour.
+- Raw texts: Easee `power` alternates between `0` and `0.0` (a change under
+  SRC-12, since the recorder compares raw text; evaluations compare
+  `value_num`); `status` reports `unknown 0` during start-up, a value outside
+  the listed ones. Both are stored unchanged (D-23).
+- Not observed: unplugging, a DC session, a session ending in `completed`,
+  a second charging session, and the vehicle states `ready_for_charging`,
+  `conserving` and `discharging`. None of them is needed for Recorder 0.1;
+  Part B (0.2, 0.3) checks them in own operation before relying on them.
 
 ### Fixed for Recorder 0.1
 
 - **Schema 1** = the draft of DBS-03 as exercised in `prototype/schema.sql`,
   plus `CHECK (value_num IS NULL OR abs(value_num) <= 1.7976931348623157e308)`
   on `observation.value_num`. Indexes stay as in DBS-03; `session_no` as a
-  compact key also suits many short sessions.
-- **PAR-14 `silence_default`: 12 h** (unchanged). Real value changes of the
-  core roles occur only around trips and charging; outages lasted minutes.
+  compact key also suits many short sessions. `ha_last_reported_at` stays:
+  `reported` is the most frequent kind.
+- Silence (OPS-02) applies only to the core roles; idle wallbox roles are
+  legitimately silent for days.
 
-| Parameter | Value | Status |
+| Parameter | Value | Basis |
 |---|---|---|
-| PAR-03 `queue_max` | 10,000 items (unchanged) | Provisional. Estimate: one vehicle reports about 22 entities × 12 polls per hour; the wallbox is throttled to changes plus a heartbeat. 10,000 items cover a 60-minute pause unless the wallbox pushes changes faster than about two per second while charging. To be confirmed with the live peak rates |
-| PAR-14 `silence_default` | 12 h (unchanged) | Fixed |
-| PAR-15 `silence_regular` | 30 min (unchanged) | Provisional. Applies only if the live part shows an unchanged report (`state_reported`) per Škoda entity on every 5-minute poll |
-| PAR-23 `report_heartbeat` | 5 min (unchanged) | Provisional, together with the Easee cadence |
-
-### Open until the final report of the live part
-
-Report cadence of unchanged Škoda messages, peak rates per minute, 5 minutes
-and hour, Easee cadence idle and while charging, latency between wallbox and
-vehicle at charging start and end, SoC cadence while charging, ratio of
-`charging_power` to wallbox power, reset point of `session_energy` and lag of
-`lifetime_energy`.
+| PAR-03 `queue_max` | 10,000 items (unchanged) | Measured worst case over a 60-minute pause (`backup_pause_max`) for one vehicle, the wallbox and many context sources is below 1,000 including restart bursts; two vehicles stay well below. More than ten times reserve; `queue_bytes_max` (16 MiB) is ample |
+| PAR-14 `silence_default` | 12 h (unchanged) | Fallback while regular reports are not demonstrated |
+| PAR-15 `silence_regular` | 30 min (unchanged) | Regular reports demonstrated for every Škoda role on every 5-minute poll; 30 min are six missed polls, above the observed outages |
+| PAR-23 `report_heartbeat` | 5 min (unchanged) | Easee profile roles hardly ever send unchanged reports; for context sources reporting every 1–15 minutes, 5 min removes most duplicates. No vehicle role needs `changes_heartbeat` |
 
 ## Deviations from the specification
 
