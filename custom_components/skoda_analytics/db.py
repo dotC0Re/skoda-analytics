@@ -1,4 +1,4 @@
-"""SQLite data set: schema 1, startup check and statements (DBS-01 to DBS-07).
+"""SQLite data set: schema, migration, startup check, statements (DBS-01 to DBS-07).
 
 Used only by the writer thread (ARC-04, DBS-09). No ORM; parameterized SQL.
 """
@@ -21,9 +21,13 @@ if TYPE_CHECKING:
     from .binding import Binding
 
 APPLICATION_ID: Final = 0x534B4F41  # 'SKOA'
-SCHEMA_VERSION: Final = 1
+SCHEMA_VERSION: Final = 2
 MIN_SQLITE: Final = (3, 37, 0)  # STRICT tables
 SCHEMA: Final = (Path(__file__).parent / "schema.sql").read_text(encoding="utf-8")
+# Migration n -> n + 1 by target version (HIS-04); schema.sql stays schema 1.
+MIGRATIONS: Final = {
+    2: (Path(__file__).parent / "migration_2.sql").read_text(encoding="utf-8")
+}
 
 _OBS_COLUMNS: Final = (
     "ordinal, binding_id, kind, state, value_num, attrs, flags, event_at,"
@@ -156,7 +160,7 @@ class Database:
             if not exists:
                 os.chmod(path, 0o600)
                 db._create(version)
-            db.startup_check()
+            db.startup_check(version)
         except DataSetError:
             conn.close()
             raise
@@ -172,19 +176,46 @@ class Database:
         self.conn.execute(f"PRAGMA busy_timeout={int(busy_timeout * 1000)}")
 
     def _create(self, version: str) -> None:
+        """Schema 1 and every migration in one transaction."""
         self.begin()
-        for statement in SCHEMA.split(";"):
+        try:
+            self._script(SCHEMA)
+            self.conn.executemany(
+                "INSERT INTO meta VALUES (?, ?)",
+                [
+                    ("db_uuid", str(uuid.uuid4())),
+                    ("created_at", str(now_us())),
+                    ("created_by_version", version),
+                ],
+            )
+            for target in sorted(MIGRATIONS):
+                self._script(MIGRATIONS[target])
+            self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            self.commit()
+        except BaseException:
+            self.rollback()
+            raise
+
+    def _script(self, script: str) -> None:
+        for statement in script.split(";"):
             if statement.strip():
                 self.conn.execute(statement)
-        self.conn.executemany(
-            "INSERT INTO meta VALUES (?, ?)",
-            [
-                ("db_uuid", str(uuid.uuid4())),
-                ("created_at", str(now_us())),
-                ("created_by_version", version),
-            ],
-        )
-        self.commit()
+
+    def _migrate(self, current: int, version: str) -> None:
+        """DBS-06/HIS-04: one transaction to SCHEMA_VERSION; unchanged on error."""
+        self.begin()
+        try:
+            for target in range(current + 1, SCHEMA_VERSION + 1):
+                self._script(MIGRATIONS[target])
+                self.conn.execute(
+                    "INSERT INTO meta VALUES (?, ?)",
+                    (f"migrated_to_{target}", f"{now_us()} {version}"),
+                )
+            self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            self.commit()
+        except BaseException:
+            self.rollback()
+            raise
 
     def pragmas(self) -> dict[str, Any]:
         """Effective PRAGMAs and identity of the file."""
@@ -199,12 +230,13 @@ class Database:
             )
         }
 
-    def startup_check(self) -> None:
-        """DBS-07: identity, schema version, quick_check, effective PRAGMAs."""
+    def startup_check(self, version: str) -> None:
+        """DBS-07: identity, schema version, quick_check, PRAGMAs, migration."""
         pragma = self.pragmas()
         if pragma["application_id"] != APPLICATION_ID:
             raise DataSetError("foreign")
-        if pragma["user_version"] != SCHEMA_VERSION:
+        current = pragma["user_version"]
+        if not 1 <= current <= SCHEMA_VERSION:
             raise DataSetError("schema")  # unknown or newer: never written
         if self.conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
             raise DataSetError("damaged")
@@ -214,6 +246,11 @@ class Database:
             1,
         ):
             raise DataSetError("pragmas")
+        if current < SCHEMA_VERSION:
+            try:
+                self._migrate(current, version)
+            except sqlite3.Error as err:
+                raise DataSetError("migration") from err
 
     def close(self) -> None:
         """Close the connection (no open transaction is left behind)."""

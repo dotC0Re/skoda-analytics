@@ -50,7 +50,7 @@ async def test_new_data_set_and_constraints(hass: HomeAssistant) -> None:
     pragmas = await entry.runtime_data.async_query(lambda db: db.pragmas())
     assert pragmas == {
         "application_id": 0x534B4F41,
-        "user_version": 1,
+        "user_version": 2,
         "journal_mode": "delete",
         "synchronous": 3,
         "foreign_keys": 1,
@@ -106,7 +106,7 @@ async def test_data_set_errors(
         if case == "schema":
             data = dict(first.data)
             await hass.async_add_executor_job(
-                lambda: sqlite3.connect(path).execute("PRAGMA user_version=2").close()
+                lambda: sqlite3.connect(path).execute("PRAGMA user_version=3").close()
             )
     elif case in ("foreign", "damaged"):
 
