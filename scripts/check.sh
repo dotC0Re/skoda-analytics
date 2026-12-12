@@ -15,7 +15,7 @@ if [ ! -x "$venv/bin/python" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; 
   echo "$want" > "$stamp"
 fi
 export PATH="$venv/bin:$PATH"
-git config --global --add safe.directory "$PWD"
+git config --global --add safe.directory "*"
 
 ruff check .
 ruff format --check .

@@ -61,18 +61,23 @@ def _run(
     return subprocess.run(
         [sys.executable, str(SCRIPT), *args],
         cwd=cwd,
-        env={**os.environ, **(env or {})},
+        env={**_GIT_ENV, **(env or {})},
         capture_output=True,
         text=True,
         check=False,
     )
 
 
+# Git variables of the surrounding checkout (scripts/check.ps1 in a worktree)
+# must never reach the throwaway repository: `git init` would hit the shared one.
+_GIT_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     """A throwaway git repository with the check as its pre-commit hook."""
     git = ["git", "-C", str(tmp_path)]
-    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "init", "-q"], check=True, env=_GIT_ENV)
     hook = tmp_path / ".git" / "hooks" / "pre-commit"
     hook.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{SCRIPT}" --staged\n')
     hook.chmod(0o755)
@@ -86,9 +91,12 @@ def _commit(repo: Path, name: str, content: str) -> subprocess.CompletedProcess:
     path.write_text(content, encoding="utf-8")
     git = ["git", "-C", str(repo), "-c", "user.name=Test"]
     git += ["-c", "user.email=test@example.invalid"]
-    subprocess.run([*git, "add", name], check=True)
+    subprocess.run([*git, "add", name], check=True, env=_GIT_ENV)
     return subprocess.run(
-        [*git, "commit", "-q", "-m", "test"], capture_output=True, text=True
+        [*git, "commit", "-q", "-m", "test"],
+        capture_output=True,
+        text=True,
+        env=_GIT_ENV,
     )
 
 
@@ -116,7 +124,8 @@ def test_ci_mode_rejects_with_denylist_from_secret(repo: Path) -> None:
     (repo / ".private-denylist").unlink()
     fixture = repo / "leak.txt"
     fixture.write_text(f"plate {DENY_ENTRY.lower()}\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(repo), "add", "leak.txt"], check=True)
+    git = ["git", "-C", str(repo)]
+    subprocess.run([*git, "add", "leak.txt"], check=True, env=_GIT_ENV)
 
     without = _run([], repo, {"PRIVATE_DENYLIST": ""})
     required = _run(["--require-denylist"], repo, {"PRIVATE_DENYLIST": ""})
