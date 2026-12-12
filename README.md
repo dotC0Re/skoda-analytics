@@ -4,8 +4,11 @@ A custom integration for Home Assistant that passively records the data of
 the official Škoda integration and of a wallbox into a local SQLite database,
 as the basis for a logbook, energy and charging analysis and statistics.
 
-**Status:** early development. No release yet; this version only sets up an
-empty hub and records nothing. Do not install it on a production system.
+**Status:** Recorder 0.1, a pilot release for the owner's own installation.
+It records vehicle, wallbox and outdoor temperature messages; there are no
+analyses yet. Not yet recommended for general use.
+
+Deleting recorded data: [docs/offline-deletion.md](docs/offline-deletion.md)
 
 - Specification: [docs/specification.md](docs/specification.md)
 - Roadmap: [docs/roadmap.md](docs/roadmap.md)

@@ -18,7 +18,7 @@ minor version count as tested (D-26).
 
 | Home Assistant | Python | SQLite | Release | Result |
 |---|---|---|---|---|
-| – | – | – | – | No release yet; Recorder 0.1 is not implemented. |
+| 2026.12.2 | 3.14.10 | 3.46.1 | 0.1.0 | All 0.1 tests of place P passed (in-process, `scripts/check.ps1` and CI) |
 
 ## Test helpers (QAS-01, D-21)
 
