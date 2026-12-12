@@ -578,7 +578,7 @@ No warning only because a value is constant. With the Škoda integration reporti
 - generic patterns: 17-character VINs with a valid check digit, coordinates with more than three decimals (as a pair or after a latitude/longitude key);
 - entries of a denylist of real identifiers (the owner's VIN, licence plate, charger ID, coordinates of home). Entries match case-insensitively and ignore spaces, hyphens and underscores. Locally the denylist is the untracked file `.private-denylist` (excluded by `.gitignore`, never read by tools other than the check); in CI it comes from the repository secret `PRIVATE_DENYLIST`. Findings name only file, line and kind, never the value.
 
-The check runs before every commit (`scripts/check.ps1`; additionally a local, unversioned git pre-commit hook or the `pre-commit` configuration checks the staged contents) and in CI on every push and pull request. Without a denylist – no local file, or a CI run without the secret, such as a pull request from a fork – it checks only the generic patterns and says so in its output, but does not fail (R-14). Issues and pull requests follow the same rule.
+The check runs before every commit (`scripts/check.ps1`; additionally a local, unversioned git pre-commit hook or the `pre-commit` configuration checks the staged contents) and in CI on every push and pull request. Without a denylist it checks only the generic patterns and says so in its output. In CI the denylist is required (`--require-denylist`): a run without the secret fails, except for pull requests from forks, which get no secrets [F-14, R-14]. Issues and pull requests follow the same rule.
 
 ## 11 Parameters
 
@@ -1082,7 +1082,7 @@ All results are open. Several tests may be combined in one test run. "Place" as 
 | T-SEC-01 | SEC-03 | P | Revoke the location consent during recording | No coordinates from the change on; existing ones kept; binding ends |
 | T-SEC-02 | SEC-01, SEC-02, OPS-06 | P, R | P: debug logs and diagnostics against patterns of sensitive data. R: downloaded diagnostics after the first installation, checked locally | No VIN, licence plate, tokens, coordinates, zone names, registry IDs, `unique_id`s, charger or site identifiers |
 | T-SEC-03 | SEC-04 | P | Run the documented offline deletion path on a copy | Target data removed; `integrity_check` and FK check passed |
-| T-SEC-04 | SEC-06, GRD-06 | P | In a throwaway git repository with the check as its pre-commit hook: commit a fixture with a valid-check-digit VIN, precise coordinates and a denylist entry; run the check in CI mode with the denylist from `PRIVATE_DENYLIST`; synthetic data; no denylist at all | The commit and the CI mode reject it without printing the value; synthetic data passes; without a denylist only the generic patterns apply, with a notice; the CI workflow and the hook call the check |
+| T-SEC-04 | SEC-06, GRD-06 | P | In a throwaway git repository with the check as its pre-commit hook: commit a fixture with a valid-check-digit VIN, precise coordinates and a denylist entry; run the check in CI mode with the denylist from `PRIVATE_DENYLIST`; synthetic data; no denylist at all, with and without `--require-denylist` | The commit and the CI mode reject it without printing the value; synthetic data passes; without a denylist only the generic patterns apply, with a notice, and the required mode fails; the CI workflow and the hook call the check, the workflow in the required mode |
 | T-QAS-01 | QAS-02, QAS-03, WRT-02 | P | Normal and burst load with two vehicles and a wallbox (charging with a dense report rate) through fixtures of the verified roles | Batches according to `batch_max`/`batch_wait`; no unnoticed losses; plausible commit times |
 | T-QAS-02 | GRD-01, GRD-05, QAS-04 | R | Report rate, storage, gaps and repair issues in own operation through status entities and diagnostics | Observation target `pilot_observation`; database growth within the estimate of R-05 or the estimate revised |
 | T-QAS-03 | QAS-05, QAS-06 | R | Marketplace installation, update, reinstallation with an existing data set (each with the owner's approval) | Existing data set used unchanged |
@@ -1136,7 +1136,7 @@ All in place P unless stated otherwise.
 
 ### 22.1 Owner decisions
 
-F-01 to F-09 confirmed on 2026-12-11, F-10 to F-13 on 2026-12-12.
+F-01 to F-09 confirmed on 2026-12-11, F-10 to F-14 on 2026-12-12.
 
 | ID | Question | Decision | Affects |
 |---|---|---|---|
@@ -1153,6 +1153,7 @@ F-01 to F-09 confirmed on 2026-12-11, F-10 to F-13 on 2026-12-12.
 | F-11 | Test environment | No separate Home Assistant instance. Tests in-process (P) and observation on the production installation as the reference installation (R) | 1.2, QAS-01, QAS-02, chapter 21 |
 | F-12 | Deployments to the reference installation | Every installation, update and restart only with the owner's approval each time | QAS-06 |
 | F-13 | Time of the first installation on the reference installation | Only after all 0.1 tests of place P have passed; from then on real recording, schema changes only as migrations | DBS-03, DBS-06, QAS-06, chapter 20 |
+| F-14 | Private-data check in CI without the denylist secret | Fail on pushes, scheduled and manual runs and pull requests from this repository; only pull requests from forks, which get no secrets, run with the generic patterns and a notice | SEC-06, T-SEC-04, R-14 |
 
 ### 22.2 Open questions
 
@@ -1237,7 +1238,7 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 | R-11 | No vehicle capture time: all times are Home Assistant times; the SoC may lag (ENE-22) | Accepted by GRD-04; intervals instead of points in Part B | Accepted |
 | R-12 | The recorder history of the reference installation covers only 14 days; data before the first installation is lost unless imported | HIS-03 (trip export) and optionally HIS-01; the retention can be raised by the owner before the first installation | Owner, before 0.1 |
 | R-13 | Personal data could slip into the public repository (fixtures, logs, issues, measurement data) | GRD-06, SEC-06, T-SEC-04; raw measurements and exports stay outside the repository | Ongoing |
-| R-14 | Without a denylist the private-data check finds only generic patterns: CI runs without the secret `PRIVATE_DENYLIST` (pull requests from forks, a deleted or outdated secret) and checkouts without the local `.private-denylist` pass real licence plates, charger IDs or zone names | The owner runs the check with the local denylist before every commit (`scripts/check.ps1`, git hook); the check states when it runs without a denylist; outside pull requests are checked locally before merging; the owner keeps the secret in step with the local file | Ongoing |
+| R-14 | Without a denylist the private-data check finds only generic patterns: pull requests from forks get no secret, an outdated secret misses new entries, and checkouts without the local `.private-denylist` pass real licence plates, charger IDs or zone names | F-14: CI fails without the secret except for pull requests from forks; the owner runs the check with the local denylist before every commit (`scripts/check.ps1`, git hook); pull requests from forks are checked locally before merging; the owner keeps the secret in step with the local file | Ongoing |
 
 ## 24 Glossary
 
@@ -1294,10 +1295,10 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 - Chapter 0: place P runs on Linux only, in CI or in a throwaway `python:3.14` container.
 - ARC-05: complete manifest (`single_config_entry`, `categories`, `dependencies`), brand assets, `hacs.json` with the minimum version, the three translation files kept in step by a test; package layout extended.
 - SRC-05: `battery_percentage` without state class; `switch.active_ventilation` exists in 2026.12.2 but not on the reference vehicle.
-- SEC-06: check script, local denylist and CI secret, behaviour without a denylist.
+- SEC-06: check script, local denylist and CI secret; new owner decision F-14: CI fails without the secret, except for pull requests from forks.
 - QAS-01: test helpers from `pytest-homeassistant`, local container run, CI jobs; QAS-05: requirements of the Marketplace validation, version check of tag, manifest and `pyproject.toml`; new QAS-07: update to a new Home Assistant version.
 - Procedure (12): repository setup as a done step.
-- Tests: T-SEC-04 as tested in phase 0; T-SRC-08 with the pins of QAS-07.
+- Tests: T-SEC-04 as tested in phase 0, plus the required mode of F-14; T-SRC-08 with the pins of QAS-07.
 - D-21 revised: `pytest-homeassistant` pinned to the Core version, fallback from the Core tag archive, generator only as a last resort.
 - 23.1: facts on `pytest-homeassistant`, the Marketplace validation, the Easee `unique_id` form, the development environment and `battery_percentage`; R-01 reassessed; new R-14 (check without a denylist).
 - Glossary and references: test helpers, denylist, sources of the test helpers and of the Marketplace validation.

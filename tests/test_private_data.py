@@ -112,16 +112,20 @@ def test_commit_with_real_looking_data_is_rejected(repo: Path) -> None:
 
 
 def test_ci_mode_rejects_with_denylist_from_secret(repo: Path) -> None:
-    """T-SEC-04: in CI the denylist comes from the PRIVATE_DENYLIST secret."""
+    """T-SEC-04: in CI the denylist comes from the secret and is required."""
     (repo / ".private-denylist").unlink()
     fixture = repo / "leak.txt"
     fixture.write_text(f"plate {DENY_ENTRY.lower()}\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", "leak.txt"], check=True)
 
     without = _run([], repo, {"PRIVATE_DENYLIST": ""})
-    with_secret = _run([], repo, {"PRIVATE_DENYLIST": DENY_ENTRY})
+    required = _run(["--require-denylist"], repo, {"PRIVATE_DENYLIST": ""})
+    secret = {"PRIVATE_DENYLIST": DENY_ENTRY}
+    with_secret = _run(["--require-denylist"], repo, secret)
 
     assert without.returncode == 0
+    assert "generic patterns only" in without.stderr
+    assert required.returncode == 2  # F-14: no silent pass without the secret
     assert with_secret.returncode == 1
     assert "leak.txt:1: denylist entry 1" in with_secret.stderr
 
@@ -180,3 +184,4 @@ def test_pre_commit_and_ci_run_the_check() -> None:
     assert "entry: python scripts/check_private_data.py" in hook
     assert "python scripts/check_private_data.py" in workflow
     assert "secrets.PRIVATE_DENYLIST" in workflow
+    assert "--require-denylist" in workflow

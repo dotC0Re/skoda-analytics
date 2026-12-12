@@ -17,6 +17,7 @@ Usage:
     python scripts/check_private_data.py             # all tracked files
     python scripts/check_private_data.py FILE ...    # given files (pre-commit)
     python scripts/check_private_data.py --staged    # staged contents (git hook)
+    python scripts/check_private_data.py --require-denylist  # CI: fail without one
 
 Synthetic test data must not trip the check: invented VIN-like strings get an
 invalid check digit, synthetic coordinates at most three decimals.
@@ -207,12 +208,24 @@ def main(argv: list[str] | None = None) -> int:
         "--staged", action="store_true", help="check the staged contents"
     )
     parser.add_argument("--denylist", type=Path, help="path of the denylist")
+    parser.add_argument(
+        "--require-denylist",
+        action="store_true",
+        help="fail if no denylist is available (CI with the secret, F-14)",
+    )
     args = parser.parse_args(argv)
 
     try:
         denylist, source = load_denylist(args.denylist)
     except ValueError as err:
         print(f"check_private_data: {err}", file=sys.stderr)
+        return 2
+    if not source and args.require_denylist:
+        print(
+            f"check_private_data: no denylist (${DENYLIST_ENV} missing); "
+            "required here (F-14)",
+            file=sys.stderr,
+        )
         return 2
     if not source:
         print(
