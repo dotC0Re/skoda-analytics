@@ -201,3 +201,4 @@ repository.
 | Topic | Deviation | Reason |
 |---|---|---|
 | Phase order | 0.1.x (history import) starts during own operation, before `pilot_observation` has passed | Owner decision of 2026-12-12: history that Home Assistant purges cannot be recovered later; own operation is not affected because recording runs independently of any import (HIS-01) |
+| Evaluation scope (0.2, D-39) | Every evaluation run reads all evidence and replaces all evaluation rows; bounded incremental reads are not built yet | The stable segment keys (D-38) make the result equal to an incremental run; incremental reads follow if T-TRP-08 shows a need on a synthetic year |
