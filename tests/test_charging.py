@@ -166,18 +166,20 @@ def test_boundaries_open_across_gaps_and_ongoing_segment():
 
 
 def test_conflict_odometer_increase_inside_segment():
-    v = vehicle(states=AC, odometer_increases=(at(1), at(2) + 5))
+    states = ["connect_cable", *["charging"] * 6, "ready_for_charging"]
+    v = vehicle(states=states, odometer_increases=(at(1), at(4) + 5))
     res = run([v])
     (seg,) = res.segments
     assert seg.flags & ChargeFlag.CHARGING_CONFLICT
     (f,) = res.findings
     assert (f.kind, f.at_lo, f.at_hi) == (
         "charging_during_movement",
-        at(2) + 5,
-        at(2) + 5,
+        at(4) + 5,
+        at(4) + 5,
     )
-    # An increase at the start poll or in the end interval is no conflict.
-    v = vehicle(states=AC, odometer_increases=(at(1), at(4)))
+    # No conflict: an increase at the start poll, one reported on the first
+    # poll after parking (within boundary_lag), or one in the end interval.
+    v = vehicle(states=states, odometer_increases=(at(1), at(2) + 5, at(7)))
     assert not run([v]).findings
 
 

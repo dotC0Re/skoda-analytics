@@ -117,6 +117,7 @@ class ChargingParams:
     hidden_charge_min_rise: int = 2  # PAR-41
     charge_merge_gap: int = 30 * MINUTE_US  # PAR-42
     link_tolerance: int = 10 * MINUTE_US  # PAR-43
+    boundary_lag: int = 10 * MINUTE_US  # PAR-36: mileage reported after parking
 
 
 # ----------------------------------------------------------------- input
@@ -787,10 +788,14 @@ def evaluate_charging(
             for lo, hi in covered
         ):
             seg = replace(seg, site="elsewhere")
+        # TRP-11: the last increase of a trip is reported on the first poll
+        # after parking (TRP-09 `first_poll`, up to `boundary_lag` late); an
+        # increase reported that close after the charging start proves no
+        # movement while charging (seen on R: plugged in right after parking).
         inc = [
             t
             for t in vehicles_by_id[seg.vehicle_id].odometer_increases
-            if seg.start_hi < t < seg.end_lo  # type: ignore[operator]
+            if seg.start_hi < t - p.boundary_lag and t < seg.end_lo  # type: ignore[operator]
         ]
         if inc:
             seg = replace(seg, flags=seg.flags | ChargeFlag.CHARGING_CONFLICT)
