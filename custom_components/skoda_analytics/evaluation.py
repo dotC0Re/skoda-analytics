@@ -15,7 +15,8 @@ Interpretations and limits of this first version, each with its reason:
 * `as_of` (the horizon for `open`, `provisional` and `consolidated`) is the
   newest evidence time of the input state, never the wall clock (ANA-05:
   the same input state gives identical rows). Heartbeat reports advance it.
-* The state `revised` (comparison with the published rows) is not set yet.
+* `revised` (ANA-01) compares with the published rows by their D-38 keys,
+  so it depends on what was published before, unlike every other column.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ import dataclasses
 import hashlib
 import json
 import logging
+import time
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -302,6 +304,7 @@ def publish(
         state.invalid_count,
     ):
         return None
+    revised = _Revisions(db)
     for table in TABLES:
         db.conn.execute(f"DELETE FROM {table}")  # noqa: S608 - constant names
     # Run IDs keep rising although the rows are replaced (eval_published_run).
@@ -329,7 +332,7 @@ def publish(
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
             (
-                run_id, s.vehicle_id, s.cls, s.state, s.source, s.unit,
+                run_id, s.vehicle_id, s.cls, revised.segment(s), s.source, s.unit,
                 s.odo_start, s.odo_end, s.start_lo, s.start_hi, s.start_basis,
                 s.end_lo, s.end_hi, s.end_basis, soc["soc_start"], soc["soc_end"],
                 soc["soc_after"], s.flags, _canonical(s.evidence),
@@ -359,7 +362,8 @@ def publish(
             " end_lo, end_hi, link, flags, evidence)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
-                run_id, w.evidence_key, w.state, w.mapping_version, w.connected_at,
+                run_id, w.evidence_key, revised.session(w), w.mapping_version,
+                w.connected_at,
                 w.disconnected_at, w.start_lo, w.start_hi, w.end_lo, w.end_hi,
                 w.link, w.flags, _canonical(w.evidence),
             ),
@@ -372,7 +376,7 @@ def publish(
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
             (
-                run_id, c.vehicle_id, c.evidence_key, c.kind, c.state,
+                run_id, c.vehicle_id, c.evidence_key, c.kind, revised.charge(c),
                 c.mapping_version, c.charge_type, c.site,
                 session_ids.get(c.session_key or ""), c.start_lo, c.start_hi,
                 c.start_basis, c.end_lo, c.end_hi, c.end_basis, c.soc_start,
@@ -392,6 +396,60 @@ def publish(
         [(str(run_id), "eval_published_run"), ("", "eval_invalid_from")],
     )
     return run_id
+
+
+class _Revisions:
+    """ANA-01: a consolidated row whose content changes becomes `revised`.
+
+    Rows are matched by their D-38 keys; a revised row stays revised.
+    """
+
+    _SETTLED = ("consolidated", "revised")
+
+    def __init__(self, db: Database) -> None:
+        self._segments = {
+            row[:3]: row[3:]
+            for row in db.conn.execute(
+                "SELECT vehicle_id, unit, odo_start, state, class, odo_end,"
+                " start_lo, start_hi, end_lo, end_hi FROM segment"
+            )
+        }
+        self._charges = {
+            row[:2]: row[2:]
+            for row in db.conn.execute(
+                "SELECT vehicle_id, evidence_key, state, kind, start_lo, start_hi,"
+                " end_lo, end_hi, soc_gain FROM charging_segment"
+            )
+        }
+        self._sessions = {
+            row[0]: row[1:]
+            for row in db.conn.execute(
+                "SELECT evidence_key, state, start_lo, start_hi, end_lo, end_hi,"
+                " link FROM wallbox_session"
+            )
+        }
+
+    def _state(self, old: tuple | None, state: str, content: tuple) -> str:
+        if old is None or old[0] not in self._SETTLED:
+            return state
+        return "revised" if old[0] == "revised" or old[1:] != content else state
+
+    def segment(self, s: segments.Segment) -> str:
+        """State of a segment row."""
+        content = (s.cls, s.odo_end, s.start_lo, s.start_hi, s.end_lo, s.end_hi)
+        old = self._segments.get((s.vehicle_id, s.unit, s.odo_start))
+        return self._state(old, s.state, content)
+
+    def charge(self, c: charging.ChargingSegment) -> str:
+        """State of a charging segment row."""
+        content = (c.kind, c.start_lo, c.start_hi, c.end_lo, c.end_hi, c.soc_gain)
+        old = self._charges.get((c.vehicle_id, c.evidence_key))
+        return self._state(old, c.state, content)
+
+    def session(self, w: charging.WallboxSession) -> str:
+        """State of a wallbox session row."""
+        content = (w.start_lo, w.start_hi, w.end_lo, w.end_hi, w.link)
+        return self._state(self._sessions.get(w.evidence_key), w.state, content)
 
 
 def invalidate(db: Database, raise_generation: bool = False) -> None:
@@ -420,6 +478,7 @@ class Evaluator:
         self._unsub: list[CALLBACK_TYPE] = []
         self._debounce: CALLBACK_TYPE | None = None
         self._retry: CALLBACK_TYPE | None = None
+        self._pending_since: float | None = None  # first unpublished change
 
     @callback
     def async_start(self, entity_ids: Sequence[str]) -> None:
@@ -428,7 +487,7 @@ class Evaluator:
         self._unsub.append(
             async_track_time_interval(
                 self.hass,
-                lambda _now: self.async_schedule(),
+                self._on_tick,
                 timedelta(seconds=params.eval_interval),
             )
         )
@@ -451,7 +510,22 @@ class Evaluator:
             self._task.cancel()
 
     @callback
+    def _on_tick(self, _now: Any) -> None:
+        """ANA-05: `outdated` after two intervals with unpublished inputs."""
+        pending = self._pending_since
+        limit = 2 * self.runtime.params.eval_interval
+        if (
+            self.view == CURRENT
+            and pending is not None
+            and time.monotonic() - pending > limit
+        ):
+            self._set_view(OUTDATED)
+        self.async_schedule()
+
+    @callback
     def _on_change(self, _event: Event) -> None:
+        if self._pending_since is None:
+            self._pending_since = time.monotonic()
         if self._debounce is not None:
             self._debounce()
         self._debounce = async_call_later(
@@ -498,6 +572,7 @@ class Evaluator:
                     lambda db, _session: invalidate(db)
                 )
             finally:
+                self._set_view(OUTDATED)  # an invalid range is pending
                 self.async_resume()
 
     async def async_rebuild(self) -> None:
@@ -510,6 +585,7 @@ class Evaluator:
     async def _async_run(self) -> None:
         params = self.runtime.params
         started = now_us()
+        pending, self._pending_since = self._pending_since, None
         try:
             state = await self.runtime.async_query(read_input_state)
             if state is None:
@@ -537,12 +613,14 @@ class Evaluator:
             _LOGGER.warning("Evaluation failed: %s", type(err).__name__)
             _LOGGER.debug("Evaluation failure", exc_info=True)
             self._set_view(FAILED)
+            self._restore_pending(pending)
             self._retry = async_call_later(
                 self.hass, self.runtime.params.retry_backoff_max, self._fire
             )
             return
         if run_id is None:
             self._again = True  # inputs changed meanwhile: discard, run again
+            self._restore_pending(pending)
         else:
             self.published_run = run_id
             self.outcome = outcome
@@ -550,6 +628,12 @@ class Evaluator:
         if self._again:
             self._again = False
             self.hass.loop.call_soon(self.async_schedule)
+
+    def _restore_pending(self, pending: float | None) -> None:
+        if pending is not None and (
+            self._pending_since is None or pending < self._pending_since
+        ):
+            self._pending_since = pending
 
     def _set_view(self, view: str) -> None:
         self.view = view

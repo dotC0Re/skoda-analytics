@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
+import time
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -123,3 +126,42 @@ def test_compute_with_myskoda_trips() -> None:
     imported = [s for s, _ in outcome.segments if s.source == "myskoda"]
     assert [(s.odo_start, s.odo_end) for s in imported] == [(950.0, 990.0)]
     assert any(k.startswith("vehicle_1.validation.") for k in outcome.counts)
+
+
+async def test_revised_and_outdated(hass: HomeAssistant) -> None:
+    """ANA-01: changed consolidated rows are revised; ANA-05: outdated view."""
+    car = add_skoda_vehicle(hass)
+    entry = await setup_hub(hass, [vehicle(car.device_id)])
+    runtime = entry.runtime_data
+    evaluator = runtime.evaluator
+    await until(hass, lambda: evaluator.view == "current")
+    evaluator.async_pause()  # no background run replaces the rows below
+
+    outcome = compute([MILEAGE, SOC], _day())
+    outcome.segments = [
+        (
+            dataclasses.replace(
+                s, vehicle_id="vehicle-synthetic-a", state="consolidated"
+            ),
+            soc,
+        )
+        for s, soc in outcome.segments
+    ]
+
+    async def publish_now() -> list:
+        state = await runtime.async_query(read_input_state)
+        assert await runtime.async_transaction(
+            lambda db, _s: publish(db, state, "incremental", "x", 0, outcome)
+        )
+        return await rows(hass, entry, "SELECT state FROM segment ORDER BY odo_start")
+
+    assert set(await publish_now()) == {("consolidated",)}
+    first, soc = outcome.segments[0]
+    outcome.segments[0] = (dataclasses.replace(first, odo_end=first.odo_end + 1), soc)
+    states = await publish_now()
+    assert states[0] == ("revised",) and set(states[1:]) == {("consolidated",)}
+    assert (await publish_now())[0] == ("revised",)  # stays revised
+
+    evaluator._pending_since = time.monotonic() - 2 * runtime.params.eval_interval - 1
+    evaluator._on_tick(None)
+    assert evaluator.view == "outdated"
