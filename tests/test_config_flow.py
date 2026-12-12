@@ -139,6 +139,10 @@ async def test_wallbox_proposal_and_options(hass: HomeAssistant) -> None:
     assert {b.role for b in entry.runtime_data.bindings.values()} == roles
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.MENU
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "context"}
+    )
     assert result["step_id"] == "context"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"include_wallbox": False}

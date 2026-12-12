@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
+from typing import Any
 
 from aiohttp import FormData
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant.components.recorder.common import async_wait_recording_done
 
 from custom_components.skoda_analytics.const import SUBENTRY_VEHICLE
 
@@ -93,3 +96,55 @@ async def test_trip_upload_over_http(hass: HomeAssistant, hass_client) -> None:
     flow = await step(f"{base}/{flow['flow_id']}", {})
     assert flow["type"] == "abort" and flow["reason"] == "trips_imported"
     assert len(await rows(hass, entry, "SELECT 1 FROM imported_trip")) == 5
+
+
+async def test_history_import_over_http(
+    recorder_mock: Any, hass: HomeAssistant, hass_client, set_params
+) -> None:
+    """T-HIS-06: hub menu, period, preview, progress, result in the data set."""
+    set_params(import_lag=0.0)
+    car = add_skoda_vehicle(hass)
+    mileage = car.entity_ids[("sensor", "mileage")]
+    hass.states.async_set(mileage, "777", {"unit_of_measurement": "km"})
+    await async_wait_recording_done(hass)
+    entry = await setup_hub(hass, [vehicle(car.device_id)])
+    assert await async_setup_component(hass, "config", {})
+    client = await hass_client()
+    base = "/api/config/config_entries/options/flow"
+
+    async def step(url: str, payload: dict) -> dict:
+        resp = await client.post(url, json=payload)
+        assert resp.status == 200, await resp.text()
+        return await resp.json()
+
+    flow = await step(base, {"handler": entry.entry_id})
+    assert flow["type"] == "menu"
+    url = f"{base}/{flow['flow_id']}"
+    flow = await step(url, {"next_step_id": "import_history"})
+    assert flow["step_id"] == "import_history"
+    now = dt_util.now()
+    fmt = "%Y-%m-%d %H:%M:%S"
+    flow = await step(
+        url,
+        {
+            "start": (now - timedelta(hours=1)).strftime(fmt),
+            "end": (now + timedelta(minutes=1)).strftime(fmt),
+        },
+    )
+    assert flow["step_id"] == "import_history_preview"
+    assert int(flow["description_placeholders"]["vehicle"]) > 0
+    flow = await step(url, {})
+    assert flow["type"] == "progress"
+    await until(
+        hass,
+        lambda: (
+            hass.config_entries.options.async_get(flow["flow_id"])["step_id"]
+            == "import_history_result"
+        ),
+    )
+    flow = await step(url, {})  # the frontend continues after progress_done
+    assert flow["type"] == "abort" and flow["reason"] == "history_imported"
+    runs = await rows(hass, entry, "SELECT kind, status FROM import_run")
+    assert runs == [("ha_history", "done")]
+    states = await rows(hass, entry, "SELECT state FROM imported_state")
+    assert ("777",) in states

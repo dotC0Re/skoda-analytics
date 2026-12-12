@@ -65,11 +65,42 @@
           "wallbox_power": "Ladeleistung",
           "wallbox_status": "Status"
         }
+      },
+      "init": {
+        "title": "Škoda Analytics",
+        "description": "Ändere die Kontextquellen oder importiere den Home-Assistant-Verlauf.",
+        "menu_options": {
+          "context": "Kontextquellen",
+          "import_history": "Home-Assistant-Verlauf importieren"
+        }
+      },
+      "import_history": {
+        "title": "Home-Assistant-Verlauf importieren",
+        "description": "Übernimmt die Zustände, die Home Assistant für die gebundenen Rollen noch vorhält, im Rahmen der Einwilligungen. Dieser Verlauf enthält keine Attribute, deshalb werden keine Koordinaten importiert. Gelöschte Tage lassen sich nicht zurückholen. Voreingestelltes Ende ist der Start der eigenen Aufzeichnung; der Import ist ohne Duplikate wiederholbar.",
+        "data": {
+          "start": "Von",
+          "end": "Bis"
+        }
+      },
+      "import_history_preview": {
+        "title": "Vorschau des Imports",
+        "description": "Fahrzeugrollen: {vehicle}\nKontextrollen: {context}\nÜbersprungene Rollen: {skipped}\nZeitraum: {start} bis {end}\n\nAbsenden, um den Import zu starten. Die Aufzeichnung läuft währenddessen weiter."
       }
     },
     "error": {
       "unsuitable": "Diese Entität passt nicht zur Rolle (Domäne, Geräteklasse, Einheit oder State-Class).",
-      "required": "Der Energiezähler ist erforderlich."
+      "required": "Der Energiezähler ist erforderlich.",
+      "invalid_period": "Der Zeitraum ist ungültig: Der Beginn muss vor dem Ende liegen, und das Ende nicht in der Zukunft."
+    },
+    "progress": {
+      "import_history": "Der Home-Assistant-Verlauf wird importiert. Das kann einige Minuten dauern."
+    },
+    "abort": {
+      "hub_not_ready": "Der Hub zeichnet noch nicht auf. Versuche es gleich noch einmal.",
+      "recorder_unavailable": "Der Recorder von Home Assistant ist nicht verfügbar.",
+      "history_failed": "Der Import wurde mit einem Fehler beendet. Bereits geschriebene Zeitfenster bleiben erhalten; starte ihn erneut, um fortzusetzen.",
+      "history_imported": "Import abgeschlossen: {roles} Rollen, {imported} Zustände importiert ({matched} auch in der eigenen Aufzeichnung), {duplicate} bereits importiert, {conflict} Konflikte.",
+      "history_partial": "Import mit teilweiser Abdeckung abgeschlossen (mehr Zustände, als Home Assistant im kleinsten Zeitfenster liefert): {roles} Rollen, {imported} Zustände importiert, {duplicate} bereits importiert, {conflict} Konflikte."
     }
   },
   "config_subentries": {

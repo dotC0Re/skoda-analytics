@@ -8,8 +8,10 @@ MyŠkoda trip export (HIS-06).
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +45,7 @@ from .const import (
     SUBENTRY_VEHICLE,
     TITLE,
 )
+from .history import HistoryImportError, Plan, async_import, plan
 from .roles import TEMPERATURE_ROLE, WALLBOX_ROLES, Consent
 from .runtime import db_path
 from .trips import Analysis, ParsedFile, TripFileError, analyse, parse, store
@@ -58,6 +61,8 @@ _CONSENT_FIELDS = {
 _HISTORY_FIELD = "location_history"  # HIS-07
 _FILE = "file"
 _YES, _NO = "✓", "–"
+_START, _END = "start", "end"
+_LOGGER = logging.getLogger(__name__)
 
 
 def _retire(path: Path) -> None:
@@ -250,11 +255,13 @@ class SkodaAnalyticsConfigFlow(_ContextSteps, ConfigFlow, domain=DOMAIN):
 
 
 class HubOptionsFlow(_ContextSteps, OptionsFlow):
-    """Change the context sources of the hub."""
+    """Change the context sources; import the Home Assistant history (HIS-05)."""
 
     def __init__(self) -> None:
         self._context: dict[str, Any] = {}
         self._proposal: dict[str, str] = {}
+        self._plan: Plan | None = None
+        self._task: asyncio.Task | None = None
 
     def _context_defaults(self) -> dict[str, Any]:
         options = self.config_entry.options
@@ -273,11 +280,134 @@ class HubOptionsFlow(_ContextSteps, OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Start with the context sources."""
-        return await self.async_step_context()
+        """Context sources or the history import."""
+        return self.async_show_menu(
+            step_id="init", menu_options=["context", "import_history"]
+        )
 
     async def _async_done(self) -> ConfigFlowResult:
         return self.async_create_entry(data=self._context)
+
+    def _runtime(self) -> Any:
+        entry = self.config_entry
+        if entry.state is not ConfigEntryState.LOADED:
+            return None
+        runtime = entry.runtime_data
+        return runtime if runtime.activated else None
+
+    async def async_step_import_history(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose the period; default: 30 days back to own recording (HIS-05)."""
+        runtime = self._runtime()
+        if runtime is None:
+            return self.async_abort(reason="hub_not_ready")
+        latest = dt_util.utcnow() - timedelta(seconds=runtime.params.import_lag)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            start = dt_util.parse_datetime(user_input[_START])
+            end = dt_util.parse_datetime(user_input[_END])
+            if start is None or end is None:
+                errors["base"] = "invalid_period"
+            else:
+                tz = dt_util.get_default_time_zone()
+                start, end = (
+                    (d if d.tzinfo else d.replace(tzinfo=tz)) for d in (start, end)
+                )
+                end = min(end, latest)
+                if start >= end:
+                    errors["base"] = "invalid_period"
+                else:
+                    self._plan = plan(
+                        self.hass,
+                        runtime.bindings,
+                        round(start.timestamp() * 1_000_000),
+                        round(end.timestamp() * 1_000_000),
+                    )
+                    return await self.async_step_import_history_preview()
+        first = await runtime.async_query(
+            lambda db: db.conn.execute(
+                "SELECT min(activated_at) FROM session"
+            ).fetchone()[0]
+        )
+        end = min(datetime.fromtimestamp(first / 1e6, UTC), latest) if first else latest
+        local = dt_util.as_local
+        start = local(dt_util.utcnow() - timedelta(days=30))
+        fmt = "%Y-%m-%d %H:%M:%S"
+        schema = vol.Schema(
+            {
+                vol.Required(_START, default=start.strftime(fmt)): (
+                    selector.DateTimeSelector()
+                ),
+                vol.Required(_END, default=local(end).strftime(fmt)): (
+                    selector.DateTimeSelector()
+                ),
+            }
+        )
+        return self.async_show_form(
+            step_id="import_history", data_schema=schema, errors=errors
+        )
+
+    async def async_step_import_history_preview(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Counts per group and skipped roles with reasons; no IDs (HIS-08)."""
+        assert self._plan is not None
+        if user_input is not None:
+            return await self.async_step_import_history_run()
+        groups = self._plan.groups()
+        skipped = ", ".join(f"{k}: {v}" for k, v in sorted(self._plan.skipped.items()))
+        return self.async_show_form(
+            step_id="import_history_preview",
+            data_schema=vol.Schema({}),
+            description_placeholders={
+                "vehicle": str(groups["vehicle"]),
+                "context": str(groups["installation"]),
+                "skipped": skipped or _NO,
+                "start": _day_time(self._plan.start_us),
+                "end": _day_time(self._plan.end_us),
+            },
+        )
+
+    async def async_step_import_history_run(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Run in a task; the flow shows progress meanwhile."""
+        if self._task is None:
+            runtime = self._runtime()
+            if runtime is None:
+                return self.async_abort(reason="hub_not_ready")
+            assert self._plan is not None
+            self._task = self.hass.async_create_task(
+                async_import(self.hass, runtime, self._plan)
+            )
+        if not self._task.done():
+            return self.async_show_progress(
+                step_id="import_history_run",
+                progress_action="import_history",
+                progress_task=self._task,
+            )
+        return self.async_show_progress_done(next_step_id="import_history_result")
+
+    async def async_step_import_history_result(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Counts per status; a failed run keeps its committed windows."""
+        assert self._task is not None
+        try:
+            status, counts = self._task.result()
+        except HistoryImportError as err:
+            return self.async_abort(reason=err.reason)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("History import failed: %s", type(err).__name__)
+            return self.async_abort(reason="history_failed")
+        return self.async_abort(
+            reason="history_partial" if status == "partial" else "history_imported",
+            description_placeholders={
+                key: str(counts[key])
+                for key in ("roles", "imported", "matched", "duplicate", "conflict")
+            },
+        )
 
 
 def _consent_schema(defaults: set[Consent], history: bool) -> dict[Any, Any]:
@@ -616,6 +746,12 @@ class VehicleSubentryFlow(ConfigSubentryFlow):
                 "coordinates": _YES if location else _NO,
             },
         )
+
+
+def _day_time(us: int) -> str:
+    return dt_util.as_local(datetime.fromtimestamp(us / 1e6, UTC)).strftime(
+        "%Y-%m-%d %H:%M"
+    )
 
 
 def _when(last: int | None) -> str:

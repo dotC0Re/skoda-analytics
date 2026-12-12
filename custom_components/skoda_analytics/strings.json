@@ -65,11 +65,42 @@
           "wallbox_power": "Charging power",
           "wallbox_status": "Status"
         }
+      },
+      "init": {
+        "title": "Škoda Analytics",
+        "description": "Change the context sources or import the Home Assistant history.",
+        "menu_options": {
+          "context": "Context sources",
+          "import_history": "Import Home Assistant history"
+        }
+      },
+      "import_history": {
+        "title": "Import Home Assistant history",
+        "description": "Takes over the states that Home Assistant still keeps for the bound roles, within the consents. Home Assistant keeps no attributes in this history, so no coordinates are imported. Purged days cannot be recovered. The default end is the start of the own recording; the import can be repeated without duplicates.",
+        "data": {
+          "start": "From",
+          "end": "To"
+        }
+      },
+      "import_history_preview": {
+        "title": "Import preview",
+        "description": "Vehicle roles: {vehicle}\nContext roles: {context}\nSkipped roles: {skipped}\nPeriod: {start} to {end}\n\nSubmit to start the import. Recording continues meanwhile."
       }
     },
     "error": {
       "unsuitable": "This entity is not suitable for the role (domain, device class, unit or state class).",
-      "required": "The energy counter is required."
+      "required": "The energy counter is required.",
+      "invalid_period": "The period is invalid: the start must be before the end, and the end not in the future."
+    },
+    "progress": {
+      "import_history": "Importing the Home Assistant history. This can take a few minutes."
+    },
+    "abort": {
+      "hub_not_ready": "The hub is not recording yet. Try again in a moment.",
+      "recorder_unavailable": "The Home Assistant recorder is not available.",
+      "history_failed": "The import stopped with an error. Windows already written are kept; start it again to continue.",
+      "history_imported": "Import finished: {roles} roles, {imported} states imported ({matched} also in the own recording), {duplicate} already imported, {conflict} conflicts.",
+      "history_partial": "Import finished with partial coverage (more states than Home Assistant returns in the smallest window): {roles} roles, {imported} states imported, {duplicate} already imported, {conflict} conflicts."
     }
   },
   "config_subentries": {
