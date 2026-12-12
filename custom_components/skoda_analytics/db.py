@@ -239,8 +239,20 @@ class Database:
             pass
 
     # -- startup and sessions ----------------------------------------------
-    def start(self, created: bool, session: dict[str, Any]) -> StartState:
-        """Close open sessions as unclean, load state, register a session."""
+    def start(
+        self, created: bool, session: dict[str, Any], expected_uuid: str | None
+    ) -> StartState:
+        """Close open sessions as unclean, load state, register a session.
+
+        A data set other than the expected one is not written (BAK-06).
+        """
+        db_uuid = self.conn.execute(
+            "SELECT value FROM meta WHERE key = 'db_uuid'"
+        ).fetchone()
+        if db_uuid is None:
+            raise DataSetError("damaged")
+        if expected_uuid is not None and db_uuid[0] != expected_uuid:
+            raise DataSetError("replaced")
         started_at = session["started_at"]
         self.begin()
         open_sessions = self.conn.execute(
@@ -266,11 +278,6 @@ class Database:
         )
         session_no = cursor.lastrowid
         self.commit()
-        db_uuid = self.conn.execute(
-            "SELECT value FROM meta WHERE key = 'db_uuid'"
-        ).fetchone()
-        if db_uuid is None:
-            raise DataSetError("damaged")
         vehicles = dict(self.conn.execute("SELECT vehicle_id, label FROM vehicle"))
         bindings = [
             StoredBinding(row[0], _identity(row[1:]))

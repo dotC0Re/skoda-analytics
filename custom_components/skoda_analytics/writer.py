@@ -118,6 +118,7 @@ class Writer(threading.Thread):
         params: Params,
         *,
         create: bool,
+        expected_uuid: str | None,
         versions: dict[str, str],
         counters: Callable[[], tuple[int, int]],
         on_status: Callable[[WriterStatus], None],
@@ -129,6 +130,7 @@ class Writer(threading.Thread):
         self._queue = obs_queue
         self._params = params
         self._create = create
+        self._expected_uuid = expected_uuid
         self._versions = versions
         self._counters = counters  # (received, dropped) from the capture
         self._on_status = on_status
@@ -202,7 +204,7 @@ class Writer(threading.Thread):
                 busy_timeout=self._params.busy_timeout,
                 version=self._versions["integration"],
             )
-            start = self._db.start(created, self._session_info())
+            start = self._db.start(created, self._session_info(), self._expected_uuid)
         except DataSetError as err:
             self._fail(err.reason)
             self._call(self._on_ready, None, err)
@@ -496,12 +498,11 @@ class Writer(threading.Thread):
             except sqlite3.Error as err:
                 self._db.rollback()
                 cls = self._classify(err)
-                if (
-                    cls in (ErrorClass.INTEGRITY, ErrorClass.DATA_SET)
-                    or not pending.batch
-                ):
+                if cls in (ErrorClass.INTEGRITY, ErrorClass.DATA_SET):
                     raise _Fatal(str(cls)) from err
                 if cls in (ErrorClass.SINGLE, ErrorClass.UNIQUE):
+                    if not pending.batch:  # a control that cannot be written
+                        raise _Fatal(str(ErrorClass.INTEGRITY)) from err
                     self._lose(pending.batch[0])
                     return True
                 if not self._backoff(delay, deadline):

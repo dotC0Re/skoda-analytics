@@ -137,6 +137,7 @@ class Runtime:
             self.queue,
             self.params,
             create=self.entry.data.get(CONF_DB_UUID) is None,
+            expected_uuid=self.entry.data.get(CONF_DB_UUID),
             versions=self.versions,
             counters=lambda: (self.capture.received, self.capture.dropped),
             on_status=self.monitor.async_writer_status,

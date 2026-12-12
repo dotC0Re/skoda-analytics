@@ -128,7 +128,7 @@ async def flushed(hass: HomeAssistant, entry: MockConfigEntry) -> None:
         lambda: (
             runtime.queue.qsize() == 0
             and not runtime.writer.status.pending_controls
-            and runtime.writer.status.stored
+            and runtime.writer.status.stored + runtime.writer.status.lost
             >= runtime.capture.received - runtime.capture.dropped
         ),
     )
