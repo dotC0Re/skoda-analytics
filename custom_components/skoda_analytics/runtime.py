@@ -409,3 +409,27 @@ class Runtime:
         self.writer.query(fn, done)
         async with asyncio.timeout(wait):
             return await future
+
+    async def async_transaction(
+        self, fn: Callable[[Database, int], Any], wait: float = 300
+    ) -> Any:
+        """Run fn(db, session_no) in one write transaction of the writer thread.
+
+        Used by the history import (HIS-05, HIS-06); waits during a backup
+        pause like every write (BAK-02). The writer itself keeps running if fn
+        fails; the transaction is rolled back.
+        """
+        writer = self.writer
+
+        def run(db: Database) -> Any:
+            assert writer is not None and writer.session_no is not None
+            db.begin()
+            try:
+                result = fn(db, writer.session_no)
+                db.commit()
+            except BaseException:
+                db.rollback()
+                raise
+            return result
+
+        return await self.async_query(run, wait)

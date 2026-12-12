@@ -13,7 +13,7 @@ from homeassistant.exceptions import ConfigEntryError
 from homeassistant.loader import async_get_integration
 
 from . import const
-from .const import DOMAIN
+from .const import CONF_HISTORY_LOCATION, DOMAIN
 from .runtime import Runtime, self_check
 
 PLATFORMS = [Platform.SENSOR]
@@ -22,12 +22,24 @@ type SkodaAnalyticsConfigEntry = ConfigEntry[Runtime]
 
 
 def _signature(entry: ConfigEntry) -> tuple:
-    """Configuration that requires new bindings: options and vehicles."""
+    """Configuration that requires new bindings: options and vehicles.
+
+    The historical location consent changes no binding (HIS-07).
+    """
     return (
         repr(sorted(entry.options.items())),
         tuple(
             sorted(
-                (s.subentry_id, repr(sorted(s.data.items())))
+                (
+                    s.subentry_id,
+                    repr(
+                        sorted(
+                            (k, v)
+                            for k, v in s.data.items()
+                            if k != CONF_HISTORY_LOCATION
+                        )
+                    ),
+                )
                 for s in entry.subentries.values()
             )
         ),

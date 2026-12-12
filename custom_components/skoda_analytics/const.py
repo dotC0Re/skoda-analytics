@@ -28,11 +28,12 @@ CONF_VEHICLE_ID: Final = "vehicle_id"
 CONF_DEVICE_ID: Final = "device_id"
 CONF_LABEL: Final = "label"
 CONF_CONSENTS: Final = "consents"
+CONF_HISTORY_LOCATION: Final = "history_location"  # HIS-07, needs location
 
 
 @dataclass(frozen=True, slots=True)
 class Params:
-    """Operation parameters PAR-01 to PAR-23 in seconds, items or bytes."""
+    """Operation parameters PAR-01 to PAR-29 in seconds, items or bytes."""
 
     batch_max: int = 256  # PAR-01
     batch_wait: float = 1.0  # PAR-02
@@ -56,6 +57,12 @@ class Params:
     queue_warn: float = 0.8  # PAR-19
     status_min_interval: float = 30.0  # PAR-21
     report_heartbeat: float = 300.0  # PAR-23
+    import_window: float = 86400.0  # PAR-24
+    import_window_min: float = 3600.0  # PAR-25
+    import_lag: float = 120.0  # PAR-26
+    csv_max_bytes: int = 5 * 1024 * 1024  # PAR-27
+    csv_max_rows: int = 20_000  # PAR-28
+    odometer_tolerance: int = 1  # PAR-29, km
 
 
 DEFAULT_PARAMS: Final = Params()
