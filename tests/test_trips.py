@@ -43,15 +43,16 @@ def test_parse_format() -> None:
     rows_ = trip_rows(JUNE, 6)
     rows_[1][8] = ""  # no start odometer: incomplete (D-31)
     rows_[2][16] = "101"  # SoC out of range
+    rows_[5][0] = "2026-06-01 08:00 private"  # unreadable time
     rows_[3][0], rows_[3][1] = "29.03.2026 02:30", "29.03.2026 03:40"  # gap
     rows_[4][1] = "25.10.2026 02:30"  # repeated hour
     rows_[4][0] = "25.10.2026 01:50"
     parsed = _parse(to_csv(rows_))
-    assert len(parsed.trips) == 4
+    assert len(parsed.trips) == 3
     assert parsed.incomplete == 1
-    assert parsed.rejected == {"soc": 1}
+    assert parsed.rejected == {"soc": 1, "time": 1}  # reason codes only
     flags = sorted(t.time_flags for t in parsed.trips)
-    assert flags == [0, 0, START_NONEXISTENT, END_AMBIGUOUS]
+    assert flags == [0, START_NONEXISTENT, END_AMBIGUOUS]
     assert all(t.energy_kwh > 0 and t.inconsistent == 0 for t in parsed.trips)
 
     same = _parse(to_csv(list(reversed(rows_))))

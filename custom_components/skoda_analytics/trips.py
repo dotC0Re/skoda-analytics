@@ -120,7 +120,10 @@ def _canonical(value: Any) -> str:
 
 
 def _local(text: str, tz: ZoneInfo, ambiguous: int, nonexistent: int) -> tuple:
-    naive = datetime.strptime(text.strip(), _TIME_FORMAT)
+    try:
+        naive = datetime.strptime(text.strip(), _TIME_FORMAT)
+    except ValueError:
+        raise ValueError("time") from None  # never the cell content (HIS-08)
     local = naive.replace(tzinfo=tz, fold=0)
     flags = 0
     if local.utcoffset() != naive.replace(tzinfo=tz, fold=1).utcoffset():
