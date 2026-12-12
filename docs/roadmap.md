@@ -13,7 +13,7 @@ where the project stands and what comes next; it repeats no requirements.
 | First installation on R | Only after all 0.1 tests of place P and T-SRC-03, with the owner's approval (F-12, F-13, QAS-06); T-BAK-01 and the R parts of the 0.1 tests | Done on 2026-12-12 except T-BAK-01 |
 | Own operation | At least `pilot_observation` (PAR-22); T-QAS-02 | Running since 2026-12-12 |
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
-| 0.1.x | History import (chapter 13) | **Next**, in parallel to own operation |
+| 0.1.x | History import (chapter 13) | 0.1.1 released; update on R **next** |
 | 0.2 | Trips and charging (chapter 15) | Later |
 | 0.3 | Energy and SoC (chapter 16); decide R-09 first | Later |
 | 0.4 | Logbook and corrections (chapter 17) | Later |
@@ -34,11 +34,15 @@ refined on real data before any code (chapter 0), so the order is:
    2026-12-12 with the owner decisions F-15 to F-18: schema 2 and its
    migration (DBS-06), storage of imported history and trips, upload of the
    MyŠkoda export, windows and limits (HIS-02), tests T-HIS-01..06.
-   Waiting for the owner's review.
-3. Implementation in small steps, all T-HIS tests of place P, migration test
-   on a copy of a realistic data set.
-4. Release and update on R with the owner's approval (QAS-06), after a
-   current backup, outside the nightly backup window and charging sessions.
+   Approved by the owner on 2026-12-12.
+3. Done: implementation in small steps; all T-HIS tests of place P pass,
+   including the migration of a schema-1 data set written by the 0.1.0 code
+   path (T-HIS-04). Release 0.1.1.
+4. Next: update on R with the owner's approval (QAS-06), after a current
+   backup, outside the nightly backup window and charging sessions; then
+   read-only on R: status `recording`, `user_version` 2, no new repair
+   issues. Then the owner imports the MyŠkoda export and the Home Assistant
+   history through the UI.
 
 Until then the Home Assistant retention on R (14 days, R-12) limits what can
 still be imported; raising it is the owner's decision (HIS-01).
