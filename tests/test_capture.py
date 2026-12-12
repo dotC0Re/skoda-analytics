@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+import queue
+import threading
+import time
 from datetime import timedelta
 
+import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -168,3 +172,15 @@ async def test_heartbeat_overflow_absent(hass: HomeAssistant, freezer) -> None:
     hass.states.async_set(ids[("sensor", "battery_percentage")], "70")
     await hass.async_block_till_done()
     assert hooks.losses and hooks.losses[0][2] == capture.dropped
+
+
+def test_queue_wake_ends_waiting() -> None:
+    """A query wakes the writer instead of waiting for batch_wait (HIS-05)."""
+    obs_queue = ObsQueue(10, 1 << 20)
+    threading.Timer(0.05, obs_queue.wake).start()
+    started = time.monotonic()
+    with pytest.raises(queue.Empty):
+        obs_queue.get(30.0)
+    assert time.monotonic() - started < 5.0
+    with pytest.raises(queue.Empty):  # the wake is used up
+        obs_queue.get(0.01)

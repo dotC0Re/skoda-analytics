@@ -159,8 +159,14 @@ class Writer(threading.Thread):
         self._controls.extend(items)
 
     def query(self, fn: Callable[[Database], Any], done: Callable) -> None:
-        """Run a read-only function in the writer thread, outside transactions."""
+        """Run a read-only function in the writer thread, outside transactions.
+
+        Wakes the writer: otherwise each query waits up to `batch_wait` for
+        observations, which made the history import take about a second per
+        window and role.
+        """
         self._queries.append((fn, done))
+        self._queue.wake()
 
     def request_pause(self, on_paused: Callable[[], None]) -> None:
         """Level-triggered: pause at the next transaction boundary (BAK-02)."""
@@ -299,7 +305,7 @@ class Writer(threading.Thread):
         batch: list[Observation] = []
         end = time.monotonic() + wait
         while len(batch) < self._params.batch_max:
-            if self._pause_request.is_set() and batch:
+            if (self._pause_request.is_set() or self._queries) and batch:
                 break  # reach the transaction boundary quickly
             try:
                 batch.append(self._queue.get(max(end - time.monotonic(), 0.0)))

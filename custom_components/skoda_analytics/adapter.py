@@ -6,6 +6,7 @@ takes observations from `ObsQueue`.
 
 from __future__ import annotations
 
+import collections
 import json
 import math
 import queue
@@ -67,43 +68,55 @@ class ObsQueue:
     """Bounded by items and estimated bytes; never displaces entries (WRT-01)."""
 
     def __init__(self, max_items: int, max_bytes: int) -> None:
-        self._queue: queue.Queue[Observation] = queue.Queue()
+        self._items: collections.deque[Observation] = collections.deque()
         self.max_items = max_items
         self.max_bytes = max_bytes
         self.bytes = 0
-        self._lock = threading.Lock()
+        self._cond = threading.Condition()
+        self._woken = False
 
     def put_nowait(self, obs: Observation) -> bool:
         """Queue the observation; False if a limit is reached."""
-        with self._lock:
+        with self._cond:
             if (
-                self._queue.qsize() >= self.max_items
+                len(self._items) >= self.max_items
                 or self.bytes + obs.size > self.max_bytes
             ):
                 return False
-            self._queue.put_nowait(obs)
+            self._items.append(obs)
             self.bytes += obs.size
+            self._cond.notify()
             return True
 
     def get(self, timeout: float) -> Observation:
-        """Take the oldest observation; raises queue.Empty on timeout."""
-        obs = (
-            self._queue.get(timeout=timeout)
-            if timeout > 0
-            else self._queue.get_nowait()
-        )
-        with self._lock:
+        """Take the oldest observation; raises queue.Empty on timeout.
+
+        A `wake()` ends a waiting or the next empty `get` early.
+        """
+        with self._cond:
+            if timeout > 0:
+                self._cond.wait_for(lambda: self._items or self._woken, timeout)
+            if not self._items:
+                self._woken = False
+                raise queue.Empty
+            obs = self._items.popleft()
             self.bytes -= obs.size
-        return obs
+            return obs
+
+    def wake(self) -> None:
+        """Let the consumer stop waiting, e.g. for a query (HIS-05)."""
+        with self._cond:
+            self._woken = True
+            self._cond.notify_all()
 
     def qsize(self) -> int:
         """Number of pending observations."""
-        return self._queue.qsize()
+        return len(self._items)
 
     def oldest_mono(self) -> float | None:
         """Monotonic capture time of the oldest pending observation, seconds."""
-        with self._queue.mutex:
-            head = self._queue.queue[0] if self._queue.queue else None
+        with self._cond:
+            head = self._items[0] if self._items else None
         return head.captured_mono / 1_000_000 if head else None
 
     def fill(self) -> float:
