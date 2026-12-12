@@ -60,9 +60,10 @@ async def test_database_and_constraints(hass: HomeAssistant, tmp_path: Path) -> 
         (3, 1, "guessed", 1.0),
         (4, 999, "changed", 1.0),
         (2, 1, "changed", 1),
+        (6, 1, "changed", float("inf")),
     ):
         with pytest.raises(sqlite3.IntegrityError):
-            conn.execute(INSERT, args)  # kind CHECK, FK, UNIQUE capture ID
+            conn.execute(INSERT, args)  # kind, FK, UNIQUE capture ID, finite
     conn.execute("DELETE FROM observation WHERE seq = 2")
     conn.execute(INSERT, (5, 1, "changed", 1.0))
     assert conn.execute("SELECT max(seq) FROM observation").fetchone() == (3,)

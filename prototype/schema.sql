@@ -50,7 +50,7 @@ CREATE TABLE observation (
   kind       TEXT NOT NULL CHECK (kind IN
              ('changed','attributes','forced','reported','removed','snapshot','absent')),
   state      TEXT,
-  value_num  REAL,
+  value_num  REAL CHECK (value_num IS NULL OR abs(value_num) <= 1.7976931348623157e308),
   attrs      TEXT,
   flags      INTEGER NOT NULL DEFAULT 0,
   event_at INTEGER, ha_last_changed_at INTEGER,
