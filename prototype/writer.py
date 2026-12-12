@@ -127,7 +127,7 @@ class Writer(threading.Thread):
         try:
             conn = self._open()
             self._loop(conn)
-        except BaseException as err:  # noqa: BLE001 - reported to the owner
+        except BaseException as err:  # reported through .error
             self.error = err
         finally:
             if conn is not None:
