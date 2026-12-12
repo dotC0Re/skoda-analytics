@@ -1,6 +1,6 @@
 # Roadmap
 
-`docs/specification.md` (version 3.1) is authoritative. This file only tracks
+`docs/specification.md` (version 3.2) is authoritative. This file only tracks
 where the project stands and what comes next; it repeats no requirements.
 
 ## Phases
@@ -22,11 +22,9 @@ where the project stands and what comes next; it repeats no requirements.
 
 ## Next step: Recorder 0.1
 
-1. Bring the measured facts of the prototype into the specification
-   (SRC-11 counter behaviour and status raw texts, SRC-12 report cadence,
-   OPS-02 silence, R-05 volume); no requirement changes for 0.1.
-2. Vertical slice as in chapter 12 on the basis of `prototype/`, with the
-   fixed values below; all 0.1 tests of place P (chapter 20).
+Vertical slice as in chapter 12 on the basis of `prototype/`, with the fixed
+values below; all 0.1 tests of place P (chapter 20). Specification 3.2
+contains the measured facts of the prototype (23.1).
 
 ## Findings of the technical prototype
 
@@ -76,8 +74,7 @@ repository.
   `remaining_electric_range`; a state class can appear in the state
   attributes through a local customization. The role table fixes the
   semantics; binding checks compare device class, unit and state class with
-  the registry; values seen in the state attributes are kept only as
-  information in the binding semantics.
+  the registry, never with the state attributes (SRC-02).
 - The Škoda integration provides no outdoor temperature and no ready-to-drive
   state; the climate attribute `current_temperature` can be null. A tracker
   excluded from the recorder has no history, so the history import (chapter
