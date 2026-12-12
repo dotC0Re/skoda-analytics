@@ -1,0 +1,182 @@
+"""MyŠkoda trips as evidence, links and validation rates: T-TRP-06.
+
+All data is synthetic: hand-made sections and app trips in km.
+"""
+
+from __future__ import annotations
+
+from custom_components.skoda_analytics.charging import PublicStop
+from custom_components.skoda_analytics.segments import (
+    CANDIDATE_TRIP,
+    COMBINED_SEGMENT,
+    CONSOLIDATED,
+    CONTAINS_STOPS,
+    DEPARTURE_REPORT,
+    FIRST_POLL,
+    HA_HISTORY,
+    HOUR,
+    MINUTE,
+    MYSKODA,
+    MYSKODA_BOUNDS,
+    OPEN,
+    OWN,
+    Segment,
+)
+from custom_components.skoda_analytics.validation import (
+    AMBIGUOUS_LINK,
+    SOURCE_MISMATCH,
+    Link,
+    Trip,
+    link,
+)
+
+V = "vehicle-1"
+T0 = 1_780_000_000_000_000
+
+
+def at(hours: float) -> int:
+    return T0 + int(hours * HOUR)
+
+
+def section(lo, hi, start, end, cls=CANDIDATE_TRIP, source=OWN) -> Segment:
+    """A section with the boundaries of TRP-09: [t - boundary_lag, t]."""
+    return Segment(
+        V, cls, CONSOLIDATED, source, "km", float(lo), float(hi),
+        start - 10 * MINUTE, start, DEPARTURE_REPORT,
+        end - 10 * MINUTE, end, FIRST_POLL,
+        0, start, end, None, {"first": f"s:{lo}"},
+    )  # fmt: skip
+
+
+def trip(trip_id, lo, hi, start, end, **kw) -> Trip:
+    return Trip(trip_id, start, end, lo, hi, hi - lo, **kw)
+
+
+def bounds(seg: Segment) -> tuple:
+    return (seg.start_lo, seg.start_hi, seg.start_basis, seg.end_lo, seg.end_hi)
+
+
+def test_precedence_links_and_fill_in() -> None:
+    hist = section(950, 980, at(5), at(6), source=HA_HISTORY)
+    leg1 = section(1000, 1020, at(10), at(10.5))
+    leg2 = section(1020, 1040, at(11.25), at(12))  # 45 min stop inside the journey
+    trips = [
+        trip(1, 900, 950, at(1), at(2), driving_min=60, travel_min=70,
+             soc_start=80, soc_end=70, public_stops=1, public_soc_gain=20),
+        trip(2, 950, 980, at(5) - 5 * MINUTE, at(6) - 3 * MINUTE),
+        trip(3, 1000, 1040, at(10) - 5 * MINUTE, at(12) - 3 * MINUTE),
+        trip(4, 1040, 1040, at(13), at(13.1)),  # 0 km
+        trip(5, 2000, 2010, at(11), at(11.1)),  # contradicts the own odometer
+    ]  # fmt: skip
+    result = link(V, [hist, leg1, leg2], trips, now=at(100))
+
+    # Before own recording: a `myskoda` segment; covered ranges add nothing.
+    [(seg, soc)] = result.imported
+    assert (seg.source, seg.cls, seg.state) == (MYSKODA, CANDIDATE_TRIP, CONSOLIDATED)
+    assert (seg.odo_start, seg.odo_end, seg.flags) == (900, 950, CONTAINS_STOPS)
+    assert bounds(seg) == (at(1), at(1) + MINUTE, MYSKODA, at(2), at(2) + MINUTE)
+    assert soc == {"soc_start": 80, "soc_end": 70, "soc_after": None}
+    assert result.links == (
+        Link((V, "km", 950.0), 2, 30.0),
+        Link((V, "km", 1000.0), 3, 20.0),
+        Link((V, "km", 1020.0), 3, 20.0),
+    )
+    # F-21: the first leg's start and the last leg's end, nothing in between.
+    h, s1, s2 = result.segments
+    app = at(10) - 5 * MINUTE
+    assert bounds(s1) == (app, app + MINUTE, MYSKODA, *bounds(leg1)[3:])
+    assert bounds(s2)[:3] == bounds(leg2)[:3]
+    assert (s2.end_lo, s2.end_hi, s2.end_basis) == (
+        at(12) - 3 * MINUTE,
+        at(12) - 2 * MINUTE,
+        MYSKODA,
+    )
+    assert h.flags == s1.flags == s2.flags == MYSKODA_BOUNDS
+    [mismatch] = result.findings
+    assert (mismatch.kind, mismatch.keys) == (SOURCE_MISMATCH, ("i:5",))
+    assert result.public_stops == (PublicStop(1, at(1), at(2) + MINUTE, 1, 20),)
+
+
+def test_ambiguous_and_conservative_links() -> None:
+    combined = section(0, 30, at(1), at(3), cls=COMBINED_SEGMENT)
+    late = section(100, 110, at(10), at(11))
+    f = section(300, 311, at(20), at(21))
+    g = section(311, 320, at(22), at(23))
+    k = section(400, 410, at(30), at(31))
+    trips = [
+        trip(1, 0, 10, at(1) - 5 * MINUTE, at(1.5)),
+        trip(2, 10, 30, at(2), at(3) - 3 * MINUTE),
+        trip(3, 100, 110, at(10) + 5 * MINUTE, at(11) - 3 * MINUTE),
+        trip(4, 300, 310, at(20) - 5 * MINUTE, at(21) - 3 * MINUTE),
+        trip(5, 310, 320, at(22) - 5 * MINUTE, at(23) - 3 * MINUTE),
+        trip(6, 400, 410, at(30) - 5 * MINUTE, at(31) - 3 * MINUTE, inconsistent=1),
+    ]
+    result = link(V, [combined, late, f, g, k], trips, now=at(100))
+    c2, late2, f2, g2, k2 = result.segments
+
+    # One section for two app trips: ambiguous, not narrowed.
+    shared, outside = result.findings
+    assert (shared.kind, shared.keys) == (AMBIGUOUS_LINK, ("i:1", "i:2", "s:0"))
+    assert c2 == combined
+    # App start after the own start interval: finding, start kept, end narrowed.
+    assert (outside.kind, outside.keys) == (AMBIGUOUS_LINK, ("i:3",))
+    assert bounds(late2)[:3] == bounds(late)[:3] and late2.end_basis == MYSKODA
+    # A 1 km overlap is quantization: no ambiguity, both trips narrow.
+    assert Link((V, "km", 300.0), 5, 1.0) in result.links
+    assert f2.start_basis == f2.end_basis == g2.start_basis == g2.end_basis == MYSKODA
+    # An inconsistent row (HIS-06) never narrows.
+    assert k2 == k
+    assert result.imported == ()
+
+
+def test_partial_coverage_and_time_flags() -> None:
+    own = section(1000, 1010, at(1.5), at(2))
+    t = trip(1, 990, 1010, at(1), at(2), time_flags=1, soc_start=60, soc_end=55)
+    result = link(V, [own], [t], now=at(2))
+    [(seg, soc)] = result.imported
+    assert (seg.odo_start, seg.odo_end, seg.state) == (990, 1000, "provisional")
+    # Ambiguous local start time: open over the hour; the end is not reached.
+    assert bounds(seg) == (at(0), at(2) + MINUTE, OPEN, at(1), at(2) + MINUTE)
+    assert soc == {"soc_start": 60, "soc_end": None, "soc_after": None}
+    assert result.links == (Link((V, "km", 1000.0), 1, 10.0),)
+
+
+def test_validation_rates_equal_the_known_ones() -> None:
+    m = MINUTE
+    sections = [
+        section(0, 10, at(0), at(1)),  # A1 one to one, start inside
+        section(10, 20, at(4), at(5)),  # A2 one to one, app start 4 min before
+        section(20, 30, at(8), at(9)),  # A3 split by a 3 h parking
+        section(30, 40, at(12), at(13)),
+        section(40, 60, at(16), at(17)),  # A4 and A5 merged
+        section(60, 70, at(20), at(21)),  # no app trip
+        section(70, 80, at(24), at(25), cls=COMBINED_SEGMENT),  # A6, 2 min after
+    ]
+    trips = [
+        trip(1, 0, 10, at(0) - 5 * m, at(1) - 3 * m),
+        trip(2, 10, 20, at(4) - 15 * m, at(5) - 3 * m),
+        trip(3, 20, 40, at(8) - 5 * m, at(13) - 3 * m),
+        trip(4, 40, 50, at(16) - 5 * m, at(16.5)),
+        trip(5, 50, 60, at(16.6), at(17) - 3 * m),
+        trip(6, 70, 80, at(24) + 2 * m, at(25) - 3 * m),
+    ]
+    rates = link(V, sections, trips, now=at(100)).rates
+    assert rates == {
+        "validation.app_journeys": 6,
+        "validation.own_journeys": 7,
+        "validation.recall": 0.5,
+        "validation.split": 0.167,
+        "validation.merged": 0.333,
+        "validation.precision": 0.857,
+        "validation.abstention": 0.143,
+        "validation.start_inside": 0.333,
+        "validation.start_before": 0.333,
+        "validation.start_after": 0.333,
+        "validation.start_median_min": 2.0,
+        "validation.start_p90_min": 4.0,
+        "validation.end_inside": 1.0,
+        "validation.end_before": 0.0,
+        "validation.end_after": 0.0,
+        "validation.end_median_min": 0.0,
+        "validation.end_p90_min": 0.0,
+    }
