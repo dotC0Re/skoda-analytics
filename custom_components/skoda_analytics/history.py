@@ -29,6 +29,10 @@ if TYPE_CHECKING:
 
 RECORDER: Final = "recorder"
 GET_HISTORY: Final = "get_history"
+# Records per entity and call of recorder.get_history in Core 2026.12.2. A
+# window with this many changes may be cut even when the service does not
+# say so (the start state can count against the limit).
+HISTORY_LIMIT: Final = 1000
 
 
 class HistoryImportError(Exception):
@@ -256,7 +260,13 @@ async def async_import(
                             rows.append(("boundary", t, interval["state"]))
                         continue
                     rows.append(("changed", at, interval["state"]))
-                if role.entity_id in response.get("truncated", []) and intervals:
+                full = sum(row[0] == "changed" for row in rows) >= HISTORY_LIMIT
+                if full and not truncate:
+                    size = max(size // 2, window_min)  # HIS-02: smaller windows
+                    continue
+                if intervals and (
+                    full or role.entity_id in response.get("truncated", [])
+                ):
                     partial.append(_us(dt_util.parse_datetime(intervals[-1]["end"])))
                 cursor[role.binding_id] = end
                 await runtime.async_transaction(
