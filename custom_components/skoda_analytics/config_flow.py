@@ -379,7 +379,9 @@ class HubOptionsFlow(_ContextSteps, OptionsFlow):
                 return self.async_abort(reason="hub_not_ready")
             assert self._plan is not None
             self._task = self.hass.async_create_task(
-                async_import(self.hass, runtime, self._plan)
+                runtime.evaluator.async_imported(
+                    async_import(self.hass, runtime, self._plan)
+                )
             )
         if not self._task.done():
             return self.async_show_progress(
@@ -708,15 +710,17 @@ class VehicleSubentryFlow(ConfigSubentryFlow):
             tz = dt_util.get_default_time_zone()
             vehicle_id = subentry.data[CONF_VEHICLE_ID]
             try:
-                result = await runtime.async_transaction(
-                    lambda db, session_no: store(
-                        db,
-                        session_no,
-                        vehicle_id,
-                        parsed,
-                        tz,
-                        params.odometer_tolerance,
-                        location,
+                result = await runtime.evaluator.async_imported(
+                    runtime.async_transaction(
+                        lambda db, session_no: store(
+                            db,
+                            session_no,
+                            vehicle_id,
+                            parsed,
+                            tz,
+                            params.odometer_tolerance,
+                            location,
+                        )
                     )
                 )
             except TripFileError as err:

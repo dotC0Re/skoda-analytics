@@ -186,7 +186,7 @@ EASEE_ENTITIES: tuple[EntitySpec, ...] = (
 EASEE_ATTRIBUTES = {
     "id": EASEE_PRODUCT_ID,
     "site_key": "SYN-SITE-KEY",
-    "circuit_id": 4711,
+    "circuit_id": 47_110_829,  # long enough not to occur by chance in timestamps
     "site_id": 815,
     "wifi_ssid": "synthetic-net",
     "rfid": "SYNTHRFID",

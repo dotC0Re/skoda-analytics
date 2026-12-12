@@ -78,8 +78,11 @@ class Evidence:
         return self.value is not None or self.state is not None
 
 
-def read_input_state(db: Database) -> InputState:
-    """Read the meta keys and the upper bounds of the inputs (one short job)."""
+def read_input_state(db: Database) -> InputState | None:
+    """Read the meta keys and the upper bounds of the inputs (one short job).
+
+    None for a data set without evaluation (an older schema in tests).
+    """
     meta = dict(
         db.conn.execute(
             "SELECT key, value FROM meta WHERE key IN"
@@ -87,17 +90,21 @@ def read_input_state(db: Database) -> InputState:
             "'eval_invalid_count')"
         ).fetchall()
     )
-    upper_seq = db.conn.execute("SELECT coalesce(max(seq), 0) FROM observation")
-    upper_import = db.conn.execute(
+    if "generation" not in meta:
+        return None
+    (upper_seq,) = db.conn.execute(
+        "SELECT coalesce(max(seq), 0) FROM observation"
+    ).fetchall()
+    (upper_import,) = db.conn.execute(
         "SELECT coalesce(max(run_id), 0) FROM import_run WHERE status != 'running'"
-    )
+    ).fetchall()
     return InputState(
         generation=int(meta["generation"]),
         published_run=int(meta["eval_published_run"]),
         invalid_from=meta["eval_invalid_from"],
         invalid_count=int(meta["eval_invalid_count"]),
-        upper_seq=upper_seq.fetchone()[0],
-        upper_import=upper_import.fetchone()[0],
+        upper_seq=upper_seq[0],
+        upper_import=upper_import[0],
     )
 
 

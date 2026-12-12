@@ -41,6 +41,8 @@ from .const import (
     Params,
 )
 from .db import Database, StartState, now_us
+from .evaluation import Evaluator
+from .evidence import INSTALLATION_ROLES, VEHICLE_ROLES
 from .monitor import Monitor
 from .roles import Consent
 from .writer import Activate, AddBinding, AddGap, AddVehicle, EndBinding, Writer
@@ -101,6 +103,7 @@ class Runtime:
             heartbeat=params.report_heartbeat,
         )
         self.monitor = Monitor(hass, entry, self, params)
+        self.evaluator = Evaluator(hass, self)
         self.writer: Writer | None = None
         self.start_state: StartState | None = None
         self.fatal: str | None = None
@@ -201,6 +204,13 @@ class Runtime:
         self.activated = True
         self.activated_mono = time.monotonic()
         self.monitor.async_update()
+        self.evaluator.async_start(
+            [
+                b.entity_id
+                for b in self.bindings.values()
+                if b.role in VEHICLE_ROLES or b.role in INSTALLATION_ROLES
+            ]
+        )
 
     async def _async_wait_for_sources(self) -> None:
         """Snapshot when all bound sources are loaded, at most PAR-18 (CAP-04)."""
@@ -241,6 +251,7 @@ class Runtime:
             unsub()
         self._unsub = []
         self.monitor.async_stop()
+        self.evaluator.async_stop()
         self.capture.async_stop()
         if self.writer is not None:
             self.writer.stop()

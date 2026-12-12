@@ -33,7 +33,10 @@ CONF_HISTORY_LOCATION: Final = "history_location"  # HIS-07, needs location
 
 @dataclass(frozen=True, slots=True)
 class Params:
-    """Operation parameters PAR-01 to PAR-29 in seconds, items or bytes."""
+    """Operation parameters PAR-01 to PAR-47 in seconds, items or bytes.
+
+    PAR-30 to PAR-43 are the rule parameters of `segments.py` and `charging.py`.
+    """
 
     batch_max: int = 256  # PAR-01
     batch_wait: float = 1.0  # PAR-02
@@ -63,6 +66,9 @@ class Params:
     csv_max_bytes: int = 5 * 1024 * 1024  # PAR-27
     csv_max_rows: int = 20_000  # PAR-28
     odometer_tolerance: int = 1  # PAR-29, km
+    eval_debounce: float = 60.0  # PAR-44
+    eval_page_rows: int = 5_000  # PAR-45
+    eval_interval: float = 900.0  # PAR-47
 
 
 DEFAULT_PARAMS: Final = Params()
