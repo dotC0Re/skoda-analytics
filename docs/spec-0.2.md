@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| **Version** | 0.1 draft (document version) |
+| **Version** | 1.0 (document version) |
 | **Date** | 2026-12-12 |
-| **Refines** | Chapter 15 (TRP-01 to TRP-05), ANA-01 to ANA-04 of chapter 14, and T-TRP-01 to T-TRP-04 and T-ANA-01 to T-ANA-03 of `specification.md` 3.2 |
+| **Refines** | Chapter 15 (TRP-01 to TRP-05), ANA-01 to ANA-04 of chapter 14, STA-01 as far as the period sensors need it, and T-TRP-01 to T-TRP-04 and T-ANA-01 to T-ANA-03 of `specification.md` 3.3 |
 | **Release** | 0.2.0: first evaluation; second schema change (schema 3) |
-| **Status** | Draft for the owner's review. It becomes binding for the 0.2 implementation once the open owner decisions (section 2) are made and the owner has approved it. Where this document and `specification.md` differ, this document wins for 0.2, and the difference is listed in section 10. |
+| **Status** | Approved by the owner on 2026-12-12 with the owner decisions F-19 to F-25 (section 2). Binding for the 0.2 implementation. Where this document and `specification.md` differ, this document wins for 0.2, and the difference is listed in section 10. |
 
 Release 0.2 builds the first replaceable evaluation (ANA-01) on top of the
-recorded observations and the imported evidence of 0.1.1: odometer segments,
+recorded observations and the imported evidence of 0.1.x: odometer segments,
 movement sections, charging segments, wallbox sessions and the first domain
 sensors. It computes no energy: every energy value, charging energy `L_k`,
 wallbox energy `W` and its assignment, and every anchor band belongs to 0.3
@@ -49,20 +49,17 @@ technical prototype (`roadmap.md`, 23.1) still hold and are not repeated.
   - Still not observed: unplugging, a DC session, a session ending in `completed`, a second session, and the vehicle states `ready_for_charging`, `conserving` and `discharging`.
 - **Sources:** Home Assistant restarted several times a day; each restart gives every bound entity an `unavailable`/`unknown` row and a snapshot. Failed polls turned all vehicle entities `unavailable` for one poll, at most about 20 minutes.
 
-## 2 Open owner decisions
+## 2 Owner decisions
 
-Not decided. Each has a recommendation; the draft is written as if every
-recommendation is accepted, and section 10 names what changes otherwise.
-
-| ID | Question | Options | Recommendation | Affects |
-|---|---|---|---|---|
-| F-19 | Phase order: implement 0.2 before `pilot_observation` (PAR-22) has passed? | (a) Implement in P now; re-check the parameters on R after `pilot_observation` and before the release; install only then. (b) Start after `pilot_observation`. | (a): the rules rest on the history and the export; own operation is not affected, and the re-check (T-TRP-09) uses the recorded weeks | Roadmap, T-TRP-09 |
-| F-20 | Unit of a detected trip | (a) Leg: a movement section between two parkings of at least `park_min`. (b) Journey as in the app: legs separated by stops shorter than about two hours are merged. | (a): it is what the evidence shows (TRP-02); journeys are a view for the logbook (0.4). The comparison with the app is done at journey level (TRP-14) | TRP-09, ANA-06, TRP-14 |
-| F-21 | May the times of a linked MyŠkoda trip narrow the boundaries of own movement sections? | (a) Yes, only for an unambiguous link, marked with the basis `myskoda`; distances always from own odometer values. (b) No, the app is only a validation reference. | (a): the app times are the vehicle's own record of start and end, which own recording cannot see | TRP-09, TRP-13 |
-| F-22 | Do imported trips and imported history count in the known distance and the sensors? | (a) Yes: the known distance starts at the oldest evidence of the vehicle, own or imported, with the source on every segment. (b) Only own recording. | (a): that is the purpose of the import (HIS-01, HIS-03); the gaps between the sources appear as unexplained distance | TRP-13, ANA-06 |
-| F-23 | Which domain sensors in 0.2 (ANA-04: "per day/week/month/year/total where suitable") | (a) Per vehicle: known distance, unexplained distance and detected sections as totals, plus the last trip. (b) Additionally per day, week, month and year. | (a): periods need the time zone rules of STA-01 and belong to the statistics (0.5); no sensor per period now | ANA-06 |
-| F-24 | Release charging segments in 0.2 although only one session has been observed? | (a) Yes, with the unobserved values marked "unverified" in the mappings, after a read-only check on R of the home sessions recorded until then (at least three, at least one with unplugging). (b) Movement only in 0.2; charging in 0.2.x. | (a): the mappings are versioned (D-23, D-40), so a later correction is a new version with a rebuild | TRP-11, TRP-12, T-TRP-09 |
-| F-25 | Pilot reference for the validation (TRP-03) | (a) The MyŠkoda export: the integration computes the comparison on R and shows rates in the diagnostics; the owner imports a fresh export after `pilot_observation`. (b) A manual reference kept by the owner. | (a): no extra effort, and the raw data never leaves R | TRP-14 |
+| ID | Question | Decision (2026-12-12) | Affects |
+|---|---|---|---|
+| F-19 | Phase order: implement 0.2 before `pilot_observation` (PAR-22) has passed? | Implement in P now; re-check the parameters on R after `pilot_observation` and before the release (T-TRP-09); install only then | Roadmap, T-TRP-09 |
+| F-20 | Unit of a detected trip | Leg: a movement section between two parkings of at least `park_min`. Journeys as in the app are a view for the logbook (0.4); the comparison with the app is done at journey level | TRP-09, TRP-14, ANA-06 |
+| F-21 | May the times of a linked MyŠkoda trip narrow the boundaries of own movement sections? | Yes, only for an unambiguous link, marked with the basis `myskoda`; distances always from own odometer values | TRP-09, TRP-13 |
+| F-22 | Do imported trips and imported history count in the known distance and the sensors? | Yes, with the source on every segment: the known distance starts at the oldest evidence of the vehicle, own or imported; gaps between the sources appear as unexplained distance | TRP-13, ANA-06, ANA-07 |
+| F-23 | Which domain sensors in 0.2 (ANA-04: "per day/week/month/year/total where suitable") | Totals and the last trip, and in addition per day, week, month and year (against the recommendation to leave periods to 0.5) | ANA-06, ANA-07 |
+| F-24 | Release charging segments in 0.2 although only one session has been observed? | Yes, with the unobserved values marked "unverified" in the mappings, after a read-only check on R of the home sessions recorded until then (at least three, at least one with unplugging) | TRP-11, TRP-12, T-TRP-09 |
+| F-25 | Pilot reference for the validation (TRP-03) | The MyŠkoda export: the integration computes the comparison on R and shows rates in the diagnostics; the owner imports a fresh export after `pilot_observation` | TRP-14 |
 
 ## 3 Developer decisions
 
@@ -85,7 +82,7 @@ recommendation is accepted, and section 10 names what changes otherwise.
 **TRP-06 Schema 3 and migration [DBS-06]**
 
 - Schema 3 is schema 2 plus the tables `eval_run`, `segment`, `charging_segment`, `wallbox_session`, `finding` and `segment_link` (section 5) and the meta keys `generation`, `eval_published_run`, `eval_invalid_from` and `eval_invalid_count`; no table or column of schema 2 changes.
-- Release 0.2.0 accepts `user_version` 1, 2 and 3 and migrates step by step to 3 in the startup check, in one transaction, exactly as HIS-04 (rollback on error, `integrity_check`, unchanged older rows, meta key `migrated_to_3`). It refuses every other version without writing. Release 0.1.1 already refuses 3.
+- Release 0.2.0 accepts `user_version` 1, 2 and 3 and migrates step by step to 3 in the startup check, in one transaction, exactly as HIS-04 (rollback on error, `integrity_check`, unchanged older rows, meta key `migrated_to_3`). It refuses every other version without writing. Releases 0.1.1 and 0.1.2 already refuse 3.
 - After the migration `generation` is 1 and `eval_invalid_from` is `all`: the first run is a full rebuild (ANA-01: "on introduction, recalculate completely").
 - The backup reminder of HIS-04 applies (QAS-06).
 
@@ -174,7 +171,7 @@ recommendation is accepted, and section 10 names what changes otherwise.
 
 **ANA-05 Evaluation runs and publication [ANA-01, ANA-02, ANA-03; D-33, D-35, D-36, D-39]**
 
-- **Input state** of a run: (`generation`, upper sequence, highest import run, configuration hash). The configuration hash covers the algorithm version, the parameter values of section 6, both mapping versions and the set of bindings read. A change of the hash marks everything invalid (full rebuild); the time zone is not part of it, because segments are stored in UTC and no period is evaluated (F-23).
+- **Input state** of a run: (`generation`, upper sequence, highest import run, configuration hash). The configuration hash covers the algorithm version, the parameter values of section 6, both mapping versions and the set of bindings read. A change of the hash marks everything invalid (full rebuild); the time zone is not part of it, because segments are stored in UTC and periods are formed only for the sensors (ANA-07).
 - **Triggers:** a `changed` observation of a read role (after `PAR-44 eval_debounce`), a periodic tick every `PAR-47 eval_interval`, the end of an import run, a binding change, the start of the hub after the start snapshot, and "Rebuild evaluation" in the hub options (raises `generation`). The timer only triggers processing.
 - **Scope:**
   - Incremental: from the start of the oldest segment that is not consolidated, or from `eval_invalid_from` if that is later.
@@ -186,9 +183,9 @@ recommendation is accepted, and section 10 names what changes otherwise.
 - **View state** per installation: `current`, `outdated` (relevant inputs beyond the published run for longer than two `eval_interval`, or an invalid range pending), `rebuilding` or `failed`. A failed run logs only its reason code, retries with `PAR-07 retry_backoff` and leaves the published view and the recording untouched.
 - **Reproducibility:** the same input state gives identical rows (deterministic order, no wall clock in the results).
 
-**ANA-06 Domain sensors [ANA-04; F-23]**
+**ANA-06 Domain sensors [ANA-04; F-22, F-23]**
 
-- Per vehicle device, only once the vehicle has odometer evidence; otherwise no state (no zero placeholder):
+- Per vehicle device, only once the vehicle has odometer evidence; otherwise no state (no zero placeholder). All quantities include own and imported evidence (F-22).
 
   | Sensor | State | Device class, state class |
   |---|---|---|
@@ -196,10 +193,24 @@ recommendation is accepted, and section 10 names what changes otherwise.
   | `unexplained_distance` | Distance of the `unallocated` segments | distance, `total` |
   | `detected_sections` | Number of `candidate_trip` and `combined_segment` segments | none, `total` |
   | `last_trip` | Upper end bound of the newest movement section that is not `open` | timestamp, none |
+  | `<quantity>_<period>` | The first three quantities per period `day`, `week`, `month`, `year` (ANA-07), twelve sensors | as the quantity, `total` with `last_reset` |
 
 - `last_trip` attributes: distance, classification, state, source, both boundary intervals with their basis, `soc_start`, `soc_end`, `soc_after`. No coordinates or zones.
-- All sensors carry the view state (ANA-05) as an attribute and update only on publication. No `total_increasing`: revisions may lower the totals; Home Assistant statistics are not authoritative.
-- Unique IDs `<vehicle UUID>_<key>`; names translated (English, German).
+- All sensors carry the view state (ANA-05) as an attribute and update on publication; the period sensors also at every period boundary (ANA-07). No `total_increasing`: revisions may lower a value; Home Assistant statistics are not authoritative.
+- Unique IDs `<vehicle UUID>_<key>`, for period sensors `<vehicle UUID>_<quantity>_<period>`; names translated (English, German), for example "Known distance this month".
+
+**ANA-07 Period sensors [STA-01; F-23]**
+
+- **Periods:** calendar day, ISO week (Monday to Sunday), calendar month and calendar year in the IANA time zone of Home Assistant (`hass.config.time_zone`), as half-open intervals [start, next start). Quarters, rolling periods, seasons and free periods are 0.5.
+- **Boundaries:** local midnight of the first day, converted to UTC with `zoneinfo` for that date. A DST day therefore has 23 or 25 hours, a leap year 366 days. If local midnight does not exist (a zone that switches at midnight), the period starts at the first existing local time after it; if it is ambiguous, the earlier instant applies (`fold = 0`), as in HIS-06.
+- **Allocation by start (STA-01):** a segment belongs to the period that contains its whole start interval [`start_lo`, `start_hi`], with its full distance, also if it ends in the next period. There is no split at a boundary: an odometer value near midnight is a poll of an earlier vehicle report (section 1), so a split would invent precision. The test is made per granularity: a section whose start interval crosses midnight belongs to no day, but to the week, month and year if the interval lies inside them. A start interval without lower bound belongs to no period.
+- **Uncertain transitions** stay separate: a segment whose start interval overlaps a period without lying inside it counts in the attribute `uncertain_distance` (and `uncertain_sections`) of that period, never in its state. The totals of ANA-06 contain every segment, so the known total stays.
+- **Quantities per period:** `known_distance` = distance of all segments allocated to the period; `unexplained_distance` = distance of the allocated `unallocated` segments; `detected_sections` = number of allocated `candidate_trip` and `combined_segment` segments. An `open` section counts with its current distance.
+- **Current period:** each sensor shows the running period (today, this week, this month, this year). Its state is known once the vehicle has an accepted odometer value with an evidence time in the period or a segment allocated to it; before that it has no state. A period with evidence and no movement shows 0.
+- **Rollover:** at the period start the sensor switches to the new period: `last_reset` becomes the new start (UTC), the state is recomputed (no state until evidence, usually the first poll after midnight), and the attribute `previous` carries the value of the completed period. Late data or imports may revise `previous` and past periods; Home Assistant statistics of closed periods are not rewritten (they are not authoritative).
+- **Attributes:** `period_start`, `period_end`, `time_zone`, `previous`, `uncertain_distance`, `uncertain_sections`, `imported_distance` (the part of the state from `ha_history` or `myskoda`), the view state.
+- **Imported data in past periods:** imported segments fill their periods in the published data and the totals. The sensors show only the current and the previous period, so older imported periods appear in the totals but are not backfilled into the Home Assistant statistics; their period values follow with the statistics of 0.5.
+- **Computation:** a pure function of the published segments, the time zone and the current time, run on every publication, on a timer at the next period boundary and on a change of the time zone. The runtime keeps the published start intervals, distances, classes and sources per vehicle in memory. It needs no table and no rebuild.
 
 ## 5 Schema 3 (informative; TRP-06 to TRP-15 and ANA-05 are binding)
 
@@ -325,14 +336,15 @@ All test data is synthetic (GRD-06). A generator in `tests/` drives simulated ve
 | T-TRP-02 | TRP-03, TRP-09, ANA-01, ANA-05 | Late mileage and SoC report across midnight and the consolidation point; history import of an older period after a publication; departure report without a following increase | No boundary from a timer; boundaries and bases as in the table of TRP-09; the import makes the view `outdated`, a rebuild publishes it; no artificial trip; unexplained distance in the sum |
 | T-TRP-03 | TRP-04, TRP-11, TRP-12 | AC charging at the wallbox; DC charging away; interruption shorter and longer than `charge_merge_gap`; charging without SoC message; odometer increase inside a charging segment; unknown wallbox status, `unknown 0` during a restart, `completed`; two vehicles charging overlapping; guest vehicle; unplugging inside a restart; vehicle charging state `discharging` | Segments with boundaries and bases; linked AC segment narrowed to the wallbox, site `elsewhere` for DC; merge rule as specified; conflict found; unknown values neither start nor end anything; ambiguous and unlinked sessions not assigned; `discharging` unknown |
 | T-TRP-04 | TRP-05, TRP-08, TRP-10, TRP-13 | SoC spike 67 % → 100 % → 54 %; rise of 1 point while parked; rise of 3 points without charging; sections rebuilt from imported history; the same run twice; odometer dip that returns and one that persists; implausible jump that persists | Spike quarantined, raw value kept; no recuperation or charging for 1 point; `hidden` segment with open bounds for 3 points; flag `reconstructed`; the second run changes nothing; outlier `resolved`, persistent regression `conflict` without negative distance; jump `unallocated` |
-| T-TRP-05 | TRP-06, DBS-06 | Data sets of schema 1 and 2 produced by the 0.1.0 and 0.1.1 code paths; migration; fault injected inside it; `user_version` 4 | Older rows identical, `integrity_check` ok, first run is a full rebuild; after a fault the file is unchanged; version 4 refused without writing; the 0.1.1 startup check refuses 3 |
+| T-TRP-05 | TRP-06, DBS-06 | Data sets of schema 1 and 2 produced by the 0.1.0 and 0.1.x code paths; migration; fault injected inside it; `user_version` 4 | Older rows identical, `integrity_check` ok, first run is a full rebuild; after a fault the file is unchanged; version 4 refused without writing; the 0.1.x startup check refuses 3 |
 | T-TRP-06 | TRP-13, TRP-14 | MyŠkoda journeys with stops over own recording, before own recording and overlapping imported history; 0 km trip; app trip contradicting own odometer values; synthetic reference with known splits and merges | Precedence as in TRP-07; links without double counting; narrowing only for unambiguous links (F-21); `source_mismatch`; validation rates equal the known ones |
 | T-TRP-07 | TRP-15, D-43 | Runs with all paths; diagnostics; the offline deletion paths on a schema-3 data set | No time, distance, odometer or SoC value in logs, diagnostics or repair issues; deletion leaves `integrity_check` and `foreign_key_check` passing and the next start rebuilds |
 | T-TRP-08 | ANA-05, QAS-03 | Full rebuild of a synthetic year for two vehicles and a wallbox while a burst is recorded and a backup pause occurs | No stall (`write_stall`), no loss; each read job within `eval_page_rows`; one publication transaction; no blocking-call report |
 | T-TRP-09 | F-19, F-24, F-25, section 6 | R, read-only, after `pilot_observation` and before the release: the rules of TRP-09 to TRP-12 against the recorder history and a fresh export (aggregated, in the scratchpad), including at least three home sessions with an unplugging. After the installation: diagnostics | Parameters confirmed or changed with a note in this document; after installation view `current` and the TRP-14 rates in the diagnostics |
 | T-ANA-01 | ANA-01, ANA-05 | Recalculation during recording, during an import and during a backup pause; generation, published run or invalidation changed while a run computes; restart in the middle of a rebuild | Consistent publication or a discarded run that is scheduled again; recording unaffected; no publication from an old generation |
-| T-ANA-02 | ANA-02, ANA-03, ANA-05 | The same input state twice; changed parameter value or mapping version; changed time zone | Identical rows; a new configuration hash triggers a full rebuild; the time zone changes no row |
-| T-ANA-03 | ANA-04, ANA-06 | Historical downward correction by a later import; month change; start on a restored older copy of the data set; vehicle without odometer evidence | Correct sensors; no `total_increasing`; stable unique IDs; sensors consistent with the restored copy; no state instead of 0 |
+| T-ANA-02 | ANA-02, ANA-03, ANA-05 | The same input state twice; changed parameter value or mapping version; changed time zone | Identical rows; a new configuration hash triggers a full rebuild; the time zone changes no row, only the period sensors are recomputed |
+| T-ANA-03 | ANA-04, ANA-06 | Historical downward correction by a later import; start on a restored older copy of the data set; vehicle without odometer evidence | Correct sensors; no `total_increasing`; stable unique IDs; sensors consistent with the restored copy; no state instead of 0 |
+| T-ANA-04 | ANA-07, STA-01 | Time zone with DST: spring and autumn day, section across the switch; section starting before midnight and ending after it; start interval crossing midnight inside one week, and crossing the boundary of a week, a month and a year; rollover Sunday → Monday, month end, 31 December → 1 January with ISO week 53 and week 1, 29 February; imported MyŠkoda trips and history in past periods and in the previous period; open section across midnight; changed time zone; downward revision after the rollover | Day boundaries at local midnight (23 h and 25 h days); allocation to the start period without split; crossing start intervals only in `uncertain_*` of the affected periods and placed in the coarser ones that contain them; `last_reset` and `previous` correct at every rollover; ISO weeks from Monday; past imported periods in the totals and `previous`, not backfilled; no state before evidence in a new period, 0 with evidence and no movement; time zone change recomputes without a rebuild; revision lowers `previous` and the totals, never `total_increasing` |
 
 ## 8 Implementation steps
 
@@ -344,32 +356,34 @@ Each step ends with `scripts/check.ps1`, a commit and a push.
 4. SoC preparation; vehicle charging segments, wallbox sessions and the link (module `charging.py`) with T-TRP-03 and T-TRP-04.
 5. Imported evidence and validation with T-TRP-06.
 6. Scheduler, incremental runs, rebuild and publication (module `evaluation.py`) with T-TRP-02, T-ANA-01, T-ANA-02 and T-TRP-08.
-7. Domain sensors with T-ANA-03; hub option "Rebuild evaluation"; translations.
-8. Diagnostics, offline deletion with T-TRP-07.
-9. Read-only check on R (T-TRP-09, before the release); parameters adjusted here if needed.
-10. Release 0.2.0 and the support matrix.
-11. Update on R with the owner's approval after a current backup, outside the nightly backup window and charging sessions (QAS-06).
-12. On R, read-only: status `recording`, `user_version` 3, view `current`, no new repair issues, the TRP-14 rates in the diagnostics.
+7. Domain sensors (totals and last trip) with T-ANA-03; hub option "Rebuild evaluation"; translations.
+8. Period sensors (module `periods.py`) with T-ANA-04; translations.
+9. Diagnostics, offline deletion with T-TRP-07.
+10. Read-only check on R (T-TRP-09, before the release); parameters adjusted here if needed.
+11. Release 0.2.0 and the support matrix.
+12. Update on R with the owner's approval after a current backup, outside the nightly backup window and charging sessions (QAS-06).
+13. On R, read-only: status `recording`, `user_version` 3, view `current`, the period sensors rolled over at local midnight, no new repair issues, the TRP-14 rates in the diagnostics.
 
 ## 9 Out of scope for 0.2
 
 - Energy of any kind: SoC anchors with bands, `L_k`, wallbox energy `W` and its assignment, consumption, the energy model (chapter 16, 0.3).
 - Journeys, logbook, manual trips and corrections, `confirmed_manual` (0.4).
-- Periods, statistics and comparisons (0.5); sensors per period (F-23).
+- Quarters, rolling periods, seasons, free periods, statistics, comparisons and backfilled period values (0.5).
 - Routes and places (TRP-04 MAY); the tracker state and coordinates; driver assignment.
 - V2X and the vehicle state `discharging` beyond "unknown".
 - Incremental checkpoints, shadow revisions and a second database (ANA-01, T-ARC-03).
 
-## 10 Differences from `specification.md` 3.2
+## 10 Differences from `specification.md` 3.3
 
-| Topic | Specification 3.2 | This document | Reason |
+| Topic | Specification 3.3 | This document | Reason |
 |---|---|---|---|
 | Restore generation (ANA-01, glossary) | Identity of the restored data set | A counter raised by migration, offline deletion and rebuild requests; no restore detection | D-35 |
 | Evidence for segmentation (TRP-02) | Parking, charging and climate evidence | Mileage, departure reports, charging and cable; no climate, lock, doors or tracker in 0.2 | D-37, section 1 |
 | MyŠkoda trips (HIS-03) | Trips | Journeys that may contain stops; compared at journey level | Section 1, F-20 |
-| Domain sensors (ANA-04) | Per day/week/month/year/total where suitable | Totals and the last trip | F-23 (option b would add period sensors and the time zone to the input state) |
+| Domain sensors (ANA-04) | Per day/week/month/year/total where suitable | Totals, last trip, and known distance, unexplained distance and detected sections per day, ISO week, month and year | F-23 |
+| Periods (STA-01) | Free, day, ISO week, month, quarter, year, rolling, seasons; in 0.5 | Day, ISO week, month and year already in 0.2, only for the period sensors; the rest stays in 0.5 | F-23 |
+| Allocation to periods (STA-01) | Trips with a proven time to the start period; uncertain transitions separate | The whole start interval must lie in the period, tested per granularity; uncertain transitions as `uncertain_*` attributes; no split at boundaries | ANA-07: boundaries are intervals (TRP-09) |
+| Past periods in Home Assistant | Not stated | Only the current and the previous period as sensor values; older periods (also imported ones) not backfilled into the statistics | ANA-07, ANA-04: statistics are not authoritative |
 | Wallbox in TRP-04 and ENE-11 | Assignment of `W` in 0.3 | Link for boundaries in 0.2, `W` in 0.3 | D-41 |
 | Interrupted charging (TRP-04) | "Documented rule" | Merge below `charge_merge_gap` without unplugging | TRP-11 |
 | Trip boundaries (TRP-03) | Open boundaries or a marked assumption | Intervals with a basis; `departure_report` and `first_poll` are assumptions validated by TRP-14 | Section 1 |
-
-If an owner decision of section 2 goes the other way: F-20 (b) adds journeys to TRP-09 and the sensors; F-21 (b) removes the basis `myskoda` from own sections; F-22 (b) restricts the chain to own values and drops imported segments from the sensors; F-23 (b) adds period sensors and the time zone to the input state; F-24 (b) moves TRP-11 and TRP-12 to 0.2.x; F-25 (b) replaces TRP-14 by a comparison with the owner's reference.
