@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 1.0 draft (document version) |
+| **Version** | 1.0 (document version); merged into `specification.md` 3.3, which is authoritative from now on |
 | **Date** | 2026-12-12 |
 | **Refines** | Chapter 13 (HIS-01 to HIS-03), DBS-06 and T-HIS-01 to T-HIS-03 of `specification.md` 3.2 |
 | **Release** | 0.1.1: first schema change (schema 2) |

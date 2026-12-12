@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Version** | 3.2 (document version, independent of the software version) |
+| **Version** | 3.3 (document version, independent of the software version) |
 | **Date** | 2026-12-12 |
-| **Status** | Binding specification for development. Phase 0 (repository, CI, test helpers, hub skeleton without a database) and the technical prototype are done; no recorder function has been implemented or released yet. All decisions are made (chapter 22). Assumptions about the target platform were verified against the source code of Home Assistant Core 2026.12.2 and on the reference installation (23.1). |
+| **Status** | Binding specification for development. Recorder 0.1 is released and installed on the reference installation (R); release 0.1.1 with the history import (chapter 13) is released, and its installation on R is tracked in `docs/roadmap.md`. All decisions are made (chapter 22). Assumptions about the target platform were verified against the source code of Home Assistant Core 2026.12.2 and on the reference installation (23.1). |
 | **Integration domain** | `skoda_analytics` |
 | **Target platform** | Home Assistant Core 2026.12.x on Home Assistant OS, local storage (support matrix: SRC-09) |
 | **Scope of use** | Private use; one vehicle, optionally a second |
@@ -49,7 +49,7 @@
 **Obligation**
 
 - Requirements are binding (MUST) for their functional area unless marked *SHOULD*, *MAY* or *optional*. Optional functions are not a release condition and are only tested if implemented.
-- Part A is the binding implementation specification for Recorder 0.1. Part B is binding for the respective function but not a precondition for the recorder; technical details are decided on real data, without speculative components or tables. Before a Part B release is implemented, its requirements are refined into an implementation specification of their own.
+- Part A is the binding implementation specification for Recorder 0.1. Part B is binding for the respective function but not a precondition for the recorder; technical details are decided on real data, without speculative components or tables. Before a Part B release is implemented, its requirements are refined into an implementation specification of their own; once the release is done, that content is merged into this specification (chapter 13 for 0.1.1) and the implementation specification only keeps a reference.
 - Content marked *informative* (e.g. schema draft, package layout) is a proposal; the corresponding requirements are binding.
 
 **Places of verification** (used in chapters 12 and 21)
@@ -168,7 +168,7 @@ flowchart LR
 
 **SRC-01 Hub and vehicle setup**
 
-- Graphical config flow. The hub flow has a step "Context sources" (wallbox, outdoor temperature), which can be changed later in the hub options. The hub creates the database only after explicit confirmation (DBS-06) or takes over an existing valid data set.
+- Graphical config flow. The hub flow has a step "Context sources" (wallbox, outdoor temperature); the hub options are a menu of "Context sources" and, from 0.1.1, "Import Home Assistant history" (HIS-05). The hub creates the database only after explicit confirmation (DBS-06) or takes over an existing valid data set.
 - Vehicle subentry: selection of a device of the `skoda` platform from the device registry. A Škoda device can be bound to only one active vehicle. The Škoda integration creates one config entry and one device per VIN.
 - Each vehicle receives a stable UUID of its own, stored in the data set and in the subentry.
 - If the data set contains vehicles without an active subentry (after removal, reinstallation or restore), the flow offers to re-attach them (shown: label, last observation). One-time manual confirmation, no automatic assignment.
@@ -470,11 +470,77 @@ CREATE TABLE gap (
 ) STRICT;
 ```
 
+*Schema 2 (0.1.1) is schema 1 plus the following tables, created by `migration_2.sql` (informative; HIS-04 to HIS-07 are binding).*
+
+```sql
+CREATE TABLE import_run (
+  run_id       INTEGER PRIMARY KEY,
+  kind         TEXT NOT NULL CHECK (kind IN ('ha_history','myskoda_trips')),
+  vehicle_id   TEXT REFERENCES vehicle,      -- NULL for ha_history
+  session_no   INTEGER NOT NULL REFERENCES session,
+  started_at   INTEGER NOT NULL, finished_at INTEGER,
+  status       TEXT NOT NULL CHECK (status IN ('running','done','partial','failed')),
+  format       TEXT,                         -- 'myskoda-trips-en-1'
+  source_hash  TEXT,                         -- normalized rows, HIS-06
+  window_from  INTEGER, window_to INTEGER,   -- ha_history: requested period
+  cursor       TEXT,                         -- canonical JSON, HIS-05
+  tz           TEXT NOT NULL,
+  counts       TEXT NOT NULL DEFAULT '{}',   -- canonical JSON
+  CHECK ((kind = 'myskoda_trips') = (vehicle_id IS NOT NULL))
+) STRICT;
+
+CREATE TABLE imported_state (
+  import_id    INTEGER PRIMARY KEY,
+  run_id       INTEGER NOT NULL REFERENCES import_run,
+  binding_id   INTEGER NOT NULL REFERENCES binding,
+  kind         TEXT NOT NULL CHECK (kind IN ('changed','boundary')),
+  at           INTEGER NOT NULL,             -- µs UTC: last_updated or window start
+  state        TEXT NOT NULL,
+  value_num    REAL CHECK (value_num IS NULL OR abs(value_num) <= 1.7976931348623157e308),
+  matches_seq  INTEGER REFERENCES observation,
+  own_coverage INTEGER NOT NULL CHECK (own_coverage IN (0,1)),
+  UNIQUE (binding_id, kind, at)
+) STRICT;
+
+CREATE TABLE imported_trip (
+  trip_id        INTEGER PRIMARY KEY,
+  vehicle_id     TEXT NOT NULL REFERENCES vehicle,
+  run_id         INTEGER NOT NULL REFERENCES import_run,
+  start_at       INTEGER NOT NULL, end_at INTEGER NOT NULL,
+  time_flags     INTEGER NOT NULL DEFAULT 0, -- start: 1 ambiguous, 2 nonexistent; end: 4, 8
+  odo_start_km   INTEGER NOT NULL, odo_end_km INTEGER NOT NULL,
+  distance_km    INTEGER NOT NULL,
+  driving_min    INTEGER NOT NULL, travel_min INTEGER NOT NULL,
+  avg_speed_kmh  INTEGER,
+  energy_kwh     REAL NOT NULL,
+  energy_basis   TEXT NOT NULL CHECK (energy_basis = 'soc_derived'),
+  avg_kwh_100km  REAL,
+  soc_start      INTEGER, soc_end INTEGER NOT NULL,
+  public_stops   INTEGER NOT NULL, public_soc_gain INTEGER NOT NULL,
+  short_trip     INTEGER NOT NULL CHECK (short_trip IN (0,1)),
+  classification TEXT,
+  start_lat REAL, start_lon REAL, end_lat REAL, end_lon REAL,  -- HIS-07 only
+  inconsistent   INTEGER NOT NULL CHECK (inconsistent IN (0,1)),
+  own_coverage   INTEGER NOT NULL CHECK (own_coverage IN (0,1)),
+  raw            TEXT NOT NULL,              -- canonical JSON minus discarded fields
+  UNIQUE (vehicle_id, start_at, odo_start_km)
+) STRICT;
+
+CREATE TABLE trip_conflict (
+  conflict_id INTEGER PRIMARY KEY,
+  trip_id     INTEGER NOT NULL REFERENCES imported_trip,
+  run_id      INTEGER NOT NULL REFERENCES import_run,
+  raw         TEXT NOT NULL
+) STRICT;
+```
+
+Value representation as DBS-04; `value_num` is set like in `observation`. `PRAGMA user_version = 2`; the migration also writes the meta key `migrated_to_2`.
+
 **DBS-04 Value representation:** Raw text including `unknown`/`unavailable`; removal and absence as kinds of their own; JSON canonical (sorted keys, compact separators) and size-limited; no NaN/Inf as numeric values; timestamp states (for example `remaining_time_to_full_battery`) only as raw text. Unit or epoch changes are not interpreted as an odometer reset.
 
 **DBS-05 Sequences:** `seq` is the persisted processing order; `AUTOINCREMENT` prevents reuse in the continuous data set. Sequence gaps are no proof of loss. A restore can reset the sequence; afterwards a new session begins, and retained rows keep their provenance. A restore generation is introduced only together with persistent evaluations (ANA-01).
 
-**DBS-06 Schema version and migration:** Recorder 0.1 creates only schema 1, and only on a confirmed first setup or a confirmed fresh start (BAK-07). No speculative migration code. Every schema change after the first installation on the reference installation is a transactional migration with tests on a copy of a realistic data set (P), preceded by the recommendation of a current Home Assistant backup. A newer schema is never opened by older code: an older release finds an unknown `user_version`, refuses to write and reports it (WRT-04, data set class); downgrading the integration after a migration therefore needs a restore. Unknown or unsupported schemas and damaged data sets are never overwritten or re-initialized.
+**DBS-06 Schema version and migration:** Recorder 0.1.0 creates only schema 1, and only on a confirmed first setup or a confirmed fresh start (BAK-07). Release 0.1.1 introduced schema 2 (`migration_2.sql`, HIS-04): it creates new data sets directly at schema 2 and migrates schema 1 in the startup check; it accepts `user_version` 1 and 2 and refuses every other value. No speculative migration code. Every schema change after the first installation on the reference installation is a transactional migration with tests on a copy of a realistic data set (P), preceded by the recommendation of a current Home Assistant backup. A newer schema is never opened by older code: an older release finds an unknown `user_version`, refuses to write and reports it (WRT-04, data set class); downgrading the integration after a migration therefore needs a restore. Unknown or unsupported schemas and damaged data sets are never overwritten or re-initialized.
 
 **DBS-07 Startup check [D-03]:** Before accepting writes, the writer checks in its own thread: file present (for an existing setup), `application_id`, `user_version`, `PRAGMA quick_check`, effective PRAGMAs. Messages are buffered meanwhile. On failure: data set error as in WRT-04, no empty fallback.
 
@@ -611,6 +677,12 @@ All values are initial values, calibrated in tests or operation; changes are doc
 | PAR-21 | `status_min_interval` | 30 s | OPS-04 |
 | PAR-22 | `pilot_observation` | 14 days | QAS-04, T-QAS-02 |
 | PAR-23 | `report_heartbeat` | 5 min [F-08] | SRC-12 |
+| PAR-24 | `import_window` | 1 day | HIS-05 |
+| PAR-25 | `import_window_min` | 1 h | HIS-05 |
+| PAR-26 | `import_lag` | 2 min | HIS-05 |
+| PAR-27 | `csv_max_bytes` | 5 MiB | HIS-06 |
+| PAR-28 | `csv_max_rows` | 20,000 | HIS-06 |
+| PAR-29 | `odometer_tolerance` | 1 km | HIS-06 |
 
 ## 12 Quality assurance
 
@@ -664,32 +736,153 @@ All values are initial values, calibrated in tests or operation; changes are doc
 
 # Part B – Functional requirements for later releases
 
-Not relevant for the 0.1 release. Designed on the basis of the recorded evidence; no speculative components or tables. Before a release is implemented, the affected requirements are refined on real data into an implementation specification of their own (chapter 0). Known technical risks of Part B are listed in 23.3.
+Not relevant for the 0.1 release; chapter 13 was implemented in 0.1.1 and merged from its implementation specification in 3.3. Designed on the basis of the recorded evidence; no speculative components or tables. Before a release is implemented, the affected requirements are refined on real data into an implementation specification of their own (chapter 0). Known technical risks of Part B are listed in 23.3.
 
-## 13 History import (0.1.x, optional)
+## 13 History import (0.1.1, optional)
+
+Released in 0.1.1 (D-32). The import is optional (HIS-01): recording runs independently of any import and keeps running while an import runs. Nothing in this release interprets data: states, trips, energy and positions are stored as evidence for later releases (GRD-05). The implementation specification `docs/spec-0.1.x.md` is merged into this chapter.
 
 **HIS-01 Access and limits**
 
 - Ongoing recording starts independently and before any import; without an import the recorder remains fully usable.
 - Only explicitly consented roles and periods; sensitive positions consented separately.
-- Only documented Home Assistant interfaces; no private recorder tables, no loopback with an admin token; other public history paths only after testing.
+- Only documented Home Assistant interfaces; no private recorder tables, no loopback with an admin token; other public history paths only after testing. The Home Assistant history is read only through the service `recorder.get_history`, called with a response [D-28].
 - `recorder.get_history` returns states without attributes (`no_attributes=True`) with a capped start time; respect the result limit. Do not reconstruct parking coordinates from it; do not turn `home`/`not_home` into coordinates.
 - `last_reported` repetitions are missing; the recorder retention (14 days on the reference installation, R-12) is no proof of completeness; purged history cannot be recovered. Until own recording starts, the user can raise the Home Assistant retention appropriately (check load and storage first).
 
 **HIS-02 Import procedure:** Per role state the API semantics, attributes, limits and coverage. Bounded windows; reject truncation or make the window smaller. Boundary anchors with a provenance of their own; alias only with a proven binding epoch. Import cursor committed atomically with the data. If possible, repeat after the recorder lag (operation parameter). Keep or link uncertain overlaps, never count them as a second movement. Do not mark gaps as closed when only state changes are known. Never force changes to Home Assistant retention or excludes.
 
-**HIS-03 Import of the MyŠkoda trip list [D-20]**
+**HIS-03 Import of the MyŠkoda trip list [D-20, F-16, F-17]**
 
-- The user can assign the CSV trip list of the MyŠkoda app (trip statistics export) to a vehicle and import it: through an upload step in the vehicle options or through an action with a file path in the Home Assistant configuration directory; the way is confirmed in the prototype of this release. No access to manufacturer services (GRD-03).
+- The user can assign the CSV trip list of the MyŠkoda app (trip statistics export) to a vehicle and import it through an upload step in the vehicle options (HIS-06). There is no action with a file path. No access to manufacturer services (GRD-03).
 - Fields taken per trip: start and end time, distance, mileage at start and end, driving and travel time, average speed, energy, SoC at start and end, public charging stops with SoC gain, short-trip flag, classification.
-- **Privacy:** Start and destination addresses and coordinates are discarded during the import, unless the vehicle has a location consent that explicitly includes historical data. The VIN contained in the file name is neither stored nor logged. A file is recognized only by a hash over the normalized rows. Real export files never enter the repository (GRD-06); test files are synthetic with the same format.
-- **Semantics:** The app's energy values are derived from whole SoC percent (ENE-07) and are marked as SoC-derived, never as a measurement. Start and end SoC are SoC observations (evidence class A); the end SoC counts as provisional (ENE-22). Public charging stops become charging segments with a SoC gain and without an energy measurement.
-- **Time:** The times have no time zone; they are read in the Home Assistant time zone; ambiguous times at the clock change are marked.
-- **Idempotence and overlap:** A trip is identified by (vehicle, start time, start mileage); repeated or overlapping imports create no duplicates. Different content for the same trip is a conflict; the first data stays. For periods with own recording, the own recording takes precedence; imported trips are linked and never counted twice (HIS-02).
-- **Plausibility:** Mileages are checked against existing recordings of the selected vehicle; if they do not fit, a warning is raised and nothing is imported.
+- **Privacy:** Start and destination addresses are always discarded during the import; start and end coordinates are kept only if the vehicle has the consent "location including historical data" (HIS-07) [F-16]. The VIN contained in the file name is neither stored nor logged; the file name is not read beyond its extension. A file is recognized only by a hash over the normalized rows. Real export files never enter the repository (GRD-06); test files are synthetic with the same format.
+- **Semantics:** The app's energy values are derived from whole SoC percent (ENE-07) and are marked as SoC-derived, never as a measurement. Start and end SoC are SoC observations (evidence class A); the end SoC counts as provisional (ENE-22). Public charging stops are stored as a count with a SoC gain and without an energy measurement; they become charging segments in the evaluation (TRP).
+- **Time:** The times have no time zone; they are read in the Home Assistant time zone; ambiguous and non-existent times at the clock change are marked.
+- **Idempotence and overlap:** A trip is identified by (vehicle, start time, start mileage); repeated or overlapping imports create no duplicates. Different content for the same trip is a conflict; the first data stays. For periods with own recording, the own recording takes precedence; imported trips are flagged and never counted twice (HIS-02).
+- **Plausibility:** Mileages are checked against existing recordings of the selected vehicle and against already imported trips; if they do not fit, a warning is raised and nothing is imported.
+- A row without a start mileage has no complete identity: it is not imported and is counted as incomplete [D-31].
 - Unknown formats (other columns or language) are rejected with a notice; known format variants are versioned.
-- **Storage:** Tables of their own for import runs and imported trips, with the raw row minus the discarded fields (GRD-05). This is the first schema change and is implemented as a transactional migration (DBS-06).
+- **Storage:** Tables of their own for import runs, imported trips and conflicts, with the raw row minus the discarded fields (GRD-05). This was the first schema change (HIS-04).
 - Imported trips are learning data for the energy model (ENE-15), so the vehicle profile is available without months of own recording.
+
+**HIS-04 Schema 2 and migration [DBS-06]**
+
+- Schema 2 is schema 1 plus the tables `import_run`, `imported_state`, `imported_trip` and `trip_conflict` (DBS-06); no table or column of schema 1 changes.
+- Release 0.1.1 accepts `user_version` 1 and 2:
+  - It migrates 1 to 2 in the startup check (DBS-07) before the first write. Messages are buffered meanwhile.
+  - It refuses every other version without writing (data set class, WRT-04).
+  - Release 0.1.0 already refuses 2.
+  - A new data set is created directly at schema 2.
+- The migration is one transaction (`BEGIN IMMEDIATE` … `COMMIT`) with:
+  - the `CREATE TABLE` statements;
+  - `PRAGMA user_version = 2`;
+  - the meta key `migrated_to_2` (value: time in µs UTC and integration version).
+
+  On a database error it rolls back. The file is then unchanged with `user_version` 1, the error is a data set error, and the file is never re-initialized.
+- After the migration `PRAGMA integrity_check` must return `ok`, and the rows of schema 1 must be unchanged; the migration test checks both.
+- Before the update the owner is reminded to take a current Home Assistant backup: in the release notes and when the deployment is announced (QAS-06). A rollback to 0.1.0 needs the restore of that backup.
+
+**HIS-05 Import of the Home Assistant history [F-18]**
+
+- **Trigger:** the hub options are a menu: "Context sources" (as before) and "Import Home Assistant history". The import needs a loaded hub with an activated recording session; otherwise the flow ends with a notice.
+- **Input:** start and end as date and time in the Home Assistant time zone.
+  - The default start is 30 days ago; Home Assistant simply returns nothing for purged days.
+  - The default end is the activation of the first recording session (start of own recording).
+  - The end is at most now minus `PAR-26 import_lag`; the start must lie before the end.
+- **Roles:** every binding of the hub that is active at the start of the import. Bindings exist only within the consents: vehicle roles within the vehicle's current consents, context roles as selected at the hub. The tracker is imported as a state only; coordinates are never imported from the history, and no coordinates are derived from `home`, `not_home` or a zone (HIS-01).
+- **Epoch (D-30):**
+  - The window per role starts no earlier than the `created_at` of the binding's entity registry entry.
+  - A role is skipped with a reason: `unit_mismatch` (the registry unit differs from the binding's unit), `not_in_registry` (no registry entry with the binding's registry ID) or `newer_than_period` (the epoch starts at or after the end).
+- **Preview:** per role group (vehicle, context) the number of roles, the skipped roles with their reasons, then start and end. No values, no entity IDs.
+- **Windows:**
+  - Calls per role in windows of `PAR-24 import_window`, oldest first. Each call starts 1 µs before the window, because the service treats a change exactly at its start time as the clamped start state.
+  - If Home Assistant answers `max_records_exceeded`, or a window returns as many changes as the limit of the service (1,000, which may be cut without a notice), the window is halved down to `PAR-25 import_window_min`.
+  - A window of at most `PAR-25 import_window_min` is requested with `allow_truncation`. If its result is cut (reported by the service or as full as the limit), it is stored and its cut-off time (end of the last interval returned) is recorded as partial coverage in the run (`partial_cutoffs`); the run ends `partial`.
+- **Storage per interval:**
+  - Each returned interval becomes an `imported_state` with `kind = 'changed'`, `at` = `start`.
+  - The clamped first interval of the first window of a role becomes `kind = 'boundary'` with `at` = the window start (its own provenance; never a change, T-HIS-02). If the role's window starts at its registry `created_at` instead of the requested start, no boundary is stored: the state before belongs to an earlier entity (D-30).
+  - Clamped first intervals of later windows repeat a known state and are dropped.
+- **Cursor:** the import cursor (per binding, the end of the last committed window; canonical JSON in `import_run.cursor`) is committed with the data of the window in one transaction (HIS-02). A run that is still `running` or has `failed` continues after its cursor when the same period is requested again; it does not start again.
+- **Idempotence:**
+  - `UNIQUE (binding_id, kind, at)`; an identical row is skipped and counted as a duplicate.
+  - The same identity with another state is not stored; it is counted as a conflict in the run (first data stays).
+- **Overlap with own recording:**
+  - If an observation of the same binding has the same state and `ha_last_updated_at` within 1 µs of `at`, `matches_seq` points to it.
+  - If `at` lies inside a recording session (`activated_at` up to `ended_at`, else `last_commit_at`, else now), `own_coverage = 1`.
+
+  Imported states never close a gap and are never counted as a second change (HIS-02, COV-03).
+- **Execution:**
+  - The service is called on the event loop in a background task started by the options flow.
+  - Each window is written through the writer thread as a job of its own (ARC-04) and waits at most five minutes for the writer; if that runs out, the run fails and continues later from its cursor.
+  - Writing waits during a confirmed backup pause (BAK-02).
+  - Live recording keeps priority: a job never holds a transaction longer than one window.
+- **Result:** the flow shows a progress step and ends with a notice that distinguishes done, partial and failed, with the counts of roles, imported states, states linked to own observations (`matched`), duplicates and conflicts. A failed run keeps its committed windows and its cursor.
+
+**HIS-06 Import of the MyŠkoda trip export [F-17]**
+
+- **Trigger:**
+  - The vehicle's reconfiguration is a menu: "Label and consents" (as before) and "Import MyŠkoda trips".
+  - The upload uses the file selector (`accept: .csv`) and `file_upload.process_uploaded_file` in an executor job. Home Assistant deletes the uploaded file at the end of the step. Without the `file_upload` integration the flow ends with a notice.
+  - The file name is never read beyond its extension, stored or logged (VIN).
+- **Limits:** at most `PAR-27 csv_max_bytes` and `PAR-28 csv_max_rows`; otherwise the file is rejected (`file_too_large`), the size before it is read.
+- **Format `myskoda-trips-en-1`:**
+  - The header must equal the 20 known column names in their order, after trimming and removing a BOM.
+  - Comma, double quotes, CRLF or LF; empty rows are ignored.
+  - Any other header (column set, order or language) or an unreadable file is rejected with the notice `unknown_format`, with no partial import.
+  - New variants get a new format version.
+- **Parsing per row:**
+  - **Times:** `DD.MM.YYYY hh:mm` in the Home Assistant time zone; the end must not precede the start.
+    - An ambiguous time (autumn change) is read with `fold = 0` and marked ambiguous.
+    - A non-existent time (spring change) is normalized by `zoneinfo` and marked non-existent.
+  - **Numbers:** decimal point. Distance, odometer and minutes are integers ≥ 0; energy is ≥ 0; SoC is 0–100; the SoC gain is ≥ 0 and is not capped at 100. Average speed, average consumption and the start SoC may be empty.
+  - **Short trip:** `true`/`false`.
+  - **Classification:** raw text or empty.
+  - **Coordinates:** `lat,lon` within ±90/±180 or empty. Every row is checked, so an invalid pair rejects the row even without HIS-07; the values are kept only under HIS-07.
+  - **Rejected rows:** a row with an invalid value or the wrong number of columns is rejected with a reason code. A row without a start odometer value is counted as `incomplete` (D-31). Neither is stored.
+  - **Consistency flag:** `end odometer − start odometer ≠ distance` (more than `PAR-29 odometer_tolerance`) marks the row as `inconsistent`; it is still stored.
+- **Identity:**
+  - A trip is (vehicle, start time UTC, start odometer), `UNIQUE` in `imported_trip`.
+  - The same identity with the same content is a duplicate and is skipped.
+  - The same identity with other content is a conflict: the first data stays, and the new row goes into `trip_conflict`.
+- **Plausibility against the vehicle:** the file is rejected as a whole (`odometer_mismatch`) if either check fails. Both use own `sensor.mileage` observations of the vehicle (numeric, km) and already imported trips of the same vehicle, with tolerance `PAR-29`.
+  - Recorded mileage: any trip ending before a recorded mileage value has a higher end odometer than that value, or any trip starting after it has a lower start odometer.
+  - Imported trips: the odometer range or the time range of a new trip overlaps that of another imported trip of the vehicle with a different identity.
+
+  A file with no reference data is accepted; the preview says that no plausibility check was possible. A rejected file ends the flow with the notice before any preview.
+- **File identity:**
+  - SHA-256 over the normalized rows: every row of the file with trimmed cells, without addresses and coordinates, in a canonical order.
+  - The hash is stored in the run.
+  - The same hash again after a finished run is reported in the preview as "already imported" and still imports nothing twice.
+- **Preview:** before writing, the flow shows:
+  - the number of trips: new, duplicate, conflict, rejected, incomplete, and with a marked time (ambiguous or non-existent);
+  - the period as two dates;
+  - whether a plausibility check was possible;
+  - whether the file was already imported;
+  - whether coordinates will be kept (HIS-07).
+
+  Writing starts only on confirmation.
+- **Storage:** one transaction per file through the writer thread, with the run (counts: new, duplicate, conflict, incomplete, rejected by reason, marked times, plausibility). Addresses are always discarded (F-16), and coordinates are discarded without HIS-07. `raw` keeps the parsed row minus all discarded fields (GRD-05).
+- **Semantics:** these labels are stored as columns; their evaluation is later work (ENE, TRP).
+  - The energy is stored with `energy_basis = 'soc_derived'` (never a measurement, ENE-07).
+  - Start and end SoC are SoC observations of evidence class A, and the end SoC is provisional (ENE-22).
+  - Public charging stops are stored as count and SoC gain without energy.
+- **Overlap with own recording:** `own_coverage = 1` if the trip interval overlaps a recording session. The own recording takes precedence in every later evaluation, and no trip is counted twice (HIS-03).
+
+**HIS-07 Consent "location including historical data" [F-16]**
+
+- A per-vehicle toggle in the vehicle consents. It requires the location consent: setting it without location is a form error, and revoking location revokes it too.
+- It does not change any binding and causes no reload: it is stored in the subentry as `history_location: true`.
+- Effect: only with it does a MyŠkoda import keep the start and end coordinates. Revoking it affects later imports; stored coordinates stay until the offline deletion (SEC-03, SEC-04).
+- `docs/offline-deletion.md`:
+  - The location block also clears the coordinates in `imported_trip` and the coordinate fields in `raw`.
+  - The vehicle block also deletes its imported states, runs, trips and conflicts.
+
+**HIS-08 Privacy of the import [SEC-01]**
+
+- Logs, diagnostics, flow texts and repair issues contain only counts, status, reason codes and dates of whole days. They never contain addresses, coordinates, file names, VINs, raw rows or entity IDs.
+- The uploaded file is never copied into the configuration directory.
+- Diagnostics show the latest import runs with kind, status, format and counts, and the row counts of the import tables.
 
 ## 14 Analysis foundation and output (from 0.2)
 
@@ -1028,7 +1221,7 @@ A/B are no C measurement; no mixed energy ratio as the default. Two separate vie
 |---|---|---|
 | 0.1 | Recorder (Part A) | **Before the first installation on R:** all place-P tests of T-ARC (except T-ARC-03), T-SRC (except T-SRC-08), T-CAP, T-WRT, T-COV, T-DBS, T-BAK, T-OPS (T-OPS-04 only if implemented), T-SEC, T-QAS-01, and T-SRC-03 on R (read-only). **At the first installation on R (QAS-06):** T-BAK-01 and the R parts of T-ARC-01, T-ARC-02, T-SRC-09, T-DBS-01, T-SEC-02, T-QAS-03 (installation). **During own operation:** T-QAS-02 |
 | General release of 0.1 (if needed) | Marketplace distribution | T-QAS-03 (update, reinstallation), T-SRC-08 |
-| 0.1.x (optional) | History import from Home Assistant and the MyŠkoda trip list | T-HIS-01 to T-HIS-03 |
+| 0.1.1 (optional) | History import from Home Assistant and the MyŠkoda trip list; schema 2 (chapter 13) | T-HIS-01 to T-HIS-06 |
 | 0.2 | Distance segments, trip and charging evidence, recalculation, abstention | T-TRP-01 to T-TRP-04, T-ANA-01, T-ANA-02, T-ANA-03; T-ARC-03 only if needed |
 | 0.3 | SoC reconstruction B0–B3 incl. balance across charging, wallbox assignment, learning vehicle model and charging diagnosis | T-ENE-01 to T-ENE-16; decision on R-09 before implementation |
 | 0.4 | Logbook, corrections, permissions, responsive operation | T-LOG-01 to T-LOG-04 and the affected SEC tests |
@@ -1092,13 +1285,16 @@ All results are open. Several tests may be combined in one test run. "Place" as 
 
 ### 21.2 Later releases
 
-All in place P unless stated otherwise.
+All in place P unless stated otherwise. The tests T-HIS-01 to T-HIS-06 belong to release 0.1.1; all test data is synthetic (GRD-06), and the MyŠkoda fixtures are generated files in the export format with invented addresses and coordinates.
 
 | ID | Covers | Check | Expectation |
 |---|---|---|---|
-| T-HIS-01 | HIS-01, HIS-02, CAP-06 | Live, history and snapshot observation with the same value and time; repeated imports; NTP step back | Identities correct; uncertain overlap documented; distance not doubled |
-| T-HIS-02 | HIS-01, HIS-02 | `recorder.get_history` on R (read-only) and in P: coordinates only as an attribute, artificial boundary states, limit exceeded, exclude/purge | No invented coordinates; a boundary anchor is no new change; smaller windows or explicitly partial coverage |
-| T-HIS-03 | HIS-03, DBS-06 | Import a synthetic MyŠkoda export; import the same file again and an overlapping file; file of another vehicle (unfitting mileages); unknown format; trip at the clock change; migration to the new schema on a copy of an existing data set | No addresses, coordinates or VIN stored or logged; no duplicates; conflicts visible; foreign file rejected; unknown format rejected; ambiguous time marked; app energy marked as SoC-derived; migration transactional, existing data unchanged, older release refuses the new schema |
+| T-HIS-01 | HIS-01, HIS-02, HIS-05, CAP-06 | Live, history and snapshot observation with the same value and time; repeated import of the same period; import across a period with own recording; wall clock stepped back during the import | Imported states are linked by `matches_seq` and `own_coverage`, never written to `observation`; a repeated import adds no row; identity uses Home Assistant times only |
+| T-HIS-02 | HIS-01, HIS-02, HIS-05 | `recorder.get_history` with the recorder in-process: tracker with coordinates; state set before the window (boundary); more than 1,000 states in a window; purged period; entity recreated with the same ID; unit mismatch. R: read-only inventory (23.1) | No coordinates stored; one boundary per role and run, never a change; the window is halved, then partial and recorded; the old entity's history is not imported; role skipped with its reason |
+| T-HIS-03 | HIS-03, HIS-06, HIS-08 | Synthetic export; the same file again; an overlapping file; a conflicting row; a file of another vehicle (mileages do not fit); unknown header; German header; ambiguous and non-existent local times; row without start odometer; oversized file | No addresses, coordinates (without HIS-07), file name or VIN stored or logged; no duplicates; conflict in `trip_conflict`; foreign and unknown files rejected as a whole; times marked; `energy_basis = 'soc_derived'` |
+| T-HIS-04 | HIS-04, DBS-06 | Data set of schema 1 produced by the 0.1.0 writer path with sessions, gaps, bindings and observations; migration; fault injected inside the migration; `user_version` 3 | Schema-1 rows identical before and after; `integrity_check` ok; after a fault the file is unchanged at version 1 and a data set error is reported; version 3 refused without writing; the 0.1.0 startup check refuses version 2 |
+| T-HIS-05 | HIS-07, SEC-03 | Toggle without location consent; import with and without the toggle; revocation of location | Form error; coordinates only with the toggle; revocation clears the toggle and keeps stored data |
+| T-HIS-06 | HIS-05, HIS-06 | Both flows through the frontend HTTP API, including the upload and the progress step | Preview, confirmation and result as specified; no service call other than `recorder.get_history` (T-SRC-06 spy) |
 | T-ARC-03 | ARC-01, QAS-03 | With demonstrated need: A/B one vs two databases with a representative projection load (candidate 10 million rows) and report peaks during recording, replay, backup, UI; measure capture latency, oldest message, drops, WAL, RSS, restore/publication, loop latency | Decision by criteria documented beforehand |
 | T-TRP-01 | TRP-01, TRP-02 | Round trip vs several short trips with identical end points | No unambiguous trip count; total distance exactly once |
 | T-TRP-02 | TRP-03, ANA-01 | Late mileage/SoC report across midnight and the recalculation boundary | No unfounded time boundary; invalidation visible; unexplained distance in the sum |
@@ -1139,7 +1335,7 @@ All in place P unless stated otherwise.
 
 ### 22.1 Owner decisions
 
-F-01 to F-09 confirmed on 2026-12-11, F-10 to F-14 on 2026-12-12.
+F-01 to F-09 confirmed on 2026-12-11, F-10 to F-18 on 2026-12-12.
 
 | ID | Question | Decision | Affects |
 |---|---|---|---|
@@ -1157,6 +1353,10 @@ F-01 to F-09 confirmed on 2026-12-11, F-10 to F-14 on 2026-12-12.
 | F-12 | Deployments to the reference installation | Every installation, update and restart only with the owner's approval each time | QAS-06 |
 | F-13 | Time of the first installation on the reference installation | Only after all 0.1 tests of place P have passed; from then on real recording, schema changes only as migrations | DBS-03, DBS-06, QAS-06, chapter 20 |
 | F-14 | Private-data check in CI without the denylist secret | Fail on pushes, scheduled and manual runs and pull requests from this repository; only pull requests from forks, which get no secrets, run with the generic patterns and a notice | SEC-06, T-SEC-04, R-14 |
+| F-15 | Phase order | The history import (0.1.x) starts during own operation, before `pilot_observation` has passed | Chapter 20, roadmap |
+| F-16 | Historical positions from the MyŠkoda export | Start and end coordinates are kept with a consent of their own ("location including historical data"); addresses are always discarded | HIS-03, HIS-07 |
+| F-17 | Import path for the MyŠkoda export | Upload in the UI with a preview and confirmation; no action with a file path | HIS-03, HIS-06 |
+| F-18 | Scope and trigger of the Home Assistant history import | All bound roles within their consents; once on request in the hub options, repeatable without duplicates | HIS-05 |
 
 ### 22.2 Open questions
 
@@ -1193,6 +1393,11 @@ None at present.
 | D-25 | Nothing but the writer opens the live `observations.db`; no access over a network share | SQLite locking is unreliable on network file systems; a reader can roll back a hot journal |
 | D-26 | Support matrix per Home Assistant minor version | Monthly minor releases are tested by contract tests; patch releases do not raise repair issues |
 | D-27 | The start snapshot waits for the config entries of all bound sources | The wallbox and temperature integrations may load after the Škoda integration |
+| D-28 | Home Assistant history is read only through the service `recorder.get_history`, called by the integration with a response | Named in HIS-01 and documented; truncation is detected by Home Assistant itself. It is not a call to a vehicle or wallbox entity (GRD-03). The Python history functions of the recorder are not a documented interface |
+| D-29 | Imported Home Assistant states go into a table of their own (`imported_state`), not into `observation` | An observation is identified by its capture ID (session, ordinal; CAP-06), which an imported state does not have; the provenance stays visible in the table itself (HIS-02) |
+| D-30 | The binding epoch of a historical state is proven by the entity registry entry of the binding: only states not older than the entry's `created_at` are imported | The recorder follows registry renames of an entity ID, but a deleted and recreated entity may leave history of another entity under the same ID (alias only with a proven epoch, HIS-02) |
+| D-31 | A MyŠkoda row without a start odometer value is not imported and is counted as incomplete | The trip identity (vehicle, start time, start odometer) is not complete; deriving the value from end odometer and distance would be an interpretation |
+| D-32 | Release 0.1.1, not 0.2.0 | Chapter 20 planned the history import as 0.1.x; the schema change is recorded by `user_version`, not by the version number |
 
 ## 23 Status and risks
 
@@ -1213,6 +1418,10 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
   - Installed from the archive of the Core tag 2026.12.2 instead of PyPI, the package reports version 0.0.0 and the test suite of this repository passes (fallback of D-21).
   - `pytest-homeassistant-custom-component` 0.13.375 (2026-10-25) pins Home Assistant 2026.10.4.
   - Core 2026.12.2 lists `numpy==2.3.2` in its package constraints but not as a dependency of the `homeassistant` package (R-09).
+- **History import (HIS-05, HIS-06; read-only on R and on a MyŠkoda export provided by the owner, aggregated):**
+  - Home Assistant history reaches back about 14 days (R-12). No bound role comes near the limit of 1,000 states of `recorder.get_history` in a daily window; the busiest bound role stays about an order of magnitude below it. Only state changes are kept; the five-minute repetitions (`last_reported`) are missing. Part of the Škoda entities were created only a few days before the inventory; earlier history does not exist for them. The tracker `device_tracker.parking_position` is excluded from the recorder on R and has no history at all.
+  - `recorder.get_history` in Core 2026.12.2 (source review): an admin service with a response only. Per entity it returns a list of intervals `{start, end, state}`, where `start` is the `last_updated` of a state change, with microseconds. Changes of attributes only are not included and there are no attributes. Consecutive identical states are merged (restarts). The first interval of a window starts at the window start if the state was set before it (boundary), and a change exactly at the start time is returned as that clamped state. More than 1,000 states of one entity in the window raise `max_records_exceeded` unless truncation is allowed; at most 100 entities per call.
+  - MyŠkoda trip export: CSV with a header row of 20 English column names, comma-separated, double quotes, UTF-8 without BOM, CRLF, newest trip first. Times are `DD.MM.YYYY hh:mm` without seconds and time zone; kilometres and minutes are integers; energy has one or two decimals. Every trip ends at the odometer value at which the next one starts, and end minus start odometer equals the distance exactly. Start odometer and start SoC may be empty in single rows, as may average speed, average consumption and the classification (otherwise `PERSONAL`). The public-charging SoC gain is a sum over the stops and can exceed 100; the short-trip flag is `true`/`false`. Every row contains start and end addresses and coordinates, and the file name contains the VIN.
 - **Development environment:** Ubuntu 24.04 in WSL provides only Python 3.12, so local tests run in a throwaway `python:3.14` Docker container (QAS-01).
 - **Battery percentage:** the `skoda` sensor `battery_percentage` has device class `battery` and no state class in 2026.12.2 (SRC-05). On the reference installation its state attributes, and those of `remaining_electric_range`, carry a state class from a local customization that the entity registry does not have (SRC-02).
 - **Technical prototype (12, procedure; `prototype/`, `tests/prototype/`; aggregated findings in `docs/roadmap.md`):**
@@ -1224,8 +1433,8 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 
 ### 23.2 Open work
 
-- Phase 0 is done: repository, CI, test helpers (D-21), private-data check (SEC-06) and a hub config flow that creates no database. The technical prototype (12, procedure) is done (23.1). The recorder implementation is approved; no recorder function exists yet; all evidence of chapter 21 is outstanding except the parts of T-SEC-04 that phase 0 already tests.
-- Own operation starts after the 0.1 tests of place P and the owner's approval of the first installation (F-13, QAS-06).
+- Phase 0 is done: repository, CI, test helpers (D-21), private-data check (SEC-06) and a hub config flow that creates no database. The technical prototype (12, procedure) is done (23.1). Recorder 0.1 is implemented, released and installed on R; the evidence of chapter 21 and the state of the first installation are tracked in `docs/roadmap.md`. Release 0.1.1 implements chapter 13; its place-P tests T-HIS-01 to T-HIS-06 pass.
+- Own operation started after the first installation (F-13, QAS-06); the installation of 0.1.1 on R needs the owner's approval and a current backup (HIS-04, QAS-06).
 - To check for the recorder: SQLite and storage operation on the reference hardware, the backup on the reference installation, identity, warning paths including the blueprint.
 - To validate empirically for later releases: trip boundaries, capacity and quantization assumptions, energy anchors, charging anchors and efficiency assumptions, system boundary of the wallbox and the charging cases not observed in the prototype (23.1), wallbox assignment, initial values and activation of the energy model, comparison thresholds, optional AI. No accuracy statement without an independent reference.
 - **Preliminary analysis of a MyŠkoda trip export of the reference vehicle:** From the trips without charging: base consumption 17.7 kWh/100 km; start allowance 0.11 kWh plus 0.025 kWh per degree below 15 °C; auxiliary consumers about 0.23 kW; speed share and standby loss not detectable. Temperature was only approximated by long-term monthly means. In a month-by-month forward check, the model hit 75 % of the trip intervals compared with 69 % for distribution by distance and halved the systematic underestimation. For distribution in pseudo windows, B1 was better (88.7 % vs 85.1 % hits); by ENE-16, B3 would stay deactivated for this.
@@ -1245,7 +1454,7 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 | R-09 | 0.3 needs small linear and quadratic programs; pure Python solvers are work of their own, `numpy` is pinned by Core but is not a guaranteed dependency, `scipy` is not available | Before 0.3: evaluate the closed-form interval arithmetic for ENE-13, a small pure-Python solver for the few variables per window, or `numpy` as a declared requirement within Core's constraint; decision as a developer decision with tests | Before 0.3 |
 | R-10 | Monthly Home Assistant minor releases | D-26: support matrix per minor version, contract tests per minor version | Ongoing |
 | R-11 | No vehicle capture time: all times are Home Assistant times; the SoC may lag (ENE-22) | Accepted by GRD-04; intervals instead of points in Part B | Accepted |
-| R-12 | The recorder history of the reference installation covers only 14 days; data before the first installation is lost unless imported | HIS-03 (trip export) and optionally HIS-01; the retention can be raised by the owner before the first installation | Owner, before 0.1 |
+| R-12 | The recorder history of the reference installation covers only 14 days; data before the first installation is lost unless imported | HIS-03 (trip export) and HIS-05 (history import), both in 0.1.1; the retention can be raised by the owner before the import | Owner |
 | R-13 | Personal data could slip into the public repository (fixtures, logs, issues, measurement data) | GRD-06, SEC-06, T-SEC-04; raw measurements and exports stay outside the repository | Ongoing |
 | R-14 | Without a denylist the private-data check finds only generic patterns: pull requests from forks get no secret, an outdated secret misses new entries, and checkouts without the local `.private-denylist` pass real licence plates, charger IDs or zone names | F-14: CI fails without the secret except for pull requests from forks; the owner runs the check with the local denylist before every commit (`scripts/check.ps1`, git hook); pull requests from forks are checked locally before merging; the owner keeps the secret in step with the local file | Ongoing |
 
@@ -1270,6 +1479,8 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 | Context source | Vehicle-independent source at the hub (wallbox, outdoor temperature) |
 | Wallbox charging session / meter epoch | Connected energy increase at the wallbox counter / counter section between two resets |
 | Snapshot | Observation of the Home Assistant state machine at start or restart |
+| Imported state / imported trip / import run | State of the Home Assistant history or trip of the MyŠkoda export stored with its own provenance, never as an observation / one execution of an import (HIS-05, HIS-06) |
+| Boundary state | First interval of a history window that starts at the window start, because the state was set earlier; stored as `boundary`, never as a change (HIS-05) |
 | Commit | Successful database transaction under qualified storage assumptions |
 | Gap / coverage | Provable loss or uncertain end / period covered by sessions |
 | Primary database / projection | Authoritative SQLite file / replaceable evaluation result |
@@ -1297,6 +1508,15 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 - **AI:** [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs).
 
 ## 26 Change history
+
+**3.3 (2026-12-12)** – Implementation specification of the history import (0.1.1) merged into the specification and checked against the code; recorder 0.1 released and installed on R.
+
+- Header, 23.2: status after the release of 0.1 and 0.1.1; chapter 0: a merged implementation specification keeps only a reference.
+- Chapter 13: HIS-03 refined (upload only, addresses always discarded, rows without start odometer); new HIS-04 (schema 2 and migration), HIS-05 (Home Assistant history import), HIS-06 (MyŠkoda import), HIS-07 (consent "location including historical data"), HIS-08 (privacy of the import).
+- DBS-06 and the informative schema 2 (`migration_2.sql`); SRC-01: hub options menu.
+- Parameters PAR-24 to PAR-29; owner decisions F-15 to F-18; developer decisions D-28 to D-32; R-12 handling.
+- Tests: T-HIS-01 to T-HIS-03 refined, T-HIS-04 to T-HIS-06 new; release 0.1.1 in chapter 20.
+- 23.1: facts of the history interface and of the export format; glossary.
 
 **3.2 (2026-12-12)** – Findings of the technical prototype incorporated (23.1); no requirement for 0.1 changed in substance.
 
