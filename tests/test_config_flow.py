@@ -11,6 +11,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from custom_components.skoda_analytics.const import (
     CONF_CONSENTS,
     CONF_DB_UUID,
+    CONF_HISTORY_LOCATION,
     CONF_HUB_UUID,
     CONF_LABEL,
     CONF_TEMPERATURE,
@@ -199,7 +200,7 @@ async def test_vehicle_subentry(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "max_vehicles"
 
-    result = await entry.start_subentry_reconfigure_flow(hass, subentry.subentry_id)
+    result = await _settings(hass, entry, subentry.subentry_id)
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {CONF_LABEL: "Renamed", "standard": True, "activity": True}
     )
@@ -208,6 +209,72 @@ async def test_vehicle_subentry(hass: HomeAssistant) -> None:
     updated = entry.subentries[subentry.subentry_id]
     assert updated.data[CONF_LABEL] == "Renamed"
     assert updated.data[CONF_CONSENTS] == ["activity", "standard"]
+
+
+async def _settings(hass: HomeAssistant, entry, subentry_id: str):
+    result = await entry.start_subentry_reconfigure_flow(hass, subentry_id)
+    assert result["type"] is FlowResultType.MENU
+    return await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"next_step_id": "settings"}
+    )
+
+
+# The frontend always sends every field; omitted ones would get the defaults.
+_ALL_OFF = {
+    CONF_LABEL: "Synthetic A",
+    "standard": False,
+    "optional_charging_switch": False,
+    "activity": False,
+    "location": False,
+    "location_history": False,
+}
+
+
+async def test_history_location_consent(hass: HomeAssistant) -> None:
+    """T-HIS-05: needs location, revoked with it, changes no binding."""
+    car = add_skoda_vehicle(hass)
+    entry = await setup_hub(hass)
+    result = await _vehicle_flow(hass, entry, car.device_id, "Synthetic A")
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"standard": True, "location_history": True}
+    )
+    assert result["errors"] == {"base": "history_needs_location"}
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {"standard": True, "location": True, "location_history": True},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    await until(hass, lambda: entry.runtime_data.activated)
+    subentry = next(iter(entry.subentries.values()))
+    assert subentry.data[CONF_HISTORY_LOCATION] is True
+
+    runtime = entry.runtime_data
+    result = await _settings(hass, entry, subentry.subentry_id)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {**_ALL_OFF, "standard": True, "location": True},
+    )
+    await hass.async_block_till_done()
+    assert entry.subentries[subentry.subentry_id].data[CONF_HISTORY_LOCATION] is False
+    assert entry.runtime_data is runtime  # no reload, no binding change
+
+    async def settings(values: dict) -> dict:
+        result = await _settings(hass, entry, subentry.subentry_id)
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"], {**_ALL_OFF, "standard": True, **values}
+        )
+        await hass.async_block_till_done()
+        return result
+
+    await settings({"location": True, "location_history": True})
+    assert entry.subentries[subentry.subentry_id].data[CONF_HISTORY_LOCATION]
+    await settings({"location_history": True})  # revoking location revokes it
+    data = entry.subentries[subentry.subentry_id].data
+    assert data[CONF_HISTORY_LOCATION] is False
+    assert data[CONF_CONSENTS] == ["standard"]
+    result = await settings({"location_history": True})
+    assert result["errors"] == {"base": "history_needs_location"}
 
 
 async def test_reattach_known_vehicle(hass: HomeAssistant) -> None:

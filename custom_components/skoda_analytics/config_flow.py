@@ -2,7 +2,8 @@
 
 The hub flow creates the data set only after explicit confirmation or takes
 over an existing one (DBS-06); "Start over" renames an existing data set and
-deletes nothing (BAK-07).
+deletes nothing (BAK-07). The vehicle reconfiguration also imports the
+MyŠkoda trip export (HIS-06).
 """
 
 from __future__ import annotations
@@ -25,11 +26,13 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
+from homeassistant.util import dt as dt_util
 
 from .binding import bind_vehicle, context_entity_ok, is_skoda_device, propose_easee
 from .const import (
     CONF_CONSENTS,
     CONF_DEVICE_ID,
+    CONF_HISTORY_LOCATION,
     CONF_HUB_UUID,
     CONF_LABEL,
     CONF_TEMPERATURE,
@@ -42,6 +45,7 @@ from .const import (
 )
 from .roles import TEMPERATURE_ROLE, WALLBOX_ROLES, Consent
 from .runtime import db_path
+from .trips import Analysis, ParsedFile, TripFileError, analyse, parse, store
 
 _WALLBOX_DEVICE = "wallbox_device"
 _INCLUDE_WALLBOX = "include_wallbox"
@@ -51,6 +55,9 @@ _CONSENT_FIELDS = {
     "activity": Consent.ACTIVITY,
     "location": Consent.LOCATION,
 }
+_HISTORY_FIELD = "location_history"  # HIS-07
+_FILE = "file"
+_YES, _NO = "✓", "–"
 
 
 def _retire(path: Path) -> None:
@@ -273,11 +280,42 @@ class HubOptionsFlow(_ContextSteps, OptionsFlow):
         return self.async_create_entry(data=self._context)
 
 
-def _consent_schema(defaults: set[Consent]) -> dict[Any, Any]:
+def _consent_schema(defaults: set[Consent], history: bool) -> dict[Any, Any]:
     return {
-        vol.Optional(name, default=consent in defaults): selector.BooleanSelector()
-        for name, consent in _CONSENT_FIELDS.items()
+        **{
+            vol.Optional(name, default=consent in defaults): (
+                selector.BooleanSelector()
+            )
+            for name, consent in _CONSENT_FIELDS.items()
+        },
+        vol.Optional(_HISTORY_FIELD, default=history): selector.BooleanSelector(),
     }
+
+
+def _history(user_input: dict[str, Any], had_location: bool) -> bool | None:
+    """HIS-07: needs location; revoking location revokes it. None = error."""
+    wanted = bool(user_input.get(_HISTORY_FIELD))
+    if wanted and not user_input.get("location"):
+        return False if had_location else None
+    return wanted
+
+
+def _read_upload(hass: HomeAssistant, file_id: str, params: Any, tz: Any) -> Any:
+    """Read the uploaded export in an executor job; HA deletes it afterwards."""
+    from homeassistant.components.file_upload import (  # noqa: PLC0415
+        process_uploaded_file,
+    )
+
+    try:
+        with process_uploaded_file(hass, file_id) as path:
+            if path.stat().st_size > params.csv_max_bytes:
+                raise TripFileError("file_too_large")
+            data = path.read_bytes()
+    except ValueError:
+        raise TripFileError("upload_failed") from None
+    return parse(
+        data, tz, params.csv_max_bytes, params.csv_max_rows, params.odometer_tolerance
+    )
 
 
 def _consents(user_input: dict[str, Any]) -> list[str]:
@@ -290,6 +328,8 @@ class VehicleSubentryFlow(ConfigSubentryFlow):
     def __init__(self) -> None:
         self._vehicle: dict[str, Any] = {}
         self._orphans: dict[str, str] = {}
+        self._parsed: ParsedFile | None = None
+        self._analysis: Analysis | None = None
 
     def _runtime(self) -> Any:
         entry = self._get_entry()
@@ -406,11 +446,19 @@ class VehicleSubentryFlow(ConfigSubentryFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         """Show the detected roles and ask for consents (SRC-04, SRC-06)."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(
-                title=self._vehicle[CONF_LABEL],
-                data={**self._vehicle, CONF_CONSENTS: _consents(user_input)},
-            )
+            history = _history(user_input, had_location=False)
+            if history is not None:
+                return self.async_create_entry(
+                    title=self._vehicle[CONF_LABEL],
+                    data={
+                        **self._vehicle,
+                        CONF_CONSENTS: _consents(user_input),
+                        CONF_HISTORY_LOCATION: history,
+                    },
+                )
+            errors["base"] = "history_needs_location"
         preview = bind_vehicle(
             self.hass,
             self._vehicle[CONF_VEHICLE_ID],
@@ -419,36 +467,155 @@ class VehicleSubentryFlow(ConfigSubentryFlow):
         )
         return self.async_show_form(
             step_id="consents",
-            data_schema=vol.Schema(_consent_schema({Consent.STANDARD})),
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(_consent_schema({Consent.STANDARD}, history=False)),
+                user_input,
+            ),
             description_placeholders=_role_overview(preview),
+            errors=errors,
         )
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
+        """Vehicle settings or the import of the MyŠkoda trip export."""
+        return self.async_show_menu(
+            step_id="reconfigure", menu_options=["settings", "import_trips"]
+        )
+
+    async def async_step_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
         """Change label and consents; a revocation ends bindings (SEC-03)."""
         subentry = self._get_reconfigure_subentry()
-        if user_input is not None:
-            return self.async_update_and_abort(
-                self._get_entry(),
-                subentry,
-                title=user_input[CONF_LABEL],
-                data={
-                    **subentry.data,
-                    CONF_LABEL: user_input[CONF_LABEL],
-                    CONF_CONSENTS: _consents(user_input),
-                },
-            )
         current = {Consent(c) for c in subentry.data.get(CONF_CONSENTS, [])}
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            history = _history(user_input, Consent.LOCATION in current)
+            if history is not None:
+                return self.async_update_and_abort(
+                    self._get_entry(),
+                    subentry,
+                    title=user_input[CONF_LABEL],
+                    data={
+                        **subentry.data,
+                        CONF_LABEL: user_input[CONF_LABEL],
+                        CONF_CONSENTS: _consents(user_input),
+                        CONF_HISTORY_LOCATION: history,
+                    },
+                )
+            errors["base"] = "history_needs_location"
         schema = vol.Schema(
             {
                 vol.Required(CONF_LABEL, default=subentry.data[CONF_LABEL]): (
                     selector.TextSelector()
                 ),
-                **_consent_schema(current),
+                **_consent_schema(
+                    current, bool(subentry.data.get(CONF_HISTORY_LOCATION))
+                ),
             }
         )
-        return self.async_show_form(step_id="reconfigure", data_schema=schema)
+        return self.async_show_form(
+            step_id="settings",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input),
+            errors=errors,
+        )
+
+    async def async_step_import_trips(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Upload of the MyŠkoda trip export (HIS-06, F-17)."""
+        runtime = self._runtime()
+        if runtime is None:
+            return self.async_abort(reason="hub_not_ready")
+        if "file_upload" not in self.hass.config.components:
+            return self.async_abort(reason="upload_unavailable")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            params = runtime.params
+            tz = dt_util.get_default_time_zone()
+            vehicle_id = self._get_reconfigure_subentry().data[CONF_VEHICLE_ID]
+            try:
+                parsed = await self.hass.async_add_executor_job(
+                    _read_upload, self.hass, user_input[_FILE], params, tz
+                )
+            except TripFileError as err:
+                errors[_FILE] = err.reason
+            else:
+                self._parsed = parsed
+                self._analysis = await runtime.async_query(
+                    lambda db: analyse(
+                        db, vehicle_id, parsed, tz, params.odometer_tolerance
+                    )
+                )
+                if self._analysis.plausibility == "odometer_mismatch":
+                    return self.async_abort(reason="odometer_mismatch")
+                return await self.async_step_import_preview()
+        schema = vol.Schema(
+            {
+                vol.Required(_FILE): selector.FileSelector(
+                    selector.FileSelectorConfig(accept=".csv")
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="import_trips", data_schema=schema, errors=errors
+        )
+
+    async def async_step_import_preview(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Show counts and dates only (HIS-08); write on confirmation."""
+        assert self._parsed is not None and self._analysis is not None
+        parsed, analysis = self._parsed, self._analysis
+        subentry = self._get_reconfigure_subentry()
+        location = bool(subentry.data.get(CONF_HISTORY_LOCATION))
+        if user_input is not None:
+            runtime = self._runtime()
+            if runtime is None:
+                return self.async_abort(reason="hub_not_ready")
+            params = runtime.params
+            tz = dt_util.get_default_time_zone()
+            vehicle_id = subentry.data[CONF_VEHICLE_ID]
+            try:
+                result = await runtime.async_transaction(
+                    lambda db, session_no: store(
+                        db,
+                        session_no,
+                        vehicle_id,
+                        parsed,
+                        tz,
+                        params.odometer_tolerance,
+                        location,
+                    )
+                )
+            except TripFileError as err:
+                return self.async_abort(reason=err.reason)
+            return self.async_abort(
+                reason="trips_imported",
+                description_placeholders={
+                    "new": str(result.new),
+                    "duplicate": str(result.duplicate),
+                    "conflict": str(result.conflict),
+                },
+            )
+        return self.async_show_form(
+            step_id="import_preview",
+            data_schema=vol.Schema({}),
+            description_placeholders={
+                "new": str(analysis.new),
+                "duplicate": str(analysis.duplicate),
+                "conflict": str(analysis.conflict),
+                "rejected": str(sum(parsed.rejected.values())),
+                "incomplete": str(parsed.incomplete),
+                "flagged": str(parsed.flagged_times),
+                "first_day": analysis.first_day or _NO,
+                "last_day": analysis.last_day or _NO,
+                "checked": _YES if analysis.plausibility == "ok" else _NO,
+                "known_file": _YES if analysis.already_imported else _NO,
+                "coordinates": _YES if location else _NO,
+            },
+        )
 
 
 def _when(last: int | None) -> str:

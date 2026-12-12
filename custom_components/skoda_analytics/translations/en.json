@@ -110,10 +110,19 @@
             "standard": "Standard: core, charging, range and climate roles",
             "optional_charging_switch": "Optional: charging switch",
             "activity": "Activity context: doors, windows, lights, lock, parking position state",
-            "location": "Location: coordinates of the parking position"
+            "location": "Location: coordinates of the parking position",
+            "location_history": "Location including historical data: keep start and end coordinates of imported trips (needs Location)"
           }
         },
         "reconfigure": {
+          "title": "Vehicle",
+          "description": "Change the vehicle settings or import trips from the MyŠkoda app.",
+          "menu_options": {
+            "settings": "Label and consents",
+            "import_trips": "Import MyŠkoda trips"
+          }
+        },
+        "settings": {
           "title": "Vehicle",
           "description": "Change the label and the consents. A revoked consent ends the affected recording from now on; existing data is kept.",
           "data": {
@@ -121,18 +130,37 @@
             "standard": "Standard: core, charging, range and climate roles",
             "optional_charging_switch": "Optional: charging switch",
             "activity": "Activity context: doors, windows, lights, lock, parking position state",
-            "location": "Location: coordinates of the parking position"
+            "location": "Location: coordinates of the parking position",
+            "location_history": "Location including historical data: keep start and end coordinates of imported trips (needs Location)"
           }
+        },
+        "import_trips": {
+          "title": "Import MyŠkoda trips",
+          "description": "Export the trip statistics in the MyŠkoda app as a CSV file and upload it here. Addresses are always discarded; coordinates are kept only with the consent \"Location including historical data\". Nothing is written before you confirm the preview.",
+          "data": {
+            "file": "Trip export (CSV)"
+          }
+        },
+        "import_preview": {
+          "title": "Import preview",
+          "description": "New trips: {new}\nAlready imported: {duplicate}\nConflicts (the first data stays): {conflict}\nRejected rows: {rejected}\nRows without start odometer: {incomplete}\nTimes at a clock change (marked): {flagged}\nPeriod: {first_day} to {last_day}\nChecked against the vehicle's odometer: {checked}\nThis file was imported before: {known_file}\nCoordinates kept: {coordinates}\n\nSubmit to import."
         }
       },
       "error": {
         "not_skoda": "This device does not belong to the Škoda integration.",
-        "already_bound": "This Škoda vehicle is already attached to another vehicle."
+        "already_bound": "This Škoda vehicle is already attached to another vehicle.",
+        "history_needs_location": "\"Location including historical data\" needs the Location consent.",
+        "unknown_format": "Unknown file format. Only the English CSV trip export of the MyŠkoda app is supported.",
+        "file_too_large": "The file is too large.",
+        "upload_failed": "The upload failed. Try again."
       },
       "abort": {
         "hub_not_ready": "The hub is not recording yet. Try again in a moment.",
         "max_vehicles": "At most two vehicles are supported.",
-        "reconfigure_successful": "The vehicle was updated."
+        "reconfigure_successful": "The vehicle was updated.",
+        "odometer_mismatch": "The odometer values do not fit this vehicle. Nothing was imported.",
+        "trips_imported": "Import finished: {new} new trips, {duplicate} already imported, {conflict} conflicts.",
+        "upload_unavailable": "File upload is not available in this Home Assistant installation."
       }
     }
   },

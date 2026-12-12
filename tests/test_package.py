@@ -31,7 +31,7 @@ def test_manifest() -> None:
     assert manifest["domain"] == "skoda_analytics"
     assert manifest["requirements"] == []
     assert manifest["dependencies"] == []
-    assert manifest["after_dependencies"] == ["skoda"]
+    assert manifest["after_dependencies"] == ["file_upload", "recorder", "skoda"]
     assert manifest["iot_class"] == "calculated"
     assert manifest["config_flow"] is True
     assert manifest["integration_type"] == "hub"

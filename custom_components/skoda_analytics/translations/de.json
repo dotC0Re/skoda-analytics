@@ -110,10 +110,19 @@
             "standard": "Standard: Kern-, Lade-, Reichweiten- und Klimarollen",
             "optional_charging_switch": "Optional: Ladeschalter",
             "activity": "Aktivitätskontext: Türen, Fenster, Licht, Schloss, Zustand der Parkposition",
-            "location": "Standort: Koordinaten der Parkposition"
+            "location": "Standort: Koordinaten der Parkposition",
+            "location_history": "Standort inklusive historischer Daten: Start- und Zielkoordinaten importierter Fahrten behalten (braucht Standort)"
           }
         },
         "reconfigure": {
+          "title": "Fahrzeug",
+          "description": "Ändere die Einstellungen des Fahrzeugs oder importiere Fahrten aus der MyŠkoda-App.",
+          "menu_options": {
+            "settings": "Bezeichnung und Einwilligungen",
+            "import_trips": "MyŠkoda-Fahrten importieren"
+          }
+        },
+        "settings": {
           "title": "Fahrzeug",
           "description": "Ändere Bezeichnung und Einwilligungen. Eine widerrufene Einwilligung beendet die betroffene Aufzeichnung ab jetzt; vorhandene Daten bleiben erhalten.",
           "data": {
@@ -121,18 +130,37 @@
             "standard": "Standard: Kern-, Lade-, Reichweiten- und Klimarollen",
             "optional_charging_switch": "Optional: Ladeschalter",
             "activity": "Aktivitätskontext: Türen, Fenster, Licht, Schloss, Zustand der Parkposition",
-            "location": "Standort: Koordinaten der Parkposition"
+            "location": "Standort: Koordinaten der Parkposition",
+            "location_history": "Standort inklusive historischer Daten: Start- und Zielkoordinaten importierter Fahrten behalten (braucht Standort)"
           }
+        },
+        "import_trips": {
+          "title": "MyŠkoda-Fahrten importieren",
+          "description": "Exportiere die Fahrtenstatistik in der MyŠkoda-App als CSV-Datei und lade sie hier hoch. Adressen werden immer verworfen; Koordinaten bleiben nur mit der Einwilligung „Standort inklusive historischer Daten“. Geschrieben wird erst, wenn du die Vorschau bestätigst.",
+          "data": {
+            "file": "Fahrtenexport (CSV)"
+          }
+        },
+        "import_preview": {
+          "title": "Vorschau des Imports",
+          "description": "Neue Fahrten: {new}\nBereits importiert: {duplicate}\nKonflikte (die ersten Daten bleiben): {conflict}\nAbgelehnte Zeilen: {rejected}\nZeilen ohne Start-Kilometerstand: {incomplete}\nZeiten an einer Zeitumstellung (markiert): {flagged}\nZeitraum: {first_day} bis {last_day}\nMit dem Kilometerstand des Fahrzeugs abgeglichen: {checked}\nDiese Datei wurde schon importiert: {known_file}\nKoordinaten bleiben erhalten: {coordinates}\n\nAbsenden, um zu importieren."
         }
       },
       "error": {
         "not_skoda": "Dieses Gerät gehört nicht zur Škoda-Integration.",
-        "already_bound": "Dieses Škoda-Fahrzeug ist bereits an ein anderes Fahrzeug angebunden."
+        "already_bound": "Dieses Škoda-Fahrzeug ist bereits an ein anderes Fahrzeug angebunden.",
+        "history_needs_location": "„Standort inklusive historischer Daten“ braucht die Einwilligung Standort.",
+        "unknown_format": "Unbekanntes Dateiformat. Unterstützt wird nur der englische CSV-Fahrtenexport der MyŠkoda-App.",
+        "file_too_large": "Die Datei ist zu groß.",
+        "upload_failed": "Das Hochladen ist fehlgeschlagen. Versuche es erneut."
       },
       "abort": {
         "hub_not_ready": "Der Hub zeichnet noch nicht auf. Versuche es gleich noch einmal.",
         "max_vehicles": "Es werden höchstens zwei Fahrzeuge unterstützt.",
-        "reconfigure_successful": "Das Fahrzeug wurde aktualisiert."
+        "reconfigure_successful": "Das Fahrzeug wurde aktualisiert.",
+        "odometer_mismatch": "Die Kilometerstände passen nicht zu diesem Fahrzeug. Es wurde nichts importiert.",
+        "trips_imported": "Import abgeschlossen: {new} neue Fahrten, {duplicate} bereits importiert, {conflict} Konflikte.",
+        "upload_unavailable": "Das Hochladen von Dateien ist in dieser Home-Assistant-Installation nicht verfügbar."
       }
     }
   },
