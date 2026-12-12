@@ -280,10 +280,23 @@ class HubOptionsFlow(_ContextSteps, OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Context sources or the history import."""
+        """Context sources, the history import or a rebuild of the evaluation."""
         return self.async_show_menu(
-            step_id="init", menu_options=["context", "import_history"]
+            step_id="init",
+            menu_options=["context", "import_history", "rebuild_evaluation"],
         )
+
+    async def async_step_rebuild_evaluation(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """ANA-05: raise the generation and recalculate everything (D-35)."""
+        runtime = self._runtime()
+        if runtime is None:
+            return self.async_abort(reason="hub_not_ready")
+        if user_input is None:
+            return self.async_show_form(step_id="rebuild_evaluation")
+        await runtime.evaluator.async_rebuild()
+        return self.async_abort(reason="evaluation_rebuilding")
 
     async def _async_done(self) -> ConfigFlowResult:
         return self.async_create_entry(data=self._context)

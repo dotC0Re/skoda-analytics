@@ -68,10 +68,11 @@
       },
       "init": {
         "title": "Škoda Analytics",
-        "description": "Change the context sources or import the Home Assistant history.",
+        "description": "Change the context sources, import the Home Assistant history or rebuild the evaluation.",
         "menu_options": {
           "context": "Context sources",
-          "import_history": "Import Home Assistant history"
+          "import_history": "Import Home Assistant history",
+          "rebuild_evaluation": "Rebuild evaluation"
         }
       },
       "import_history": {
@@ -85,6 +86,10 @@
       "import_history_preview": {
         "title": "Import preview",
         "description": "Vehicle roles: {vehicle}\nContext roles: {context}\nSkipped roles: {skipped}\nPeriod: {start} to {end}\n\nSubmit to start the import. Recording continues meanwhile."
+      },
+      "rebuild_evaluation": {
+        "title": "Rebuild evaluation",
+        "description": "Trips and charging are recalculated from all recorded and imported data. Recording continues; the sensors show the old values until the rebuild is published."
       }
     },
     "error": {
@@ -100,7 +105,8 @@
       "recorder_unavailable": "The Home Assistant recorder is not available.",
       "history_failed": "The import stopped with an error. Windows already written are kept; start it again to continue.",
       "history_imported": "Import finished: {roles} roles, {imported} states imported ({matched} also in the own recording), {duplicate} already imported, {conflict} conflicts.",
-      "history_partial": "Import finished with partial coverage (more states than Home Assistant returns in the smallest window): {roles} roles, {imported} states imported, {duplicate} already imported, {conflict} conflicts."
+      "history_partial": "Import finished with partial coverage (more states than Home Assistant returns in the smallest window): {roles} roles, {imported} states imported, {duplicate} already imported, {conflict} conflicts.",
+      "evaluation_rebuilding": "The evaluation is being rebuilt. The sensors update when it is published."
     }
   },
   "config_subentries": {
@@ -221,6 +227,374 @@
           "stale": "Stale",
           "unavailable": "Unavailable",
           "unbound": "Unbound"
+        }
+      },
+      "known_distance": {
+        "name": "Known distance",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          }
+        }
+      },
+      "known_distance_day": {
+        "name": "Known distance today",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "previous_start": {
+            "name": "Previous period start"
+          },
+          "uncertain": {
+            "name": "Uncertain"
+          },
+          "imported_distance": {
+            "name": "Imported distance"
+          }
+        }
+      },
+      "known_distance_week": {
+        "name": "Known distance this week",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "previous_start": {
+            "name": "Previous period start"
+          },
+          "uncertain": {
+            "name": "Uncertain"
+          },
+          "imported_distance": {
+            "name": "Imported distance"
+          }
+        }
+      },
+      "known_distance_month": {
+        "name": "Known distance this month",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "previous_start": {
+            "name": "Previous period start"
+          },
+          "uncertain": {
+            "name": "Uncertain"
+          },
+          "imported_distance": {
+            "name": "Imported distance"
+          }
+        }
+      },
+      "known_distance_year": {
+        "name": "Known distance this year",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "previous_start": {
+            "name": "Previous period start"
+          },
+          "uncertain": {
+            "name": "Uncertain"
+          },
+          "imported_distance": {
+            "name": "Imported distance"
+          }
+        }
+      },
+      "unexplained_distance": {
+        "name": "Unexplained distance",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          }
+        }
+      },
+      "unexplained_distance_day": {
+        "name": "Unexplained distance today",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "previous_start": {
+            "name": "Previous period start"
+          },
+          "uncertain": {
+            "name": "Uncertain"
+          },
+          "imported_distance": {
+            "name": "Imported distance"
+          }
+        }
+      },
+      "unexplained_distance_week": {
+        "name": "Unexplained distance this week",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "previous_start": {
+            "name": "Previous period start"
+          },
+          "uncertain": {
+            "name": "Uncertain"
+          },
+          "imported_distance": {
+            "name": "Imported distance"
+          }
+        }
+      },
+      "unexplained_distance_month": {
+        "name": "Unexplained distance this month",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "previous_start": {
+            "name": "Previous period start"
+          },
+          "uncertain": {
+            "name": "Uncertain"
+          },
+          "imported_distance": {
+            "name": "Imported distance"
+          }
+        }
+      },
+      "unexplained_distance_year": {
+        "name": "Unexplained distance this year",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "previous_start": {
+            "name": "Previous period start"
+          },
+          "uncertain": {
+            "name": "Uncertain"
+          },
+          "imported_distance": {
+            "name": "Imported distance"
+          }
+        }
+      },
+      "detected_sections": {
+        "name": "Detected trips",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          }
+        }
+      },
+      "detected_sections_day": {
+        "name": "Detected trips today",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "previous_start": {
+            "name": "Previous period start"
+          },
+          "uncertain": {
+            "name": "Uncertain"
+          },
+          "imported_distance": {
+            "name": "Imported distance"
+          }
+        }
+      },
+      "detected_sections_week": {
+        "name": "Detected trips this week",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "previous_start": {
+            "name": "Previous period start"
+          },
+          "uncertain": {
+            "name": "Uncertain"
+          },
+          "imported_distance": {
+            "name": "Imported distance"
+          }
+        }
+      },
+      "detected_sections_month": {
+        "name": "Detected trips this month",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "previous_start": {
+            "name": "Previous period start"
+          },
+          "uncertain": {
+            "name": "Uncertain"
+          },
+          "imported_distance": {
+            "name": "Imported distance"
+          }
+        }
+      },
+      "detected_sections_year": {
+        "name": "Detected trips this year",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "previous_start": {
+            "name": "Previous period start"
+          },
+          "uncertain": {
+            "name": "Uncertain"
+          },
+          "imported_distance": {
+            "name": "Imported distance"
+          }
+        }
+      },
+      "last_trip": {
+        "name": "Last trip",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          }
         }
       }
     }

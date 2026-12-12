@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.skoda_analytics.evaluation import compute, invalidate, publish
 from custom_components.skoda_analytics.evidence import (
@@ -78,3 +79,37 @@ async def test_runs_publish_and_discard(hass: HomeAssistant) -> None:
     meta = dict(await rows(hass, entry, "SELECT key, value FROM meta"))
     assert meta["generation"] == "2" and meta["eval_invalid_from"] == ""
     assert await rows(hass, entry, "SELECT count(*) FROM eval_run") == [(1,)]
+
+
+async def test_domain_sensors(hass: HomeAssistant) -> None:
+    """ANA-06, ANA-07: totals, last trip and period sensors per vehicle."""
+    car = add_skoda_vehicle(hass)
+    entry = await setup_hub(hass, [vehicle(car.device_id)])
+    runtime = entry.runtime_data
+    vehicle_id = next(iter(runtime.vehicle_subentries())).data["vehicle_id"]
+    registry = er.async_get(hass)
+
+    def state(key: str):
+        entity_id = registry.async_get_entity_id(
+            "sensor", "skoda_analytics", f"{vehicle_id}_{key}"
+        )
+        return hass.states.get(entity_id)
+
+    await until(hass, lambda: runtime.evaluator.view == "current")
+    assert float(state("known_distance").state) == 0.0  # evidence, no movement
+    mileage = car.entity_ids[("sensor", "mileage")]
+    start = float(hass.states.get(mileage).state)
+    for value in (start + 1, start + 2):  # within max_speed plus one unit
+        hass.states.async_set(mileage, str(value), {"unit_of_measurement": "km"})
+        await flushed(hass, entry)
+    runtime.evaluator.async_schedule()  # instead of waiting for the debounce
+    await until(hass, lambda: state("known_distance").state == "2.0")
+
+    known = state("known_distance")
+    assert known.attributes["unit_of_measurement"] == "km"
+    assert known.attributes["view"] == "current"
+    month = state("known_distance_month")
+    assert month.state != "unknown" and month.attributes["last_reset"]
+    assert "previous" in month.attributes
+    assert state("detected_sections_year") is not None
+    assert state("last_trip") is not None

@@ -68,10 +68,11 @@
       },
       "init": {
         "title": "Škoda Analytics",
-        "description": "Ändere die Kontextquellen oder importiere den Home-Assistant-Verlauf.",
+        "description": "Kontextquellen ändern, den Home-Assistant-Verlauf importieren oder die Auswertung neu aufbauen.",
         "menu_options": {
           "context": "Kontextquellen",
-          "import_history": "Home-Assistant-Verlauf importieren"
+          "import_history": "Home-Assistant-Verlauf importieren",
+          "rebuild_evaluation": "Auswertung neu aufbauen"
         }
       },
       "import_history": {
@@ -85,6 +86,10 @@
       "import_history_preview": {
         "title": "Vorschau des Imports",
         "description": "Fahrzeugrollen: {vehicle}\nKontextrollen: {context}\nÜbersprungene Rollen: {skipped}\nZeitraum: {start} bis {end}\n\nAbsenden, um den Import zu starten. Die Aufzeichnung läuft währenddessen weiter."
+      },
+      "rebuild_evaluation": {
+        "title": "Auswertung neu aufbauen",
+        "description": "Fahrten und Laden werden aus allen aufgezeichneten und importierten Daten neu berechnet. Die Aufzeichnung läuft weiter; die Sensoren zeigen die bisherigen Werte, bis der Neuaufbau veröffentlicht ist."
       }
     },
     "error": {
@@ -100,7 +105,8 @@
       "recorder_unavailable": "Der Recorder von Home Assistant ist nicht verfügbar.",
       "history_failed": "Der Import wurde mit einem Fehler beendet. Bereits geschriebene Zeitfenster bleiben erhalten; starte ihn erneut, um fortzusetzen.",
       "history_imported": "Import abgeschlossen: {roles} Rollen, {imported} Zustände importiert ({matched} auch in der eigenen Aufzeichnung), {duplicate} bereits importiert, {conflict} Konflikte.",
-      "history_partial": "Import mit teilweiser Abdeckung abgeschlossen (mehr Zustände, als Home Assistant im kleinsten Zeitfenster liefert): {roles} Rollen, {imported} Zustände importiert, {duplicate} bereits importiert, {conflict} Konflikte."
+      "history_partial": "Import mit teilweiser Abdeckung abgeschlossen (mehr Zustände, als Home Assistant im kleinsten Zeitfenster liefert): {roles} Rollen, {imported} Zustände importiert, {duplicate} bereits importiert, {conflict} Konflikte.",
+      "evaluation_rebuilding": "Die Auswertung wird neu aufgebaut. Die Sensoren aktualisieren sich bei der Veröffentlichung."
     }
   },
   "config_subentries": {
@@ -221,6 +227,374 @@
           "stale": "Veraltet",
           "unavailable": "Nicht verfügbar",
           "unbound": "Nicht gebunden"
+        }
+      },
+      "known_distance": {
+        "name": "Bekannte Strecke",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          }
+        }
+      },
+      "known_distance_day": {
+        "name": "Bekannte Strecke heute",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "previous_start": {
+            "name": "Beginn des vorherigen Zeitraums"
+          },
+          "uncertain": {
+            "name": "Unsicher"
+          },
+          "imported_distance": {
+            "name": "Importierte Strecke"
+          }
+        }
+      },
+      "known_distance_week": {
+        "name": "Bekannte Strecke diese Woche",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "previous_start": {
+            "name": "Beginn des vorherigen Zeitraums"
+          },
+          "uncertain": {
+            "name": "Unsicher"
+          },
+          "imported_distance": {
+            "name": "Importierte Strecke"
+          }
+        }
+      },
+      "known_distance_month": {
+        "name": "Bekannte Strecke diesen Monat",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "previous_start": {
+            "name": "Beginn des vorherigen Zeitraums"
+          },
+          "uncertain": {
+            "name": "Unsicher"
+          },
+          "imported_distance": {
+            "name": "Importierte Strecke"
+          }
+        }
+      },
+      "known_distance_year": {
+        "name": "Bekannte Strecke dieses Jahr",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "previous_start": {
+            "name": "Beginn des vorherigen Zeitraums"
+          },
+          "uncertain": {
+            "name": "Unsicher"
+          },
+          "imported_distance": {
+            "name": "Importierte Strecke"
+          }
+        }
+      },
+      "unexplained_distance": {
+        "name": "Ungeklärte Strecke",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          }
+        }
+      },
+      "unexplained_distance_day": {
+        "name": "Ungeklärte Strecke heute",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "previous_start": {
+            "name": "Beginn des vorherigen Zeitraums"
+          },
+          "uncertain": {
+            "name": "Unsicher"
+          },
+          "imported_distance": {
+            "name": "Importierte Strecke"
+          }
+        }
+      },
+      "unexplained_distance_week": {
+        "name": "Ungeklärte Strecke diese Woche",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "previous_start": {
+            "name": "Beginn des vorherigen Zeitraums"
+          },
+          "uncertain": {
+            "name": "Unsicher"
+          },
+          "imported_distance": {
+            "name": "Importierte Strecke"
+          }
+        }
+      },
+      "unexplained_distance_month": {
+        "name": "Ungeklärte Strecke diesen Monat",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "previous_start": {
+            "name": "Beginn des vorherigen Zeitraums"
+          },
+          "uncertain": {
+            "name": "Unsicher"
+          },
+          "imported_distance": {
+            "name": "Importierte Strecke"
+          }
+        }
+      },
+      "unexplained_distance_year": {
+        "name": "Ungeklärte Strecke dieses Jahr",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "previous_start": {
+            "name": "Beginn des vorherigen Zeitraums"
+          },
+          "uncertain": {
+            "name": "Unsicher"
+          },
+          "imported_distance": {
+            "name": "Importierte Strecke"
+          }
+        }
+      },
+      "detected_sections": {
+        "name": "Erkannte Fahrten",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          }
+        }
+      },
+      "detected_sections_day": {
+        "name": "Erkannte Fahrten heute",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "previous_start": {
+            "name": "Beginn des vorherigen Zeitraums"
+          },
+          "uncertain": {
+            "name": "Unsicher"
+          },
+          "imported_distance": {
+            "name": "Importierte Strecke"
+          }
+        }
+      },
+      "detected_sections_week": {
+        "name": "Erkannte Fahrten diese Woche",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "previous_start": {
+            "name": "Beginn des vorherigen Zeitraums"
+          },
+          "uncertain": {
+            "name": "Unsicher"
+          },
+          "imported_distance": {
+            "name": "Importierte Strecke"
+          }
+        }
+      },
+      "detected_sections_month": {
+        "name": "Erkannte Fahrten diesen Monat",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "previous_start": {
+            "name": "Beginn des vorherigen Zeitraums"
+          },
+          "uncertain": {
+            "name": "Unsicher"
+          },
+          "imported_distance": {
+            "name": "Importierte Strecke"
+          }
+        }
+      },
+      "detected_sections_year": {
+        "name": "Erkannte Fahrten dieses Jahr",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "previous_start": {
+            "name": "Beginn des vorherigen Zeitraums"
+          },
+          "uncertain": {
+            "name": "Unsicher"
+          },
+          "imported_distance": {
+            "name": "Importierte Strecke"
+          }
+        }
+      },
+      "last_trip": {
+        "name": "Letzte Fahrt",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          }
         }
       }
     }
