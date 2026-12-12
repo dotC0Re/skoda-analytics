@@ -1,0 +1,124 @@
+"""Load test T-TRP-08: a full rebuild of a synthetic year (ANA-05, QAS-03).
+
+Not part of the default run (marker `load`); run it with
+`scripts/check.ps1 -m load -s` before a release.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
+
+from custom_components.skoda_analytics import backup, evaluation, evidence
+from custom_components.skoda_analytics.const import CONF_WALLBOX, DOMAIN
+from custom_components.skoda_analytics.runtime import db_path
+
+from .conftest import flushed, rows, setup_hub, until, vehicle
+from .synthetic import VIN_B, add_easee_charger, add_skoda_vehicle
+from .synthetic_year import fill_year
+
+pytestmark = pytest.mark.load
+
+
+async def test_rebuild_of_a_year(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    issue_registry: ir.IssueRegistry,
+) -> None:
+    """No stall or loss during a rebuild with a burst and a backup pause."""
+    a = add_skoda_vehicle(hass)
+    b = add_skoda_vehicle(hass, VIN_B, "synthetic_b")
+    charger = add_easee_charger(hass)
+    registry = er.async_get(hass)
+
+    def reg_id(key: str) -> str:
+        return registry.async_get(charger.entity_ids[("sensor", key)]).id
+
+    wallbox = {
+        "wallbox_energy_total": reg_id("lifetime_energy"),
+        "wallbox_session_energy": reg_id("session_energy"),
+        "wallbox_power": reg_id("power"),
+        "wallbox_status": reg_id("status"),
+    }
+    entry = await setup_hub(
+        hass,
+        [vehicle(a.device_id), vehicle(b.device_id, "Synthetic B")],
+        options={CONF_WALLBOX: wallbox},
+    )
+    await flushed(hass, entry)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    started = time.monotonic()
+    driven = await hass.async_add_executor_job(fill_year, db_path(hass))
+    filled = time.monotonic() - started
+
+    pages: list[int] = []
+    for name in ("read_own_page", "read_imported_page", "read_trips_page"):
+        original = getattr(evidence, name)
+
+        def spy(*args: Any, _original=original, **kwargs: Any) -> list:
+            result = _original(*args, **kwargs)
+            pages.append(len(result))
+            return result
+
+        monkeypatch.setattr(evidence, name, spy)
+    publications: list[float] = []
+    original_publish = evaluation.publish
+
+    def publish(*args: Any) -> Any:
+        begin = time.monotonic()
+        result = original_publish(*args)
+        publications.append(time.monotonic() - begin)
+        return result
+
+    monkeypatch.setattr(evaluation, "publish", publish)
+
+    started = time.monotonic()
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    runtime = entry.runtime_data
+    await until(hass, lambda: runtime.activated, 30)
+    await until(hass, lambda: runtime.evaluator.view == "rebuilding", 30)
+    mileage = a.entity_ids[("sensor", "mileage")]
+    for value in range(500):  # a burst during the rebuild
+        hass.states.async_set(mileage, str(20_000 + value))
+    await backup.async_pre_backup(hass)
+    await asyncio.sleep(1)
+    await backup.async_post_backup(hass)
+    await until(hass, lambda: runtime.evaluator.published_run > 0, 900)
+    rebuilt = time.monotonic() - started
+    await flushed(hass, entry)
+
+    status = runtime.writer.status
+    assert status.lost == 0 and runtime.capture.dropped == 0
+    assert (DOMAIN, "write_stall") not in issue_registry.issues
+    assert runtime.monitor.error_reason is None
+    page_rows = runtime.params.eval_page_rows
+    assert pages and max(pages) <= page_rows
+    assert publications and len(publications) <= 2  # a discarded run may repeat
+    segments = await rows(
+        hass,
+        entry,
+        "SELECT vehicle_id, sum(odo_end - odo_start), count(*) FROM segment"
+        " WHERE source = 'own' GROUP BY vehicle_id ORDER BY vehicle_id",
+    )
+    observations = await rows(hass, entry, "SELECT count(*) FROM observation")
+    charges = await rows(
+        hass,
+        entry,
+        "SELECT vehicle_id, kind, site, count(*) FROM charging_segment"
+        " GROUP BY 1, 2, 3",
+    )
+    print(  # noqa: T201 - the measurement is the point of this test
+        f"\nT-TRP-08: {observations[0][0]} observations, fill {filled:.0f} s,"
+        f" rebuild {rebuilt:.0f} s, {len(pages)} read jobs (max {max(pages)}),"
+        f" publication {max(publications):.1f} s, segments {segments},"
+        f" charging {charges}"
+    )
+    for vehicle_id, distance, _count in segments:
+        # the burst adds one implausible jump to vehicle A, nothing else
+        assert distance >= driven[vehicle_id]
