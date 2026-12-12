@@ -11,16 +11,37 @@ where the project stands and what comes next; it repeats no requirements.
 | Technical prototype | Chapter 12, procedure: in place P events, binding by role key, SQLite, writer and backup hooks with synthetic data; on R read-only through the API the role inventory (T-SRC-03), report intervals and peak rates, behaviour during charging, SoC lag after parking, Easee cadence and counter behaviour | Done |
 | Recorder 0.1 | Vertical slice config flow → capture → writer → database → status → backup hooks; all 0.1 tests of place P (chapter 20) | Done |
 | First installation on R | Only after all 0.1 tests of place P and T-SRC-03, with the owner's approval (F-12, F-13, QAS-06); T-BAK-01 and the R parts of the 0.1 tests | Done on 2026-12-12 except T-BAK-01 |
-| Own operation | At least `pilot_observation` (PAR-22); T-QAS-02 | **Next** |
+| Own operation | At least `pilot_observation` (PAR-22); T-QAS-02 | Running since 2026-12-12 |
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
-| 0.1.x | History import (chapter 13) | Optional |
+| 0.1.x | History import (chapter 13) | **Next**, in parallel to own operation |
 | 0.2 | Trips and charging (chapter 15) | Later |
 | 0.3 | Energy and SoC (chapter 16); decide R-09 first | Later |
 | 0.4 | Logbook and corrections (chapter 17) | Later |
 | 0.5 | Statistics (chapter 18) | Later |
 | 1.0 | Business criteria, unattended own operation (T-GRD-01) | Later |
 
-## Next step: own operation
+## Next step: history import 0.1.x
+
+Pulled forward by the owner on 2026-12-12; own operation continues in
+parallel (see deviations). Part B requires an implementation specification
+refined on real data before any code (chapter 0), so the order is:
+
+1. Real data, read-only and aggregated: the Home Assistant history of the
+   bound roles on R (coverage, rates per window, attributes, truncation
+   risk), and the format of a MyŠkoda trip export provided by the owner.
+   Raw data and the export stay outside the repository.
+2. Implementation specification `docs/spec-0.1.x.md`: schema 2 and its
+   migration (DBS-06), storage of imported history and trips, the import
+   path in the UI (HIS-03), windows and limits (HIS-02), tests T-HIS-01..03.
+3. Implementation in small steps, all T-HIS tests of place P, migration test
+   on a copy of a realistic data set.
+4. Release and update on R with the owner's approval (QAS-06), after a
+   current backup, outside the nightly backup window and charging sessions.
+
+Until then the Home Assistant retention on R (14 days, R-12) limits what can
+still be imported; raising it is the owner's decision (HIS-01).
+
+## First installation on R
 
 Release 0.1.0 was installed on R on 2026-12-12 through the built-in
 marketplace, with the owner's approval (F-12). The R parts of the 0.1 tests,
@@ -173,4 +194,4 @@ repository.
 
 | Topic | Deviation | Reason |
 |---|---|---|
-| – | None at present. The use of `pytest-homeassistant` instead of a generator script, recorded here during phase 0, is covered by D-21 since specification 3.1. | – |
+| Phase order | 0.1.x (history import) starts during own operation, before `pilot_observation` has passed | Owner decision of 2026-12-12: history that Home Assistant purges cannot be recovered later; own operation is not affected because recording runs independently of any import (HIS-01) |
