@@ -18,7 +18,7 @@ from custom_components.skoda_analytics import history
 from custom_components.skoda_analytics.db import now_us
 from custom_components.skoda_analytics.history import async_import, plan
 
-from .conftest import flushed, rows, setup_hub, vehicle
+from .conftest import flushed, rows, setup_hub, until, vehicle
 from .synthetic import add_skoda_vehicle
 
 MILEAGE = ("sensor", "mileage")
@@ -103,9 +103,10 @@ async def test_boundaries_coordinates_and_limits(
 
     set_params(import_window=3600.0, import_window_min=3600.0)
     assert await hass.config_entries.async_reload(entry.entry_id)
+    await until(hass, lambda: entry.runtime_data.activated)
     await flushed(hass, entry)
-    status, _ = await _run(hass, entry, start + 1)  # new period: new run
-    assert status == "partial"
+    status, counts = await _run(hass, entry, start + 1)  # new period: new run
+    assert counts["roles"] > 0 and status == "partial"
     runs = await rows(hass, entry, "SELECT status FROM import_run ORDER BY run_id")
     assert runs == [("done",), ("partial",)]
 
