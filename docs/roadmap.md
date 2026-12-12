@@ -13,7 +13,7 @@ where the project stands and what comes next; it repeats no requirements.
 | First installation on R | Only after all 0.1 tests of place P and T-SRC-03, with the owner's approval (F-12, F-13, QAS-06); T-BAK-01 and the R parts of the 0.1 tests | Done on 2026-12-12 except T-BAK-01 |
 | Own operation | At least `pilot_observation` (PAR-22); T-QAS-02 | Running since 2026-12-12 |
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
-| 0.1.x | History import (chapter 13) | 0.1.1 released; update on R **next** |
+| 0.1.x | History import (chapter 13) | 0.1.2 released (0.1.1 plus a privacy fix); update on R **next** |
 | 0.2 | Trips and charging (chapter 15) | Draft implementation specification [`spec-0.2.md`](spec-0.2.md); waiting for the owner decisions F-19 to F-25 |
 | 0.3 | Energy and SoC (chapter 16); decide R-09 first | Later |
 | 0.4 | Logbook and corrections (chapter 17) | Later |

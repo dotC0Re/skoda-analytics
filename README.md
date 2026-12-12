@@ -4,12 +4,12 @@ A custom integration for Home Assistant that passively records the data of
 the official Škoda integration and of a wallbox into a local SQLite database,
 as the basis for a logbook, energy and charging analysis and statistics.
 
-**Status:** Recorder 0.1.1, a pilot release for the owner's own installation.
+**Status:** Recorder 0.1.2, a pilot release for the owner's own installation.
 It records vehicle, wallbox and outdoor temperature messages and imports the
 Home Assistant history and the MyŠkoda trip export; there are no analyses
 yet. Not yet recommended for general use.
 
-Importing history (0.1.1):
+Importing history (since 0.1.1):
 
 - MyŠkoda trips: in the MyŠkoda app export the trip statistics as CSV, then
   in Home Assistant open the hub → the vehicle → reconfigure → "Import
@@ -19,7 +19,7 @@ Importing history (0.1.1):
   Home Assistant keeps no attributes in this history, so it contains no
   coordinates; days it has purged cannot be recovered.
 
-Release 0.1.1 migrates the data set to schema 2. Take a Home Assistant backup
+Release 0.1.1 and later migrate a data set of 0.1.0 to schema 2. Take a Home Assistant backup
 before the update: going back to 0.1.0 needs that backup.
 
 Deleting recorded data: [docs/offline-deletion.md](docs/offline-deletion.md)
