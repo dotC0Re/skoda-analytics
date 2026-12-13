@@ -6,7 +6,7 @@
 | **Date** | 2026-12-12 |
 | **Refines** | Chapter 15 (TRP-01 to TRP-05), ANA-01 to ANA-04 of chapter 14, STA-01 as far as the period sensors need it, and T-TRP-01 to T-TRP-04 and T-ANA-01 to T-ANA-03 of `specification.md` 3.3 |
 | **Release** | 0.2.0: first evaluation; second schema change (schema 3) |
-| **Status** | Approved by the owner on 2026-12-12 with the owner decisions F-19 to F-25 (section 2). Binding for the 0.2 implementation. Where this document and `specification.md` differ, this document wins for 0.2, and the difference is listed in section 10. |
+| **Status** | Approved by the owner on 2026-12-12 with the owner decisions F-19 to F-25, extended on 2026-12-13 by F-26 to F-30 (section 2). Binding for the 0.2 implementation. Where this document and `specification.md` differ, this document wins for 0.2, and the difference is listed in section 10. |
 
 Release 0.2 builds the first replaceable evaluation (ANA-01) on top of the
 recorded observations and the imported evidence of 0.1.x: odometer segments,
@@ -60,6 +60,16 @@ technical prototype (`roadmap.md`, 23.1) still hold and are not repeated.
 | F-23 | Which domain sensors in 0.2 (ANA-04: "per day/week/month/year/total where suitable") | Totals and the last trip, and in addition per day, week, month and year (against the recommendation to leave periods to 0.5) | ANA-06, ANA-07 |
 | F-24 | Release charging segments in 0.2 although only one session has been observed? | Yes, with the unobserved values marked "unverified" in the mappings, after a read-only check on R of the home sessions recorded until then (at least three, at least one with unplugging) | TRP-11, TRP-12, T-TRP-09 |
 | F-25 | Pilot reference for the validation (TRP-03) | The MyŠkoda export: the integration computes the comparison on R and shows rates in the diagnostics; the owner imports a fresh export after `pilot_observation` | TRP-14 |
+
+Decided on 2026-12-13 after an independent review of the specification and the architecture:
+
+| ID | Question | Decision (2026-12-13) | Affects |
+|---|---|---|---|
+| F-26 | Release 0.2.0 with runs that read the whole history? | No: only once a run reads a bounded range (D-39, ANA-05 scope); measured with the real reporting policy `all` (T-TRP-08) | ANA-05, T-TRP-08 |
+| F-27 | Fewer than three home sessions with an unplugging by `pilot_observation`? | The check T-TRP-09 and the release wait until they are observed; charging is not released unchecked | F-24, T-TRP-09 |
+| F-28 | A section whose start interval crosses a period boundary | It counts in the period of its upper start bound and is marked: its distance also appears in `uncertain_distance` and `uncertain_sections` of that period | ANA-07 |
+| F-29 | A persistent odometer regression (instrument cluster replaced, another vehicle on the same entry) | A new chain of the same vehicle: the segment key contains the chain (D-38) | TRP-08, D-38 |
+| F-30 | A persistently failing evaluation | A repair issue `evaluation_failed` with the reason code, removed by the next published run | ANA-05 |
 
 ## 3 Developer decisions
 

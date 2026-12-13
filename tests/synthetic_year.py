@@ -4,8 +4,8 @@ Writes observations directly into a data set while no hub runs (the test
 unloads the hub first). Deterministic: the same seed gives the same rows.
 Vehicle A drives twice a day and charges at the wallbox every third night;
 vehicle B drives once a day and charges elsewhere (DC) once a week. The
-vehicles poll every 301 s; mileage is observed on every poll, every other
-role on change (as with the report policy `changes_heartbeat`).
+vehicles poll every 301 s and every vehicle role is observed on every poll
+(report policy `all`, SRC-12); the wallbox roles only on change.
 """
 
 from __future__ import annotations
@@ -72,6 +72,12 @@ def _vehicle(
 ) -> float:
     """Simulate one vehicle; return the driven distance in km."""
     mileage, soc, driven = 10_000.0, 80.0, 0.0
+    state = {
+        "binary_sensor.charging_cable": "off",
+        "sensor.charging_state": "connect_cable",
+        "sensor.charging_power": 0.0,
+        "sensor.charge_type": charge,
+    }
     trips: set[int] = set()
     for day in range(days):
         for n in range(trips_per_day):
@@ -90,14 +96,12 @@ def _vehicle(
             mileage += 4
             driven += 4
             soc = max(soc - 1, 5)
-            w.change(roles["sensor.battery_percentage"], at, soc)
-            w.change(roles["sensor.remaining_electric_range"], at, soc * 4)
         plug = (day in charge_nights and hour >= 22) or (
             day - 1 in charge_nights and hour < 6
         )
         if plug != connected:
             connected = plug
-            w.change(roles["binary_sensor.charging_cable"], at, "on" if plug else "off")
+            state["binary_sensor.charging_cable"] = "on" if plug else "off"
             if wallbox and charge == "ac":
                 status = "awaiting_start" if plug else "disconnected"
                 w.change(wallbox["wallbox_status"], at, status)
@@ -105,27 +109,27 @@ def _vehicle(
         now_charging = connected and soc < 80
         if now_charging != charging:
             charging = now_charging
-            state = "charging" if charging else "ready_for_charging"
+            cs = "charging" if charging else "ready_for_charging"
             if not connected:
-                state = "connect_cable"
-            w.change(roles["sensor.charging_state"], at, state)
-            w.change(roles["sensor.charging_power"], at, 11.0 if charging else 0.0)
-            if charging:
-                w.change(roles["sensor.charge_type"], at, charge)
+                cs = "connect_cable"
+            state["sensor.charging_state"] = cs
+            state["sensor.charging_power"] = 11.0 if charging else 0.0
             if wallbox and charge == "ac" and connected:
                 status = "charging" if charging else "completed"
                 w.change(wallbox["wallbox_status"], at, status)
         if charging:
             soc = min(soc + 1, 80)
-            w.change(roles["sensor.battery_percentage"], at, soc)
-            w.change(roles["sensor.remaining_electric_range"], at, soc * 4)
             if wallbox and charge == "ac":
                 session_energy += 0.8
                 w.observe(wallbox["wallbox_power"], at, 11.0)
                 w.change(wallbox["wallbox_session_energy"], at, session_energy)
         elif wallbox and charge == "ac" and poll % 12 == 0:
             w.change(wallbox["wallbox_power"], at, 0.0)
-        w.observe(roles["sensor.mileage"], at, mileage)
+        state["sensor.battery_percentage"] = soc
+        state["sensor.remaining_electric_range"] = soc * 4
+        state["sensor.mileage"] = mileage
+        for role, value in state.items():  # policy `all`: every role every poll
+            w.observe(roles[role], at, value)
         if len(w.rows) > 50_000:
             w.flush()
     w.flush()

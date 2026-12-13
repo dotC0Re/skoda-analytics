@@ -7,6 +7,7 @@ Not part of the default run (marker `load`); run it with
 from __future__ import annotations
 
 import asyncio
+import resource
 import time
 from typing import Any
 
@@ -56,6 +57,7 @@ async def test_rebuild_of_a_year(
     started = time.monotonic()
     driven = await hass.async_add_executor_job(fill_year, db_path(hass))
     filled = time.monotonic() - started
+    rss_before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
     pages: list[int] = []
     for name in ("read_own_page", "read_imported_page", "read_trips_page"):
@@ -91,7 +93,18 @@ async def test_rebuild_of_a_year(
     await backup.async_post_backup(hass)
     await until(hass, lambda: runtime.evaluator.published_run > 0, 900)
     rebuilt = time.monotonic() - started
+    rss_rebuild = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - rss_before
     await flushed(hass, entry)
+    rebuild_rows = sum(pages)
+
+    # The next run is incremental: it must read a bounded range (D-39, F-26).
+    pages.clear()
+    published = runtime.evaluator.published_run
+    started = time.monotonic()
+    runtime.evaluator.async_schedule()
+    await until(hass, lambda: runtime.evaluator.published_run > published, 900)
+    incremental = time.monotonic() - started
+    incremental_rows = sum(pages)
 
     status = runtime.writer.status
     assert status.lost == 0 and runtime.capture.dropped == 0
@@ -99,7 +112,7 @@ async def test_rebuild_of_a_year(
     assert runtime.monitor.error_reason is None
     page_rows = runtime.params.eval_page_rows
     assert pages and max(pages) <= page_rows
-    assert publications and len(publications) <= 2  # a discarded run may repeat
+    assert publications and len(publications) <= 3  # a discarded run may repeat
     segments = await rows(
         hass,
         entry,
@@ -115,7 +128,9 @@ async def test_rebuild_of_a_year(
     )
     print(  # noqa: T201 - the measurement is the point of this test
         f"\nT-TRP-08: {observations[0][0]} observations, fill {filled:.0f} s,"
-        f" rebuild {rebuilt:.0f} s, {len(pages)} read jobs (max {max(pages)}),"
+        f" rebuild {rebuilt:.0f} s with {rebuild_rows} rows read,"
+        f" peak memory +{rss_rebuild // 1024} MiB,"
+        f" incremental run {incremental:.1f} s with {incremental_rows} rows read,"
         f" publication {max(publications):.1f} s, segments {segments},"
         f" charging {charges}"
     )
