@@ -80,7 +80,7 @@ Decided on 2026-12-13 after an independent review of the specification and the a
 | D-35 | The restore generation is a counter in `meta` (`generation`), raised by the migration to schema 3, by the documented offline deletion and by a rebuild request. A restore needs no detection | The evaluation tables are restored together with their inputs, so a restored file is consistent; sensors are always derived from the published tables at start |
 | D-36 | One run evaluates all vehicles and the wallbox together | Linking a wallbox session needs the charging segments of all vehicles (ENE-11) |
 | D-37 | Movement evidence is the mileage alone; departure evidence is a change of range or SoC before the first mileage change; charging and a connected cable are parking evidence. Lock, doors, windows, trunk, bonnet, lights, climate and tracker are not used in 0.2 | Section 1: the activity roles showed no signal around trips; the tracker has no real data yet; zone names are sensitive |
-| D-38 | A movement or unallocated segment is identified by (vehicle, unit, odometer start value); a charging segment or wallbox session by its first evidence (sequence or import ID) | Odometer ranges of a vehicle are disjoint, so the key is stable across recalculations with unchanged evidence (T-ANA-03, later LOG-03) |
+| D-38 | A movement or unallocated segment is identified by (vehicle, unit, chain, odometer start value); a charging segment or wallbox session by its first evidence (sequence or import ID) | Odometer ranges of one chain are disjoint, so the key is stable across recalculations with unchanged evidence (T-ANA-03, later LOG-03); a persistent regression starts a new chain (F-29), imported MyŠkoda segments form the chain `myskoda` |
 | D-39 | Incremental runs recompute only the tail after the consolidation point; late inputs mark a range invalid, which a rebuild recomputes in bounded read jobs. Runs pause while an import runs | TRP-03: bounded recalculation windows; an import commits window by window and would otherwise discard every run |
 | D-40 | The vehicle charging state is interpreted by a versioned mapping like the wallbox status (D-23) | The enum may gain values with the Škoda integration (R-02); raw values stay unchanged |
 | D-41 | 0.2 links wallbox sessions to vehicle charging segments and uses the link for boundaries only; `W` and its assignment are 0.3 | TRP-04 needs the refinement now; ENE-11 is part of the energy release |
@@ -108,8 +108,8 @@ Decided on 2026-12-13 after an independent review of the specification and the a
 **TRP-08 Odometer chain and quarantine [TRP-01]**
 
 - Per vehicle and epoch the accepted values form a non-decreasing chain. Every increase between consecutive accepted values belongs to exactly one segment (TRP-09); segments are disjoint and cover the chain from its first to its last value without a hole.
-- **Regression:** a value below the last accepted one goes into quarantine (finding `odometer_regression`, state `quarantined`). If a later value returns to at least the accepted level, the lower values are outliers (state `resolved`). If the lower level persists for `PAR-31 quarantine_confirm`, the finding becomes a `conflict`, and the chain continues from the new level without negative distance.
-- **Implausible jump:** an increase greater than `PAR-32 max_speed` times the time since the previous value was first observed, plus one unit, goes into quarantine (`odometer_jump`). If later values continue from the higher level, the increase is accepted as an `unallocated` segment (distance known, time not placeable). If they return to the old level, it is an outlier.
+- **Regression:** a value below the last accepted one goes into quarantine (finding `odometer_regression`, state `quarantined`). If a later value returns to at least the accepted level, the lower values are outliers (state `resolved`). If the lower level persists for `PAR-31 quarantine_confirm`, the finding becomes a `conflict`, and a new chain of the same vehicle starts at the new level without negative distance (F-29). A chain is named by the evidence key of its first value (`chain`).
+- **Implausible jump:** an increase greater than `PAR-32 max_speed` times the time since the previous value was first observed plus `PAR-36 boundary_lag` (the vehicle reports with a lag, so one poll may carry the distance of a longer time), plus one unit, goes into quarantine (`odometer_jump`). If later values continue from the higher level, the increase is accepted as an `unallocated` segment (distance known, time not placeable). If they return to the old level, it is an outlier.
 - Quarantined values are re-evaluated on every run; they are never deleted and never produce a trip.
 - **Known distance** = last minus first accepted value, summed over epochs = assigned distance (`candidate_trip` and `combined_segment`) + unexplained distance (`unallocated`). Manual corrections do not exist before 0.4.
 
@@ -184,12 +184,12 @@ Decided on 2026-12-13 after an independent review of the specification and the a
 - **Input state** of a run: (`generation`, upper sequence, highest import run, configuration hash). The configuration hash covers the algorithm version, the parameter values of section 6, both mapping versions and the set of bindings read. A change of the hash marks everything invalid (full rebuild); the time zone is not part of it, because segments are stored in UTC and periods are formed only for the sensors (ANA-07).
 - **Triggers:** a `changed` observation of a read role (after `PAR-44 eval_debounce`), a periodic tick every `PAR-47 eval_interval`, the end of an import run, a binding change, the start of the hub after the start snapshot, and "Rebuild evaluation" in the hub options (raises `generation`). The timer only triggers processing.
 - **Scope:**
-  - Incremental: from the start of the oldest segment that is not consolidated, or from `eval_invalid_from` if that is later.
-  - Rebuild: from the start of the last consolidated segment that ends before `eval_invalid_from`, or from the beginning for `all`.
+  - Bounded run: from a cutoff `C`, at most `PAR-37 consolidate_after` before the newest evidence of the published run and not after `eval_invalid_from`, moved back before the upper start bound of every published row that is not consolidated (or carries `soc_provisional`), that begins before `C` and ends at or after it, and of every quarantined finding; a charging segment and its wallbox session move together. Each published row thus either ends before `C` and stays, or begins at or after `C` and is computed again. The run reads raw evidence from `C − 2 h` (covering the departure window, the merge gap and the spike span) plus, per binding, the last row and the last row with a value before it; it takes the settled movement sections from the published rows (with their raw bounds before a narrowing) and reads the MyŠkoda trips in full. The result equals that of a run over all evidence (T-TRP-08).
+  - Rebuild: everything, when nothing is published, `eval_invalid_from` is `all`, or the generation or the configuration hash differs from the published run.
 - **Reads:** only rows with `seq` ≤ upper sequence and import runs ≤ the highest included and not `running`; in read jobs of at most `eval_page_rows` rows through the writer (D-33), each its own short read, by the index (`binding_id`, `seq`). No read transaction spans two jobs.
 - **Exclusion:** at most one run at a time; no run starts while an import runs (it is triggered at its end); read jobs and the publication wait during a confirmed backup pause (BAK-02). Recording keeps priority: the writer runs a read job only between batches.
 - **Publication:** one writer transaction that checks that `generation`, `eval_published_run` and `eval_invalid_count` are unchanged since the run read them. Then it replaces all evaluation rows of the scope, inserts the run, sets `eval_published_run` and clears `eval_invalid_from` if the scope covered it. On a mismatch the result is discarded and the run is scheduled again; an old generation is never published.
-- **Invalidation:** an import run, a binding change or a rebuild request sets `eval_invalid_from` to the earliest affected time (or `all`) and raises `eval_invalid_count`, in the same transaction as its own data where it writes any.
+- **Invalidation:** an import run, a binding change or a rebuild request sets `eval_invalid_from` to the earliest affected time (an import: its earliest imported state or trip start not yet included; a rebuild request: `all`) and raises `eval_invalid_count`, in the same transaction as its own data where it writes any.
 - **View state** per installation: `current`, `outdated` (relevant inputs beyond the published run for longer than two `eval_interval`, or an invalid range pending), `rebuilding` or `failed`. A failed run logs only its reason code, retries with `PAR-07 retry_backoff` and leaves the published view and the recording untouched.
 - **Reproducibility:** the same input state gives identical rows (deterministic order, no wall clock in the results).
 
@@ -232,7 +232,8 @@ CREATE TABLE eval_run (
   upper_seq     INTEGER NOT NULL,
   upper_import  INTEGER,                      -- highest import_run included
   config_hash   TEXT NOT NULL,
-  scope_from    INTEGER,                      -- µs UTC; NULL = everything
+  scope_from    INTEGER,                      -- µs UTC: cutoff C; NULL = everything
+  as_of         INTEGER NOT NULL,             -- newest evidence time read
   started_at    INTEGER NOT NULL, published_at INTEGER NOT NULL,
   counts        TEXT NOT NULL DEFAULT '{}'    -- canonical JSON, incl. TRP-14 rates
 ) STRICT;
@@ -245,14 +246,18 @@ CREATE TABLE segment (                        -- odometer segments (TRP-08, TRP-
   state         TEXT NOT NULL CHECK (state IN ('open','provisional','consolidated','revised')),
   source        TEXT NOT NULL CHECK (source IN ('own','ha_history','myskoda')),
   unit          TEXT NOT NULL,
+  chain         TEXT NOT NULL,                -- F-29: evidence key of the chain's first value
   odo_start     REAL NOT NULL, odo_end REAL NOT NULL,
   start_lo      INTEGER, start_hi INTEGER NOT NULL, start_basis TEXT NOT NULL,
   end_lo        INTEGER, end_hi   INTEGER,        end_basis   TEXT,
   soc_start     INTEGER, soc_end INTEGER, soc_after INTEGER,
   flags         INTEGER NOT NULL DEFAULT 0,
   evidence      TEXT NOT NULL,                -- canonical JSON: seq and import IDs of the boundaries
+  first_increase_at INTEGER NOT NULL, last_increase_at INTEGER NOT NULL,
+  departure_at  INTEGER,
+  raw_bounds    TEXT,                         -- bounds before a MyŠkoda narrowing (bounded runs)
   CHECK (odo_end > odo_start),
-  UNIQUE (vehicle_id, unit, odo_start)        -- D-38
+  UNIQUE (vehicle_id, unit, chain, odo_start) -- D-38
 ) STRICT;
 
 CREATE TABLE wallbox_session (
@@ -317,12 +322,12 @@ These values move into chapter 11 of `specification.md` with the next document v
 
 | ID | Name | Initial value | Basis | Used in |
 |---|---|---|---|---|
-| PAR-30 | `obs_max_interval` | 15 min | Three polls; observations arrive every 301 s | TRP-07 |
+| PAR-30 | `obs_max_interval` | 20 min | Three polls of 301 s plus jitter (15 min would miss three polls by seconds) | TRP-07 |
 | PAR-31 | `quarantine_confirm` | 24 h | Regressions never observed; long enough for several polls and restarts | TRP-08 |
 | PAR-32 | `max_speed` | 250 km/h | Physical upper bound | TRP-08 |
 | PAR-33 | `park_min` | 30 min | Changes within a movement at most about 20 min apart, parking at least about half an hour | TRP-09 |
 | PAR-34 | `unallocated_after` | 24 h | A combined segment longer than a day cannot be placed on a day (TRP-03) | TRP-09 |
-| PAR-35 | `departure_window` | 15 min | Departure reports came one to three polls before the first increase | TRP-09 |
+| PAR-35 | `departure_window` | 20 min | Departure reports came one to three polls before the first increase; three polls of 301 s exceed 15 min | TRP-09 |
 | PAR-36 | `boundary_lag` | 10 min | Reports 2–6 min after the app's start and end, at most about one poll | TRP-09 |
 | PAR-37 | `consolidate_after` | 24 h | Own late data arrives within a poll; imports invalidate explicitly | TRP-09, ANA-05 |
 | PAR-38 | `soc_spike_jump` | 10 points | No spike observed; drops of at most 3 points per change | TRP-10 |
@@ -349,7 +354,7 @@ All test data is synthetic (GRD-06). A generator in `tests/` drives simulated ve
 | T-TRP-05 | TRP-06, DBS-06 | Data sets of schema 1 and 2 produced by the 0.1.0 and 0.1.x code paths; migration; fault injected inside it; `user_version` 4 | Older rows identical, `integrity_check` ok, first run is a full rebuild; after a fault the file is unchanged; version 4 refused without writing; the 0.1.x startup check refuses 3 |
 | T-TRP-06 | TRP-13, TRP-14 | MyŠkoda journeys with stops over own recording, before own recording and overlapping imported history; 0 km trip; app trip contradicting own odometer values; synthetic reference with known splits and merges | Precedence as in TRP-07; links without double counting; narrowing only for unambiguous links (F-21); `source_mismatch`; validation rates equal the known ones |
 | T-TRP-07 | TRP-15, D-43 | Runs with all paths; diagnostics; the offline deletion paths on a schema-3 data set | No time, distance, odometer or SoC value in logs, diagnostics or repair issues; deletion leaves `integrity_check` and `foreign_key_check` passing and the next start rebuilds |
-| T-TRP-08 | ANA-05, QAS-03 | Full rebuild of a synthetic year for two vehicles and a wallbox while a burst is recorded and a backup pause occurs | No stall (`write_stall`), no loss; each read job within `eval_page_rows`; one publication transaction; no blocking-call report |
+| T-TRP-08 | ANA-05, QAS-03 | Full rebuild of a synthetic year for two vehicles and a wallbox with the reporting policies of the roles while a burst is recorded and a backup pause occurs; then a bounded run; days appended one by one with a bounded run each | No stall (`write_stall`), no loss; each read job within `eval_page_rows`; one publication transaction; no blocking-call report; the bounded run reads days, not the year; the appended runs give the same rows as a rebuild |
 | T-TRP-09 | F-19, F-24, F-25, section 6 | R, read-only, after `pilot_observation` and before the release: the rules of TRP-09 to TRP-12 against the recorder history and a fresh export (aggregated, in the scratchpad), including at least three home sessions with an unplugging. After the installation: diagnostics | Parameters confirmed or changed with a note in this document; after installation view `current` and the TRP-14 rates in the diagnostics |
 | T-ANA-01 | ANA-01, ANA-05 | Recalculation during recording, during an import and during a backup pause; generation, published run or invalidation changed while a run computes; restart in the middle of a rebuild | Consistent publication or a discarded run that is scheduled again; recording unaffected; no publication from an old generation |
 | T-ANA-02 | ANA-02, ANA-03, ANA-05 | The same input state twice; changed parameter value or mapping version; changed time zone | Identical rows; a new configuration hash triggers a full rebuild; the time zone changes no row, only the period sensors are recomputed |

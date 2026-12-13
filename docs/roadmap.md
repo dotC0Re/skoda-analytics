@@ -33,7 +33,9 @@ Home Assistant history through the UI is up to the owner.
    chain and movement sections, charging segments and wallbox sessions,
    MyŠkoda link and validation rates, evaluation runs and publication,
    domain and period sensors, the rebuild option, offline deletion and
-   diagnostics, load test T-TRP-08.
+   diagnostics, bounded evaluation runs (F-26), load test T-TRP-08 (a
+   synthetic year with the reporting policies of the roles, about 1.47
+   million observations: rebuild 12 s and about 540 MiB, bounded run 0.6 s).
 2. Next, after `pilot_observation` (2026-12-26, F-19): read-only check on R
    (T-TRP-09) against the recorded weeks and a fresh MyŠkoda export, with at
    least three home charging sessions including an unplugging (F-24).
@@ -201,4 +203,3 @@ repository.
 | Topic | Deviation | Reason |
 |---|---|---|
 | Phase order | 0.1.x (history import) starts during own operation, before `pilot_observation` has passed | Owner decision of 2026-12-12: history that Home Assistant purges cannot be recovered later; own operation is not affected because recording runs independently of any import (HIS-01) |
-| Evaluation scope (0.2, D-39) | Every evaluation run reads all evidence and replaces all evaluation rows; bounded incremental reads are not built | The stable segment keys (D-38) make the result equal to an incremental run. T-TRP-08 (place P, 2026-12-12): a synthetic year for two vehicles and a wallbox, about 235,000 observations, rebuilds in about 4 s with 59 read jobs of at most 5,000 rows, during a burst and a backup pause, without stall or loss |

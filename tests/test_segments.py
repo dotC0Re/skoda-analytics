@@ -226,8 +226,21 @@ def test_regression_outlier_and_conflict() -> None:
     assert _classes(result) == [(CANDIDATE_TRIP, 4), (CANDIDATE_TRIP, 4)]
     assert result.known_distance == {"km": 8}
 
+    # F-29: back to an earlier level, the same odometer values again; the
+    # new chain keeps the segment keys apart.
+    car = Car().park(3).drive(2).park(12)
+    car.odo = 1000
+    car.park(300).drive(2).park(12)
+    first, second = car.run().segments
+    assert (first.odo_start, second.odo_start) == (1000, 1000)
+    assert first.chain != second.chain
+
 
 def test_implausible_jump() -> None:
+    # PAR-36: the vehicle reports with a lag, so one poll may carry more
+    # than `max_speed` over the poll interval alone (review M2).
+    fast = Car().park(3).drive(1, km=30).park(12).run()
+    assert _classes(fast) == [(CANDIDATE_TRIP, 30)] and not fast.findings
     outlier = Car().park(3).poll(value=1500).park(3).drive(2).park(12).run()
     assert _classes(outlier) == [(CANDIDATE_TRIP, 4)]
     assert [(f.kind, f.state) for f in outlier.findings] == [(ODOMETER_JUMP, RESOLVED)]
