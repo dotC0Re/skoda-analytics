@@ -39,9 +39,9 @@ Home Assistant history through the UI is up to the owner.
 2. Next, after `pilot_observation` (2026-12-26, F-19): read-only check on R
    (T-TRP-09) against the recorded weeks and a fresh MyŠkoda export, with at
    least three home charging sessions including an unplugging (F-24).
-   Open point for it: `site = elsewhere` needs a continuously observed
-   wallbox (TRP-11); with wallbox roles reported on change only, charging
-   away from home stays `unknown`.
+   To check there: silence of the wallbox roles counts as an unchanged
+   state (TRP-07), which makes `site = elsewhere` possible; the check
+   confirms that the wallbox reports `unavailable` when it fails.
 3. Release 0.2.0, then the update on R with the owner's approval after a
    current backup (QAS-06), then the read-only checks of step 13 of the
    specification.

@@ -131,12 +131,29 @@ def test_dc_elsewhere_needs_continuous_wallbox_observation():
     )
     (seg,) = run([v], covered).segments
     assert (seg.charge_type, seg.site) == ("dc", "elsewhere")
-    # A coverage gap in the wallbox over the segment: unknown.
-    gappy = WallboxInput(  # five polls apart: more than obs_max_interval
-        status=series(["disconnected"], start=0) + series(["disconnected"], start=5)
+    # Reported on change only: silence within a recording session is an
+    # unchanged state (review N2); a restart or `unavailable` is a gap.
+    silent = WallboxInput(status=series(["disconnected", *[None] * 4, "disconnected"]))
+    assert run([v], silent).segments[0].site == "elsewhere"
+    restart = WallboxInput(
+        status=series(["disconnected"]) + series(["disconnected"], start=5, session=2)
     )
-    assert run([v], gappy).segments[0].site == "unknown"
+    assert run([v], restart).segments[0].site == "unknown"
+    outage = WallboxInput(status=series(["disconnected", None, "unavailable"]))
+    assert run([v], outage).segments[0].site == "unknown"
     assert run([v], None).segments[0].site == "unknown"
+
+
+def test_wallbox_session_survives_silence_while_charging():
+    """Review N2: a constant power is not reported; one session, no gap."""
+    quiet = [None] * 12  # an hour without any wallbox message
+    wb = WallboxInput(
+        status=series(["disconnected", "charging", *quiet, "disconnected"]),
+        power=series([0, 11, *quiet, 0], num=True),
+    )
+    (sess,) = run([], wb).sessions
+    assert not sess.flags & (ChargeFlag.COVERAGE_GAP | ChargeFlag.INTERRUPTED)
+    assert (sess.connected_at, sess.disconnected_at) == (at(1), at(14))
 
 
 def test_interruption_merge_rule():

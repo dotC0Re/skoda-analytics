@@ -275,9 +275,12 @@ class _Poll:
     seq: int
     session: int
     imported: bool
+    changes: bool = False  # from roles reported on change only (wallbox)
 
 
-def _polls(items: Iterable[tuple[Sample, Activity]]) -> list[_Poll]:
+def _polls(
+    items: Iterable[tuple[Sample, Activity]], changes: bool = False
+) -> list[_Poll]:
     """Cluster classified samples of several roles into polls."""
     ordered = sorted(items, key=lambda x: (x[0].t, x[0].seq))
     clusters: list[list[tuple[Sample, Activity]]] = []
@@ -298,18 +301,26 @@ def _polls(items: Iterable[tuple[Sample, Activity]]) -> list[_Poll]:
                 first.seq,
                 cluster[0][0].session,
                 any(s.imported for s, _ in cluster),
+                changes,
             )
         )
     return polls
 
 
 def _continuous(a: _Poll, b: _Poll, p: ChargingParams) -> bool:
-    """Continuous observation of two adjacent polls (TRP-07)."""
+    """Continuous observation of two adjacent polls (TRP-07).
+
+    Roles reported on change only (`changes_heartbeat`, the wallbox) are
+    silent while nothing changes: within one recording session silence is
+    an unchanged state, not a gap (review N2). A failed source reports
+    `unavailable` (unknown) and a restart starts a new session; both end
+    continuous observation.
+    """
     return (
         Activity.UNKNOWN not in (a.act, b.act)
         and not (a.imported or b.imported)
         and a.session == b.session
-        and b.t - a.t <= p.obs_max_interval
+        and (b.t - a.t <= p.obs_max_interval or (a.changes and b.changes))
     )
 
 
@@ -343,7 +354,8 @@ def _groups(polls: list[_Poll], p: ChargingParams) -> list[tuple[int, int, int]]
         if groups:
             j = groups[-1][1]
             between = polls[j + 1 : i]
-            if poll.t - polls[j].t < p.charge_merge_gap and all(
+            silent = not between and _continuous(polls[j], poll, p)
+            if (silent or poll.t - polls[j].t < p.charge_merge_gap) and all(
                 b.act in (Activity.CONNECTED, Activity.UNKNOWN) for b in between
             ):
                 if any(b.act == Activity.CONNECTED for b in between):
@@ -605,7 +617,8 @@ def _vehicle_segments(
 def _wallbox_polls(w: WallboxInput) -> list[_Poll]:
     return _polls(
         [(s, map_wallbox_status(s.text)) for s in w.status]
-        + [(s, _power_activity(s)) for s in w.power]
+        + [(s, _power_activity(s)) for s in w.power],
+        changes=True,
     )
 
 
