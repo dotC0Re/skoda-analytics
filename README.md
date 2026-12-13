@@ -24,6 +24,17 @@ before the update: going back to 0.1.0 needs that backup.
 
 Deleting recorded data: [docs/offline-deletion.md](docs/offline-deletion.md)
 
+Notifications (optional): the blueprint
+[`status_notify.yaml`](blueprints/automation/skoda_analytics/status_notify.yaml)
+sends a notification through any notification action once the recorder or a
+vehicle has needed attention for 30 minutes; a normal backup pause raises
+none. Import it in Home Assistant under Settings → Automations & scenes →
+Blueprints → Import blueprint with the URL
+`https://github.com/dotC0Re/skoda-analytics/blob/main/blueprints/automation/skoda_analytics/status_notify.yaml`,
+then create an automation from it with the hub's recording status, the
+vehicles' source statuses and the notification action. Without it, repair
+issues stay passive.
+
 - Specification: [docs/specification.md](docs/specification.md)
 - Roadmap: [docs/roadmap.md](docs/roadmap.md)
 - Supported versions: [docs/support-matrix.md](docs/support-matrix.md)

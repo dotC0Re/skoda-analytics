@@ -626,7 +626,7 @@ No warning only because a value is constant. The prototype confirmed that the Š
 - Home Assistant automation blueprint, imported once by the user through its URL from the public repository; runs independently of the recorder; uses a freely chosen existing notification action; no companion app required.
 - Monitors both status entities including a missing state and `unknown`/`unavailable` after a start or reload grace period.
 - Normal `backup_paused` phases alone raise no alarm; real faults and the repair issues from BAK-03/04 do.
-- Notifies once after `PAR-20 blueprint_wait`, also after a Home Assistant start and through a periodic check; resets on recovery.
+- Notifies once after `PAR-20 blueprint_wait`, also after a Home Assistant start and through a periodic check; resets on recovery. Implemented as a template trigger with `for` (fires once per fault episode, rechecked every minute); a fault already present at a start or an automation reload, which a template trigger does not fire for, is notified when it lasts the waiting time. Faults: hub status other than `recording` and `backup_paused` (including unknown or missing), `action_needed`, or a vehicle status other than `ok`.
 - Home Assistant backup sensors are monitored separately through a native automation if needed. Without an active automation, repair issues stay passive. No warning on a complete Home Assistant failure.
 
 ## 10 Privacy and security
