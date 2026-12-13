@@ -41,7 +41,14 @@ Home Assistant history through the UI is up to the owner.
    least three home charging sessions including an unplugging (F-24).
    To check there: silence of the wallbox roles counts as an unchanged
    state (TRP-07), which makes `site = elsewhere` possible; the check
-   confirms that the wallbox reports `unavailable` when it fails.
+   confirms that the wallbox reports `unavailable` when it fails. Also: does
+   the vehicle ever report the final SoC of a charge after its first
+   observation not charging? The end SoC (TRP-11) takes the highest value up
+   to and including that observation; in the two sessions observed so far the
+   final value came with it. If it comes later, the window grows by
+   `soc_lag`, but not up to the departure: a rise while parked without
+   charging evidence is a hidden charge (TRP-10), and a drop after charging
+   must not count.
 3. Release 0.2.0, then the update on R with the owner's approval after a
    current backup (QAS-06), then the read-only checks of step 13 of the
    specification.
