@@ -28,7 +28,7 @@
 |---|---|---|---|
 | Requirement | `ARE-NN` | `WRT-03` | One area code (three letters) per chapter, numbered with two digits |
 | Test | `T-ARE-NN` | `T-WRT-03` | Code of the area mainly tested; numbers independent of requirement numbers |
-| Parameter | `PAR-NN` + name | `PAR-09 backup_pause_max` | All initial values only in chapter 11 |
+| Parameter | `PAR-NN` + name | `PAR-09 backup_pause_max` | All initial values of released functions only in chapter 11. A Part B chapter may name provisional values in its text; the implementation specification of its release turns them into parameters, and they move into chapter 11 with the merge after the release |
 | Owner decision | `F-NN` | `F-01` | Confirmed by the owner (22.1); marked [F-NN] in the text |
 | Developer decision | `D-NN` | `D-04` | Made, justified, revisable; marked [D-NN] |
 | Risk | `R-NN` | `R-01` | Known risk with its handling (23.3) |
@@ -683,6 +683,7 @@ All values are initial values, calibrated in tests or operation; changes are doc
 | PAR-27 | `csv_max_bytes` | 5 MiB | HIS-06 |
 | PAR-28 | `csv_max_rows` | 20,000 | HIS-06 |
 | PAR-29 | `odometer_tolerance` | 1 km | HIS-06 |
+| PAR-30 to PAR-47 | Trips and charging (0.2) | In `spec-0.2.md` section 6 until the merge after the release | TRP-07 to TRP-12, ANA-05 |
 
 ## 12 Quality assurance
 
@@ -705,14 +706,6 @@ All values are initial values, calibrated in tests or operation; changes are doc
 
 **QAS-05 Distribution:** Installation through the Marketplace ("Add from link" with the URL of the public repository); `hacs.json` is required, otherwise installed versions get no updates. The Marketplace validation (CI) requires brand assets (ARC-05), a repository description and topics, issues enabled, a licence and a valid `hacs.json` and manifest; it warns without `categories` in the manifest. Before a general release: installation, update and reinstallation with an existing data set; only tested versions are promised. The version in `manifest.json` equals the release tag (SemVer, tag `v<version>`), checked in CI on every tag; the informative `version` in `pyproject.toml` is kept equal by a test.
 
-**QAS-07 Update to a new Home Assistant version [D-21, D-26]**
-
-1. Pin `homeassistant` and `pytest-homeassistant` in `requirements_test.txt` to the same new version. There is no separate lockfile: `pytest-homeassistant` pins pytest and its plugins exactly, and `homeassistant` pins its own dependencies exactly.
-2. Run `scripts/check.ps1` (the container rebuilds its environment) and let CI run on the push.
-3. On a new minor version: contract tests (T-SRC-08), then a row in the support matrix only for the passed combination; `hacs.json` (`homeassistant`) and the target platform in the header move only when support for the older minor version ends. Patch releases of a tested minor version count as tested (D-26).
-4. If the Python requirement of Core rises, the container image and the CI Python version follow.
-5. If `pytest-homeassistant` is missing for the new version, use the fallback of D-21.
-
 **QAS-06 Deployment to the reference installation [F-12, F-13]**
 
 - The first installation on R happens only after all 0.1 tests of place P have passed and T-SRC-03 has been done on R.
@@ -731,6 +724,14 @@ All values are initial values, calibrated in tests or operation; changes are doc
 | First installation on R | With the owner's approval (QAS-06); T-BAK-01 and the R parts of the 0.1 tests; from now on real recording |
 | Own operation | At least `pilot_observation`; T-QAS-02 |
 | General release (only if needed) | QAS-05 |
+
+**QAS-07 Update to a new Home Assistant version [D-21, D-26]**
+
+1. Pin `homeassistant` and `pytest-homeassistant` in `requirements_test.txt` to the same new version. There is no separate lockfile: `pytest-homeassistant` pins pytest and its plugins exactly, and `homeassistant` pins its own dependencies exactly.
+2. Run `scripts/check.ps1` (the container rebuilds its environment) and let CI run on the push.
+3. On a new minor version: contract tests (T-SRC-08), then a row in the support matrix only for the passed combination; `hacs.json` (`homeassistant`) and the target platform in the header move only when support for the older minor version ends. Patch releases of a tested minor version count as tested (D-26).
+4. If the Python requirement of Core rises, the container image and the CI Python version follow.
+5. If `pytest-homeassistant` is missing for the new version, use the fallback of D-21.
 
 ---
 
@@ -1508,6 +1509,12 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 - **AI:** [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs).
 
 ## 26 Change history
+
+**3.3, maintenance (2026-12-13)** – Editorial corrections after an independent review; no requirement of a released function changes.
+
+- Chapter 0: provisional values of Part B chapters become parameters with the implementation specification of their release; chapter 11 points to PAR-30 to PAR-47 in `spec-0.2.md`.
+- Chapter 9: no write-stall report while the data set opens (startup check and migration).
+- Chapter 12: QAS-06 before QAS-07. Chapter 21: the state of the results instead of "all open"; DBS-09 as an operating rule without an automated test.
 
 **3.3 (2026-12-12)** – Implementation specification of the history import (0.1.1) merged into the specification and checked against the code; recorder 0.1 released and installed on R.
 
