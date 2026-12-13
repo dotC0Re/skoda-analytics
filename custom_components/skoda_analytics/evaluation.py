@@ -770,6 +770,8 @@ class Evaluator:
         self._again = False
         self._paused = 0
         self._unsub: list[CALLBACK_TYPE] = []
+        self._state_unsub: CALLBACK_TYPE | None = None
+        self._following: list[str] = []
         self._debounce: CALLBACK_TYPE | None = None
         self._retry: CALLBACK_TYPE | None = None
         self._pending_since: float | None = None  # first unpublished change
@@ -786,21 +788,41 @@ class Evaluator:
                 timedelta(seconds=params.eval_interval),
             )
         )
-        if entity_ids:
-            self._unsub.append(
-                async_track_state_change_event(
-                    self.hass, list(entity_ids), self._on_change
-                )
-            )
+        self._follow(entity_ids)
         self.async_schedule()
+
+    @callback
+    def async_bindings_changed(self, entity_ids: Sequence[str], changed: bool) -> None:
+        """Follow the bound entities; a changed binding triggers a run (ANA-05).
+
+        The configuration hash covers the bindings, so that run is a rebuild;
+        the debounce lets the writer persist the binding change first.
+        """
+        self._follow(entity_ids)
+        if changed:
+            self._on_change(None)
+
+    def _follow(self, entity_ids: Sequence[str]) -> None:
+        if list(entity_ids) == self._following:
+            return
+        self._following = list(entity_ids)
+        if self._state_unsub is not None:
+            self._state_unsub()
+            self._state_unsub = None
+        if entity_ids:
+            self._state_unsub = async_track_state_change_event(
+                self.hass, list(entity_ids), self._on_change
+            )
 
     @callback
     def async_stop(self) -> None:
         """Cancel timers and a running run (its result is discarded)."""
-        for unsub in (*self._unsub, self._debounce, self._retry):
+        for unsub in (*self._unsub, self._state_unsub, self._debounce, self._retry):
             if unsub is not None:
                 unsub()
         self._unsub = []
+        self._state_unsub = None
+        self._following = []
         if self._task is not None:
             self._task.cancel()
         ir.async_delete_issue(self.hass, DOMAIN, ISSUE_FAILED)
@@ -819,7 +841,7 @@ class Evaluator:
         self.async_schedule()
 
     @callback
-    def _on_change(self, _event: Event) -> None:
+    def _on_change(self, _event: Event | None) -> None:
         if self._pending_since is None:
             self._pending_since = time.monotonic()
         if self._debounce is not None:

@@ -203,3 +203,4 @@ repository.
 | Topic | Deviation | Reason |
 |---|---|---|
 | Phase order | 0.1.x (history import) starts during own operation, before `pilot_observation` has passed | Owner decision of 2026-12-12: history that Home Assistant purges cannot be recovered later; own operation is not affected because recording runs independently of any import (HIS-01) |
+| Manifest (ARC-05) | `after_dependencies` lists `file_upload` and `recorder` besides `skoda` | The history import of 0.1.1 reads the Home Assistant recorder and the MyŠkoda import receives its file through `file_upload`; both must be set up first when they are used. Neither is a hard dependency, so recording starts without them |

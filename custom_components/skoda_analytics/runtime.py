@@ -205,13 +205,14 @@ class Runtime:
         self.activated = True
         self.activated_mono = time.monotonic()
         self.monitor.async_update()
-        self.evaluator.async_start(
-            [
-                b.entity_id
-                for b in self.bindings.values()
-                if b.role in VEHICLE_ROLES or b.role in INSTALLATION_ROLES
-            ]
-        )
+        self.evaluator.async_start(self._evaluated_entities())
+
+    def _evaluated_entities(self) -> list[str]:
+        return [
+            b.entity_id
+            for b in self.bindings.values()
+            if b.role in VEHICLE_ROLES or b.role in INSTALLATION_ROLES
+        ]
 
     async def _async_wait_for_sources(self) -> None:
         """Snapshot when all bound sources are loaded, at most PAR-18 (CAP-04)."""
@@ -326,6 +327,10 @@ class Runtime:
             new_bindings, None if initial or not self.activated else added
         )
         self.monitor.async_inventory(vanished)
+        if self.activated:  # a rename keeps the binding but moves the entity
+            self.evaluator.async_bindings_changed(
+                self._evaluated_entities(), changed=bool(added or previous)
+            )
 
     def _end_reason(
         self, identity: tuple, desired: list[Binding], vehicles: dict

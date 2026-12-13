@@ -219,3 +219,26 @@ async def test_revised_and_outdated(hass: HomeAssistant) -> None:
     evaluator._pending_since = time.monotonic() - 2 * runtime.params.eval_interval - 1
     evaluator._on_tick(None)
     assert evaluator.view == "outdated"
+
+
+async def test_binding_change_triggers_a_run(hass: HomeAssistant) -> None:
+    """ANA-05: the evaluator follows renamed entities; a new binding runs."""
+    car = add_skoda_vehicle(hass)
+    entry = await setup_hub(hass, [vehicle(car.device_id)])
+    evaluator = entry.runtime_data.evaluator
+    await until(hass, lambda: evaluator.view == "current")
+    registry = er.async_get(hass)
+    mileage = car.entity_ids[("sensor", "mileage")]
+
+    registry.async_update_entity(mileage, new_entity_id="sensor.renamed_mileage")
+    await hass.async_block_till_done()
+    assert evaluator._debounce is None  # the same binding: no run
+    hass.states.async_set("sensor.renamed_mileage", "20000")
+    await hass.async_block_till_done()
+    assert evaluator._debounce is not None  # the renamed entity is followed
+
+    evaluator._debounce()
+    evaluator._debounce = None
+    registry.async_update_entity("sensor.renamed_mileage", unit_of_measurement="mi")
+    await hass.async_block_till_done()
+    assert evaluator._debounce is not None  # a new binding: a run follows
