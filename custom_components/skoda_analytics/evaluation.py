@@ -944,6 +944,8 @@ class Evaluator:
                 )
             self._set_view(FAILED)
             self._restore_pending(pending)
+            if self._retry is not None:
+                self._retry()
             self._retry = async_call_later(
                 self.hass, self.runtime.params.retry_backoff_max, self._fire
             )
@@ -953,6 +955,9 @@ class Evaluator:
             self._restore_pending(pending)
         else:
             self.published_run = run_id
+            if self._retry is not None:  # a retry of an earlier failure
+                self._retry()
+                self._retry = None
             if self._failures:
                 self._failures = 0
                 ir.async_delete_issue(self.hass, DOMAIN, ISSUE_FAILED)
