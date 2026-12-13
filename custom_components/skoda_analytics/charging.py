@@ -429,6 +429,26 @@ def soc_at(valid: Sequence[Sample], t: int) -> int | None:
     return _soc_int(valid[i - 1]) if i else None
 
 
+def soc_at_charge_end(
+    valid: Sequence[Sample], last: int, first_not: int | None
+) -> int | None:
+    """SoC at the end of a charging segment (TRP-11).
+
+    The highest SoC valid at the last charging observation or reported up to
+    and including the first observation not charging: the vehicle reports the
+    final value with the poll after the charge (observed on R). Charging
+    cannot continue unnoticed beyond that poll, and a drive in between would
+    only lower the SoC, so the maximum is the end value.
+    """
+    values = [soc_at(valid, last)]
+    if first_not is not None:
+        lo = bisect_right(valid, last, key=lambda s: s.t)
+        # the SoC of that poll may arrive a moment after its charging state
+        hi = bisect_right(valid, first_not + POLL_CLUSTER_US, key=lambda s: s.t)
+        values += [_soc_int(s) for s in valid[lo:hi]]
+    return max((v for v in values if v is not None), default=None)
+
+
 def soc_after(
     valid: Sequence[Sample], end: int, p: ChargingParams, limit: int | None = None
 ) -> tuple[int | None, bool]:
@@ -582,7 +602,12 @@ def _vehicle_segments(
             s.num for s in v.charging_power if lo <= s.t <= hi and s.num is not None
         ]
         soc_start = soc_at(valid, polls[i0].t_end)
-        soc_end = soc_at(valid, polls[i1 + 1].t_end if eb == "poll" else elo)
+        q = i1 + 1
+        while q < len(polls) and polls[q].act == Activity.UNKNOWN:
+            q += 1
+        soc_end = soc_at_charge_end(
+            valid, elo, polls[q].t_end if ehi is not None and q < len(polls) else None
+        )
         reported.append(
             ChargingSegment(
                 v.vehicle_id,

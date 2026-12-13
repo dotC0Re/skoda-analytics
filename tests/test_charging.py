@@ -326,6 +326,24 @@ def test_imported_history_is_reconstructed_and_open():
     )
 
 
+def test_end_soc_comes_with_the_first_poll_after_charging():
+    """The final SoC arrives with the poll after the charge (observed on R)."""
+    v = VehicleInput(
+        "a",
+        charging_state=series(
+            ["charging", *[None] * 5, "charging_interrupted"], imported=True
+        ),
+        # imported history keeps only changes: the power stays constant
+        charging_power=series([10.0, 10.4, 10.2, 10.3], num=True, imported=True),
+        soc=series([36, 38, 40, 42, 44, 46, 48, 45, None, 60], num=True, imported=True),
+    )
+    seg = next(s for s in run([v]).segments if s.kind == "reported")
+    assert seg.end_lo == at(3) and seg.end_hi == at(6)
+    # not the SoC at the last change (42), not a later value (45 after a
+    # drive, 60 after another charge)
+    assert (seg.soc_start, seg.soc_end, seg.soc_gain) == (36, 48, 12)
+
+
 def test_public_stop_is_imported_segment_without_conflict():
     stop = PublicStop(7, at(0), at(9), 2, 40)
     v = vehicle(public_stops=(stop,), odometer_increases=(at(3),))
