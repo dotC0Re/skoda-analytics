@@ -71,10 +71,19 @@ checked read-only through the API and the downloaded diagnostics:
   ran and, with no fault, ended without a notification. Note for users: an
   automation saved in the editor goes to `automations.yaml`, which a
   configuration that keeps its automations elsewhere must include.
+- T-BAK-01 (2026-12-13): a regular automatic backup taken during recording
+  (its unencrypted copy on a network storage) contains `observations.db`
+  without a journal file. On a local copy: `integrity_check` and
+  `foreign_key_check` pass; the startup check passes with 0.1.2 and with the
+  0.2 code on `main`, which migrates schema 2 to 3 without error. Started
+  in-process as after a restore, with the hub entry and the registries from
+  the same backup, under 0.1.2 and under 0.2: the data set is recognized as
+  the expected one, all bindings stay unchanged, the session that was open in
+  the backup ends `unclean`, a new session begins and records, and no repair
+  issue arises. The test harness stays outside the repository (real data).
 
-Open: T-BAK-01 with the next automatic backup; T-QAS-02 during own operation
-(at least `pilot_observation`). T-SRC-08 runs on each new Home Assistant minor
-version (`support-matrix.md`).
+Open: T-QAS-02 during own operation (at least `pilot_observation`). T-SRC-08
+runs on each new Home Assistant minor version (`support-matrix.md`).
 
 ## Findings of the technical prototype
 
