@@ -68,7 +68,10 @@ checked read-only through the API and the downloaded diagnostics:
   Home Assistant adds to every diagnostics file.
 
 Open: T-BAK-01 with the next automatic backup; T-QAS-02 during own operation
-(at least `pilot_observation`).
+(at least `pilot_observation`). Not built: the optional notification
+blueprint (OPS-07) and its test T-OPS-04; the repair issues and status
+entities stay passive without it. T-SRC-08 runs on each new Home Assistant
+minor version (`support-matrix.md`).
 
 ## Findings of the technical prototype
 

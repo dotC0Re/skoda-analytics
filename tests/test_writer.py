@@ -16,6 +16,7 @@ from homeassistant.helpers import issue_registry as ir
 
 from custom_components.skoda_analytics.const import CONF_DB_UUID, CONF_WALLBOX, DOMAIN
 from custom_components.skoda_analytics.db import Database
+from custom_components.skoda_analytics.evaluation import Evaluator
 from custom_components.skoda_analytics.runtime import db_path
 from custom_components.skoda_analytics.writer import AddGap
 
@@ -46,7 +47,7 @@ async def _hub_with_car(hass: HomeAssistant):
 
 
 async def test_new_data_set_and_constraints(hass: HomeAssistant) -> None:
-    """T-DBS-01/03: path, permissions, PRAGMAs, constraints, no sequence reuse."""
+    """T-DBS-01, T-DBS-03: path, permissions, PRAGMAs, constraints, sequence."""
     entry, _ = await _hub_with_car(hass)
     pragmas = await entry.runtime_data.async_query(lambda db: db.pragmas())
     assert pragmas == {
@@ -137,7 +138,10 @@ async def test_unclear_commit(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     """T-WRT-01: reconcile by capture ID, never blind writing or duplicates."""
+    # No queries in between: they would end the writer's batch after '1'.
+    monkeypatch.setattr(Evaluator, "async_schedule", lambda self: None)
     entry, mileage = await _hub_with_car(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
     runtime = entry.runtime_data
     real_commit = Database.commit
     armed = []
@@ -163,9 +167,12 @@ async def test_unclear_commit(
 
     monkeypatch.setattr(Database, "commit", commit)
     armed.append(True)
+    runtime.writer.request_pause(lambda: None)  # both values in one batch
+    await until(hass, runtime.writer.paused.is_set)
     hass.states.async_set(mileage, "1")
     hass.states.async_set(mileage, "2")
     await hass.async_block_till_done()
+    runtime.writer.release_pause()
     if mode == "different":
         await until(hass, lambda: runtime.monitor.error_reason == "integrity")
         return

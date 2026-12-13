@@ -1231,7 +1231,7 @@ A/B are no C measurement; no mixed energy ratio as the default. Two separate vie
 
 ## 21 Test catalogue
 
-All results are open. Several tests may be combined in one test run. "Place" as defined in chapter 0: P = in-process, R = reference installation (observation only, QAS-02). Test data in P is synthetic (GRD-06).
+Results: the tests of place P of 0.1 and 0.1.x pass in CI on every commit; the docstring of each test names the IDs it covers. The state of the tests of place R and of the 0.2 tests is tracked in `docs/roadmap.md`. DBS-09 is an operating rule without an automated test: the tests of place R read only through the API, status entities and diagnostics. Several tests may be combined in one test run. "Place" as defined in chapter 0: P = in-process, R = reference installation (observation only, QAS-02). Test data in P is synthetic (GRD-06).
 
 ### 21.1 Recorder 0.1
 

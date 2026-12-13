@@ -104,7 +104,7 @@ async def test_issue_once_per_condition(
 async def test_wallbox_and_values(
     hass: HomeAssistant, set_params, issue_registry: ir.IssueRegistry
 ) -> None:
-    """T-OPS-01/02: wallbox counter, conspicuous values, no alarm on constancy."""
+    """T-OPS-01, T-OPS-02: wallbox counter, conspicuous values, constancy."""
     set_params(source_grace=0.1)
     car = add_skoda_vehicle(hass)
     charger = add_easee_charger(hass)

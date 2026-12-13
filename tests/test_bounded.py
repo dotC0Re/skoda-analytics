@@ -1,5 +1,8 @@
 """Bounded evaluation runs equal a full rebuild (ANA-05, D-39, F-26).
 
+T-TRP-08 (appended days), T-TRP-02 (an import after a publication),
+T-ANA-02 (the same input state twice, a changed parameter).
+
 Runs directly on a data set without Home Assistant: synthetic days are
 appended one by one, each followed by a run; every run after the first must
 read a bounded window, and the rows must equal those of a full rebuild.
@@ -19,6 +22,7 @@ from custom_components.skoda_analytics.evaluation import (
     compute,
     config_hash,
     invalidate,
+    invalidate_imports,
     publish,
     read_scope,
 )
@@ -30,7 +34,7 @@ from custom_components.skoda_analytics.evidence import (
     read_input_state,
 )
 
-from .synthetic_year import fill_year
+from .synthetic_year import DAY_US, YEAR_START_US, fill_year
 
 VEHICLES = ("vehicle-synthetic-a", "vehicle-synthetic-b")
 
@@ -157,4 +161,52 @@ async def test_bounded_runs_equal_a_rebuild(tmp_path: Path) -> None:
     await rt.async_transaction(lambda d, _s: invalidate(d))
     assert await _run(rt) is None
     assert _rows(db) == bounded
+    db.close()
+
+
+async def test_import_after_publication_and_same_input(tmp_path: Path) -> None:
+    """T-TRP-02, T-ANA-02: an import invalidates from its time; same rows."""
+    path = tmp_path / "observations.db"
+    db = _data_set(path)
+    rt = _Runtime(db)
+    fill_year(path, days=3)
+    await _run(rt)
+    await _run(rt)  # the same input state: a bounded run that changes nothing
+    before = _rows(db)
+    assert await _run(rt) is not None and _rows(db) == before  # ANA-05
+
+    # History of the day before own recording, imported after the publication.
+    (mileage,) = db.conn.execute(
+        "SELECT binding_id FROM binding WHERE vehicle_id = ?"
+        " AND role = 'sensor.mileage'",
+        (VEHICLES[0],),
+    ).fetchone()
+    db.conn.execute(
+        "INSERT INTO import_run (run_id, kind, session_no, started_at,"
+        " finished_at, status, tz) VALUES (1, 'ha_history', 1, 0, 0, 'done', 'UTC')"
+    )
+    db.conn.executemany(
+        "INSERT INTO imported_state (run_id, binding_id, kind, at, state,"
+        " value_num, own_coverage) VALUES (1, ?, 'changed', ?, ?, ?, 0)",
+        [
+            (mileage, YEAR_START_US - DAY_US + h * 3_600_000_000, f"{v:g}", v)
+            for h, v in ((8, 9_950.0), (9, 9_970.0), (18, 9_990.0))
+        ],
+    )
+    await rt.async_transaction(lambda d, _s: invalidate_imports(d))
+    scope = await _run(rt)
+    assert (
+        scope is not None and scope.cutoff <= YEAR_START_US - DAY_US + 8 * 3_600_000_000
+    )
+    imported = _rows(db)
+    assert any(row[3] == "ha_history" for row in imported["segment"])
+    await rt.async_transaction(lambda d, _s: invalidate(d))
+    assert await _run(rt) is None
+    assert _rows(db) == imported
+
+    # T-ANA-02: another parameter value is another configuration hash.
+    state = read_input_state(db)
+    chash = config_hash(read_bindings(db))
+    assert read_scope(db, state, chash, 0) is not None
+    assert read_scope(db, state, chash + "x", 0) is None  # a full rebuild
     db.close()

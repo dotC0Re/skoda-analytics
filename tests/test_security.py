@@ -134,7 +134,7 @@ async def _two_vehicles_and_context(hass: HomeAssistant):
 async def test_no_sensitive_data(
     hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """T-SEC-02, T-SRC-10: logs, diagnostics and database without identifiers."""
+    """T-SEC-02, T-SRC-10, T-TRP-07: logs, diagnostics, database: no identifiers."""
     caplog.set_level(logging.DEBUG, logger="custom_components.skoda_analytics")
     entry, a, b = await _two_vehicles_and_context(hass)
     await _add_evaluation(entry.runtime_data, "vehicle-synthetic-a")
@@ -179,7 +179,7 @@ def _sql_blocks(doc: str) -> dict[str, str]:
 
 
 async def test_offline_deletion_path(hass: HomeAssistant, tmp_path: Path) -> None:
-    """T-SEC-03: the documented SQL on a copy removes the target consistently."""
+    """T-SEC-03, T-TRP-07: the documented SQL on a copy removes the target."""
     entry, _, _ = await _two_vehicles_and_context(hass)
     runtime = entry.runtime_data
     b_id = "vehicle-synthetic-b"

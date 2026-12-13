@@ -1,22 +1,26 @@
-"""Evaluation runs and publication (ANA-05): T-ANA-01, T-ANA-02 (partly)."""
+"""Evaluation runs and publication (ANA-05): T-ANA-01, T-ANA-02, T-ANA-03."""
 
 from __future__ import annotations
 
 import dataclasses
+import shutil
+import threading
 import time
+from pathlib import Path
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.skoda_analytics import evaluation
+from custom_components.skoda_analytics import charging, evaluation, segments
 from custom_components.skoda_analytics.const import DOMAIN
 from custom_components.skoda_analytics.evaluation import (
     FAILURES_FOR_ISSUE,
     ISSUE_FAILED,
     Evaluator,
     compute,
+    config_hash,
     invalidate,
     publish,
 )
@@ -25,6 +29,7 @@ from custom_components.skoda_analytics.evidence import (
     RoleBinding,
     read_input_state,
 )
+from custom_components.skoda_analytics.runtime import db_path
 from custom_components.skoda_analytics.validation import Trip
 
 from .conftest import flushed, rows, setup_hub, until, vehicle
@@ -65,6 +70,22 @@ def test_compute_is_deterministic() -> None:
     assert not any(str(v) in str(outcome.counts) for v in (1000, 1015, 1030))
 
 
+def test_config_hash_covers_parameters_and_mappings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T-ANA-02: a changed parameter or mapping version is a new hash."""
+    base = config_hash([MILEAGE, SOC])
+    assert config_hash([SOC, MILEAGE]) == base
+    original = segments.Params
+    monkeypatch.setattr(
+        segments, "Params", lambda: dataclasses.replace(original(), max_speed=200.0)
+    )
+    assert config_hash([MILEAGE, SOC]) != base
+    monkeypatch.undo()
+    monkeypatch.setattr(charging, "WALLBOX_STATUS_MAPPING_VERSION", 2)
+    assert config_hash([MILEAGE, SOC]) != base
+
+
 async def test_runs_publish_and_discard(hass: HomeAssistant) -> None:
     """A run publishes after the start; a changed input state discards it."""
     car = add_skoda_vehicle(hass)
@@ -89,7 +110,14 @@ async def test_runs_publish_and_discard(hass: HomeAssistant) -> None:
     )  # the invalidation changed the input state meanwhile
 
     published = runtime.evaluator.published_run
-    await runtime.evaluator.async_rebuild()
+    # The hub option "Rebuild evaluation" (D-35).
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"next_step_id": "rebuild_evaluation"}
+    )
+    assert flow["step_id"] == "rebuild_evaluation"
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {})
+    assert flow["reason"] == "evaluation_rebuilding"
     await until(hass, lambda: runtime.evaluator.published_run > published)
     meta = dict(await rows(hass, entry, "SELECT key, value FROM meta"))
     assert meta["generation"] == "2" and meta["eval_invalid_from"] == ""
@@ -242,3 +270,86 @@ async def test_binding_change_triggers_a_run(hass: HomeAssistant) -> None:
     registry.async_update_entity("sensor.renamed_mileage", unit_of_measurement="mi")
     await hass.async_block_till_done()
     assert evaluator._debounce is not None  # a new binding: a run follows
+
+
+async def test_restart_in_a_rebuild_and_restored_copy(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """T-ANA-01: restart in the middle of a rebuild; T-ANA-03: older copy."""
+    car = add_skoda_vehicle(hass)
+    entry = await setup_hub(hass, [vehicle(car.device_id)])
+    registry = er.async_get(hass)
+    mileage = car.entity_ids[("sensor", "mileage")]
+    start = float(hass.states.get(mileage).state)
+
+    def known():
+        state = hass.states.get(
+            registry.async_get_entity_id(
+                "sensor", "skoda_analytics", f"{_vehicle_id(entry)}_known_distance"
+            )
+        )
+        return None if state is None else state.state
+
+    async def drive(km: float) -> None:
+        hass.states.async_set(mileage, str(start + km), {"unit_of_measurement": "km"})
+        await flushed(hass, entry)
+        entry.runtime_data.evaluator.async_schedule()
+        await until(hass, lambda: known() == f"{km:.1f}")
+
+    await drive(2)
+    release, entered = threading.Event(), threading.Event()
+    real = evaluation.compute
+
+    def blocked(*args):
+        entered.set()
+        release.wait(10)
+        return real(*args)
+
+    monkeypatch.setattr(evaluation, "compute", blocked)
+    await entry.runtime_data.evaluator.async_rebuild()
+    await until(hass, entered.is_set)
+    monkeypatch.setattr(evaluation, "compute", real)
+    try:
+        assert await hass.config_entries.async_reload(entry.entry_id)
+    finally:
+        release.set()
+    await until(hass, lambda: entry.runtime_data.evaluator.view == "current")
+    meta = dict(await rows(hass, entry, "SELECT key, value FROM meta"))
+    assert (meta["generation"], meta["eval_invalid_from"]) == ("2", "")
+    assert known() == "2.0"
+
+    entity_id = registry.async_get_entity_id(
+        "sensor", "skoda_analytics", f"{_vehicle_id(entry)}_known_distance"
+    )
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    copy = tmp_path / "copy.db"
+    shutil.copy2(db_path(hass), copy)  # offline, as from a backup (DBS-09)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await drive(5)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    shutil.copy2(copy, db_path(hass))
+    monkeypatch.setattr(Evaluator, "async_schedule", lambda self: None)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await until(hass, lambda: known() == "2.0")  # the published rows of the copy
+    assert (
+        registry.async_get_entity_id(
+            "sensor", "skoda_analytics", f"{_vehicle_id(entry)}_known_distance"
+        )
+        == entity_id
+    )  # stable unique IDs
+
+
+def _vehicle_id(entry) -> str:
+    return next(iter(entry.runtime_data.vehicle_subentries())).data["vehicle_id"]
+
+
+async def test_no_state_without_odometer_evidence(hass: HomeAssistant) -> None:
+    """T-ANA-03, ANA-06: no state instead of 0 without odometer evidence."""
+    car = add_skoda_vehicle(hass, omit=frozenset({("sensor", "mileage")}))
+    entry = await setup_hub(hass, [vehicle(car.device_id)])
+    await until(hass, lambda: entry.runtime_data.evaluator.view == "current")
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", "skoda_analytics", f"{_vehicle_id(entry)}_known_distance"
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "unknown"

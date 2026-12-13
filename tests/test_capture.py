@@ -72,7 +72,7 @@ def _us(seconds: float) -> int:
 
 
 async def test_kinds_and_times(hass: HomeAssistant, freezer) -> None:
-    """T-CAP-01/02: every kind, identical values stored again, time fields."""
+    """T-CAP-01, T-CAP-02: every kind, identical values stored again, time fields."""
     ids, bindings = _vehicle(hass, "sensor.mileage", "climate.air_conditioning")
     mileage = ids[("sensor", "mileage")]
     climate = ids[("climate", "air_conditioning")]
@@ -144,7 +144,7 @@ async def test_copy_flags(hass: HomeAssistant) -> None:
 
 
 async def test_heartbeat_overflow_absent(hass: HomeAssistant, freezer) -> None:
-    """T-CAP-04/05, SRC-12, WRT-01: throttling, discard newest, absent state."""
+    """T-CAP-04, T-CAP-05, SRC-12, WRT-01: throttling, discard newest, absent state."""
     charger = add_easee_charger(hass)
     power_id = charger.entity_ids[("sensor", "power")]
     reg_id = er.async_get(hass).async_get(power_id).id

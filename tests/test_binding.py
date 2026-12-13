@@ -1,4 +1,7 @@
-"""Binding by role key (SRC-02 to SRC-07, SRC-09 to SRC-11; T-SRC-03/04/07/09/10)."""
+"""Binding by role key (SRC-02 to SRC-07, SRC-09 to SRC-11).
+
+T-SRC-03, T-SRC-04, T-SRC-07, T-SRC-09, T-SRC-10.
+"""
 
 from __future__ import annotations
 
@@ -85,7 +88,7 @@ async def test_consent_levels(
 
 
 async def test_inventory_findings(hass: HomeAssistant) -> None:
-    """T-SRC-03/07: missing, disabled, unknown, unexpected `unique_id` form."""
+    """T-SRC-03, T-SRC-07: missing, disabled, unknown, unexpected `unique_id` form."""
     car = add_skoda_vehicle(
         hass,
         omit=frozenset({("sensor", "mileage")}),

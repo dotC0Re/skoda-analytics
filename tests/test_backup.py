@@ -1,4 +1,4 @@
-"""Backup hooks and writer pause (BAK-02 to BAK-04; T-BAK-02/03/04)."""
+"""Backup hooks and writer pause (BAK-02 to BAK-04; T-BAK-02, T-BAK-03, T-BAK-04)."""
 
 from __future__ import annotations
 
