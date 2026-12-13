@@ -222,6 +222,7 @@ class Writer(threading.Thread):
             self._call(self._on_ready, None, err)
             return
         self.session_no = start.session_no
+        self.heartbeat = time.monotonic()  # opening may take long (DBS-07)
         self._publish(state="running")
         self._call(self._on_ready, start, None)
         try:

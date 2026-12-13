@@ -583,7 +583,7 @@ Value representation as DBS-04; `value_num` is set like in `observation`. `PRAGM
 |---|---|---|
 | Loss (overflow, observation that cannot be captured or written) | Immediately | Counter, status, gap (COV-02) |
 | Write error | Immediately | Status |
-| Persistent write error, or nothing stored despite pending data | > `PAR-12 write_stall` | Single repair issue; confirmed backup pause excepted |
+| Persistent write error, or nothing stored despite pending data | > `PAR-12 write_stall` | Single repair issue; confirmed backup pause and the opening of the data set (startup check and migration, DBS-07) excepted |
 | Confirmed backup pause | During the pause | `backup_paused`; no stall alarm because of the pause |
 | Pause not confirmed, hook error, continuation after `backup_pause_max` | On detection | Repair issue "Consistency not assured in this backup" |
 | Core role missing, `unavailable`/`unknown` (without `restored`), or Škoda entry not `loaded` | > `PAR-13 source_grace` | Source repair issue; other roles continue |

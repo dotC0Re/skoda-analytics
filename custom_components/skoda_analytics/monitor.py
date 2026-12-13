@@ -249,6 +249,9 @@ class Monitor:
             writer is not None
             and writer.is_alive()
             and ws.fatal is None
+            # Opening runs quick_check and migrations, which grow with the
+            # file (DBS-07); the writer's loop has not started yet (review N6).
+            and ws.state != "starting"
             and now - writer.heartbeat > params.write_stall
         )
         dead = (

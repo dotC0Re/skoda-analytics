@@ -292,6 +292,13 @@ async def test_hanging_writer(
     set_params(write_stall=0.1)
     car = add_skoda_vehicle(hass)
     entry = await setup_hub(hass, [vehicle(car.device_id)])
+    # Opening (quick_check, migrations) may outlast write_stall (review N6).
+    mon, writer = entry.runtime_data.monitor, entry.runtime_data.writer
+    running, beat = mon.writer_status, writer.heartbeat
+    mon.writer_status, writer.heartbeat = replace(running, state="starting"), 0.0
+    mon.async_update()
+    assert mon.error_reason is None
+    mon.writer_status, writer.heartbeat = running, beat
     release = threading.Event()
     real_insert = Database.insert_observations
 
