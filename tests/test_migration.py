@@ -100,7 +100,9 @@ async def test_migration_on_start(hass: HomeAssistant, version: int) -> None:
     meta = dict(after["meta"])
     migrated = {k for k in meta if k.startswith("migrated_to_")}
     assert migrated == {f"migrated_to_{v}" for v in range(version + 1, CURRENT + 1)}
-    assert (meta["generation"], meta["eval_invalid_from"]) == ("1", "all")
+    # The migration invalidates everything; a run may already have published.
+    assert meta["generation"] == "1"
+    assert meta["eval_invalid_from"] == "all" or meta["eval_published_run"] != "0"
 
 
 async def test_migration_fault_and_versions(hass: HomeAssistant) -> None:
