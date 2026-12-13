@@ -6,6 +6,7 @@ import asyncio
 import logging
 import sqlite3
 import sys
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -405,10 +406,23 @@ class Runtime:
 
     # -- queries -----------------------------------------------------------
     async def async_query(self, fn: Callable[[Database], Any], wait: float = 30) -> Any:
-        """Run a read-only query in the writer thread (DBS-09)."""
-        if self.writer is None or not self.writer.is_alive() or self.fatal:
+        """Run a read-only query in the writer thread (DBS-09).
+
+        `wait` counts only while the writer is not paused: jobs wait during a
+        confirmed backup pause (BAK-02, ANA-05), which `backup_pause_max`
+        bounds. A job that timed out before it started never runs.
+        """
+        writer = self.writer
+        if writer is None or not writer.is_alive() or self.fatal:
             raise RuntimeError("no active writer")
-        future: asyncio.Future = self.hass.loop.create_future()
+        loop = self.hass.loop
+        future: asyncio.Future = loop.create_future()
+        expired = threading.Event()
+
+        def run(db: Database) -> Any:
+            if expired.is_set():
+                raise TimeoutError("expired before it started")
+            return fn(db)
 
         def done(result: Any, err: BaseException | None) -> None:
             if not future.done():
@@ -417,9 +431,18 @@ class Runtime:
                 else:
                     future.set_result(result)
 
-        self.writer.query(fn, done)
-        async with asyncio.timeout(wait):
-            return await future
+        writer.query(run, done)
+        deadline = loop.time() + wait
+        while not future.done():
+            if writer.paused.is_set():
+                deadline = loop.time() + wait
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                expired.set()
+                future.cancel()  # a late result or error goes nowhere
+                raise TimeoutError
+            await asyncio.wait([future], timeout=min(remaining, 0.5))
+        return future.result()
 
     async def async_transaction(
         self, fn: Callable[[Database, int], Any], wait: float = 300

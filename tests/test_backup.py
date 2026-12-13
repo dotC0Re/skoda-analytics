@@ -121,3 +121,26 @@ async def test_pause_ends_itself(
     await backup.async_post_backup(hass)  # double call
     assert CONSISTENCY in issue_registry.issues
     assert entry.runtime_data.monitor.error_reason is None
+
+
+async def test_queries_wait_during_a_pause(hass: HomeAssistant) -> None:
+    """ANA-05, BAK-02: reads wait in a pause; an expired job never runs."""
+    entry, _mileage = await _hub(hass)
+    runtime = entry.runtime_data
+    runtime.writer.request_pause(lambda: None)
+    await until(hass, runtime.writer.paused.is_set)
+    query = hass.async_create_task(runtime.async_query(lambda db: 1, wait=0.2))
+    await asyncio.sleep(0.5)  # longer than `wait`, but paused
+    assert not query.done()
+    runtime.writer.release_pause()
+    assert await query == 1
+
+    release = threading.Event()
+    ran = []
+    blocking = hass.async_create_task(runtime.async_query(lambda db: release.wait(5)))
+    with pytest.raises(TimeoutError):
+        await runtime.async_query(lambda db: ran.append(1), wait=0.2)
+    release.set()
+    assert await blocking
+    await runtime.async_query(lambda db: None)
+    assert ran == []

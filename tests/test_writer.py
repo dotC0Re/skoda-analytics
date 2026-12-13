@@ -17,6 +17,7 @@ from homeassistant.helpers import issue_registry as ir
 from custom_components.skoda_analytics.const import CONF_DB_UUID, CONF_WALLBOX, DOMAIN
 from custom_components.skoda_analytics.db import Database
 from custom_components.skoda_analytics.runtime import db_path
+from custom_components.skoda_analytics.writer import AddGap
 
 from .conftest import FAST, flushed, rows, setup_hub, until, vehicle
 from .synthetic import VIN_B, add_easee_charger, add_skoda_vehicle
@@ -177,6 +178,40 @@ async def test_unclear_commit(
     assert stored == [("1", 1), ("2", 1)]
     assert runtime.writer.status.unclear_commit is (mode == "partial")
     assert runtime.monitor.error_reason is None
+
+
+@pytest.mark.parametrize("mode", ["all", "none"])
+async def test_unclear_commit_of_control_items(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """T-WRT-01: without capture IDs the session marker decides (review M4)."""
+    entry, _mileage = await _hub_with_car(hass)
+    runtime = entry.runtime_data
+    real_commit = Database.commit
+    armed = [True]
+
+    def commit(db: Database) -> None:
+        if (
+            not armed
+            or not db.conn.execute(
+                "SELECT 1 FROM gap WHERE cause = 'source_outage'"
+            ).fetchone()
+        ):
+            real_commit(db)
+            return
+        armed.clear()
+        if mode == "all":
+            real_commit(db)
+        raise _error(5)
+
+    monkeypatch.setattr(Database, "commit", commit)
+    runtime.writer.submit(AddGap("source_outage", None, 1, 2, None))
+    await until(hass, lambda: not armed)
+    await flushed(hass, entry)
+    gaps = await rows(
+        hass, entry, "SELECT count(*) FROM gap WHERE cause = 'source_outage'"
+    )
+    assert gaps == [(1,)]
 
 
 @pytest.mark.parametrize(

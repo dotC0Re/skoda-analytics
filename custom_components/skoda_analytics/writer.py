@@ -105,6 +105,7 @@ class _Fatal(Exception):
 class _Pending:
     batch: list[Observation]
     controls: list[Control] = field(default_factory=list)
+    marker: int = 0  # last_commit_at written by the latest attempt
 
 
 class Writer(threading.Thread):
@@ -363,7 +364,7 @@ class Writer(threading.Thread):
             try:
                 self._transaction(pending)
             except _Unclear as unclear:
-                outcome = self._reconcile(pending.batch)
+                outcome = self._reconcile(pending)
                 if outcome == "all":
                     self._committed(pending.batch)
                     return True
@@ -378,7 +379,7 @@ class Writer(threading.Thread):
                 self._db.rollback()
                 cls = self._classify(err)
                 if cls is ErrorClass.UNIQUE:
-                    outcome = self._reconcile(pending.batch)
+                    outcome = self._reconcile(pending)
                     if outcome == "all":
                         self._committed(pending.batch)
                         return True
@@ -414,7 +415,9 @@ class Writer(threading.Thread):
     def _transaction(self, pending: _Pending) -> None:
         db = self._db
         assert db is not None and self.session_no is not None
-        now = now_us()
+        # Strictly rising: the session row shows whether this attempt committed.
+        now = max(now_us(), (self._last_commit_at or 0) + 1)
+        pending.marker = now
         db.begin()
         for item in pending.controls:
             self._apply(item, now)
@@ -461,16 +464,37 @@ class Writer(threading.Thread):
         except sqlite3.Error:
             return {}
 
-    def _reconcile(self, batch: list[Observation]) -> str:
-        """Compare the batch with what is stored under its capture IDs."""
+    def _reconcile(self, pending: _Pending) -> str:
+        """Compare the batch with what is stored under its capture IDs.
+
+        A transaction of control items only has no capture IDs; the
+        `last_commit_at` it wrote to the session row tells whether it
+        committed (review M4: it was taken as committed and could be lost).
+        """
+        batch = pending.batch
+        if not batch:
+            return "all" if self._marker_stored(pending.marker) else "none"
         present = self._present(batch)
         for obs in batch:
             row = present.get(obs.ordinal)
             if row is not None and row != _as_row(self.session_no, obs):
                 raise _Fatal("integrity")  # same ID, different content
-        if not batch or len(present) == len(batch):
+        if len(present) == len(batch):
             return "all"
         return "partial" if present else "none"
+
+    def _marker_stored(self, marker: int) -> bool:
+        try:
+            row = self._db.conn.execute(
+                "SELECT last_commit_at FROM session WHERE session_no = ?",
+                (self.session_no,),
+            ).fetchone()
+        except sqlite3.Error:
+            return False
+        if row is not None and row[0] == marker:
+            self._last_commit_at = marker
+            return True
+        return False
 
     def _write_partial(self, pending: _Pending, present: dict[int, tuple]) -> bool:
         """Partial presence: warn and write only what is missing, one by one."""
@@ -494,7 +518,7 @@ class Writer(threading.Thread):
             try:
                 self._transaction(pending)
             except _Unclear:
-                if self._reconcile(pending.batch) == "all":
+                if self._reconcile(pending) == "all":
                     self._committed(pending.batch)
                     return True
                 if not self._backoff(delay, deadline):
