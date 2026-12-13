@@ -66,12 +66,15 @@ checked read-only through the API and the downloaded diagnostics:
 - T-SEC-02: the diagnostics contain no VIN, registry ID, entity ID or
   coordinates; the only identifier is the config entry ID in the header that
   Home Assistant adds to every diagnostics file.
+- T-OPS-04 (2026-12-13): the notification blueprint of OPS-07 imports by URL
+  and its automation loads with all inputs; after a restart the start path
+  ran and, with no fault, ended without a notification. Note for users: an
+  automation saved in the editor goes to `automations.yaml`, which a
+  configuration that keeps its automations elsewhere must include.
 
 Open: T-BAK-01 with the next automatic backup; T-QAS-02 during own operation
-(at least `pilot_observation`); the R part of T-OPS-04 (the notification
-blueprint of OPS-07, added on 2026-12-13, imports and loads on R; the owner
-imports it). T-SRC-08 runs on each new Home Assistant minor version
-(`support-matrix.md`).
+(at least `pilot_observation`). T-SRC-08 runs on each new Home Assistant minor
+version (`support-matrix.md`).
 
 ## Findings of the technical prototype
 

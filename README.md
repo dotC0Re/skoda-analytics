@@ -32,8 +32,11 @@ none. Import it in Home Assistant under Settings → Automations & scenes →
 Blueprints → Import blueprint with the URL
 `https://github.com/dotC0Re/skoda-analytics/blob/main/blueprints/automation/skoda_analytics/status_notify.yaml`,
 then create an automation from it with the hub's recording status, the
-vehicles' source statuses and the notification action. Without it, repair
-issues stay passive.
+vehicles' source statuses and the notification action; use `{{ message }}`
+as the message text. An automation saved in the editor is stored in
+`automations.yaml`: if your configuration keeps its automations elsewhere,
+add `automation ui: !include automations.yaml` to `configuration.yaml`.
+Without the blueprint, repair issues stay passive.
 
 - Specification: [docs/specification.md](docs/specification.md)
 - Roadmap: [docs/roadmap.md](docs/roadmap.md)
