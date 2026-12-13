@@ -113,6 +113,7 @@ async def test_rebuild_of_a_year(
     page_rows = runtime.params.eval_page_rows
     assert pages and max(pages) <= page_rows
     assert publications and len(publications) <= 3  # a discarded run may repeat
+    assert incremental_rows < rebuild_rows // 20  # days, not the year
     segments = await rows(
         hass,
         entry,

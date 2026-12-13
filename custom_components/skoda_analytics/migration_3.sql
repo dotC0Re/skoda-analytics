@@ -13,6 +13,7 @@ CREATE TABLE eval_run (
   upper_import  INTEGER,
   config_hash   TEXT NOT NULL,
   scope_from    INTEGER,
+  as_of         INTEGER NOT NULL,
   started_at    INTEGER NOT NULL,
   published_at  INTEGER NOT NULL,
   counts        TEXT NOT NULL DEFAULT '{}'
@@ -28,6 +29,7 @@ CREATE TABLE segment (
                 CHECK (state IN ('open','provisional','consolidated','revised')),
   source        TEXT NOT NULL CHECK (source IN ('own','ha_history','myskoda')),
   unit          TEXT NOT NULL,
+  chain         TEXT NOT NULL,
   odo_start     REAL NOT NULL,
   odo_end       REAL NOT NULL,
   start_lo      INTEGER,
@@ -41,8 +43,12 @@ CREATE TABLE segment (
   soc_after     INTEGER,
   flags         INTEGER NOT NULL DEFAULT 0,
   evidence      TEXT NOT NULL,
+  first_increase_at INTEGER NOT NULL,
+  last_increase_at  INTEGER NOT NULL,
+  departure_at  INTEGER,
+  raw_bounds    TEXT,
   CHECK (odo_end > odo_start),
-  UNIQUE (vehicle_id, unit, odo_start)
+  UNIQUE (vehicle_id, unit, chain, odo_start)
 ) STRICT;
 
 CREATE TABLE wallbox_session (

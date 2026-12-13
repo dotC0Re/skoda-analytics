@@ -6,12 +6,19 @@ modules `segments.py` and `charging.py`, and publishes in one writer
 transaction that checks the meta keys it read. A mismatch discards the
 result and schedules the run again; an old generation is never published.
 
-Interpretations and limits of this first version, each with its reason:
+Interpretations, each with its reason:
 
-* Every run reads all evidence and replaces all evaluation rows (scope
-  `all`). The segment keys of D-38 keep rows stable across runs, so the
-  result equals an incremental run with an unchanged input state; bounded
-  incremental reads (D-39) follow once T-TRP-08 measures a need.
+* Scope (ANA-05, D-39, F-26): a run computes only from a cutoff `C` on. `C`
+  lies at least `consolidate_after` before the newest evidence of the
+  published run, before every unsettled row and outside every row: each
+  published row either ends before `C` (it is settled and kept) or begins
+  (upper start bound) at or after it (it is computed again); a lower bound
+  before `C` comes from the last state before the window. Raw evidence is read only from
+  `C - WINDOW_MARGIN` on, plus the boundary states before it; the settled
+  movement sections come from the published rows (with their raw bounds), so
+  the MyŠkoda link still sees every section. Nothing published, an invalid
+  range `all`, another generation or another configuration hash is a full
+  rebuild.
 * `as_of` (the horizon for `open`, `provisional` and `consolidated`) is the
   newest evidence time of the input state, never the wall clock (ANA-05:
   the same input state gives identical rows). Heartbeat reports advance it.
@@ -49,7 +56,9 @@ from .evidence import (
     async_read_binding,
     async_read_trips,
     read_bindings,
+    read_first_valued,
     read_input_state,
+    seq_at,
 )
 
 if TYPE_CHECKING:
@@ -58,7 +67,14 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-ALGORITHM_VERSION: Final = 1
+ALGORITHM_VERSION: Final = 2
+# Raw evidence read before the cutoff: covers the departure window and a
+# parking proof (TRP-09), the charging merge gap (TRP-11) and the SoC spike
+# span (TRP-10) with room to spare.
+WINDOW_MARGIN: Final = 2 * segments.HOUR
+# Flags of `segments.py` (the others are added by the evaluation).
+_RAW_FLAGS: Final = segments.COVERAGE_GAP | segments.RECONSTRUCTED
+_SETTLED: Final = ("consolidated", "revised")
 # Segment flag of TRP-10 next to those of `segments.py`.
 SOC_PROVISIONAL: Final = 32
 TABLES: Final = (
@@ -88,6 +104,28 @@ class Outcome:
     counts: dict[str, Any] = field(default_factory=dict)
     mileage_times: dict[str, list[int]] = field(default_factory=dict)
     links: list[validation.Link] = field(default_factory=list)
+    raw_bounds: dict[tuple, list] = field(default_factory=dict)
+    as_of: int = 0
+    cutoff: int | None = None  # None: all rows (a rebuild)
+
+
+@dataclass(slots=True)
+class Scope:
+    """A bounded run: the cutoff and what it keeps from the published rows.
+
+    `sections` are the settled movement sections of sources `own` and
+    `ha_history` per vehicle, as `segments.evaluate` produced them (raw
+    bounds and flags); `first` is the earliest odometer value per vehicle.
+    """
+
+    cutoff: int
+    sections: dict[str, list[segments.Segment]] = field(default_factory=dict)
+    first: dict[str, Evidence] = field(default_factory=dict)
+
+    @property
+    def since(self) -> int:
+        """Start of the raw evidence window."""
+        return self.cutoff - WINDOW_MARGIN
 
 
 def config_hash(bindings: Sequence[RoleBinding]) -> str:
@@ -153,12 +191,52 @@ def _parking(cable: Sequence[Evidence], state: Sequence[Evidence]) -> list:
     return intervals
 
 
+def _start(
+    frozen: Sequence[segments.Segment],
+    readings: Sequence[segments.Reading],
+    first: Evidence | None,
+) -> segments.StartContext | None:
+    """The chain at the start of the window (D-39, F-29).
+
+    The last settled section that ends at the level of the first value in
+    the window continues; without one, the earliest value of the vehicle.
+    """
+    head = next((r for r in readings if r.value is not None), None)
+    if head is None:
+        return None
+    for seg in sorted(frozen, key=lambda s: s.last_increase_at, reverse=True):
+        if seg.last_increase_at > head.at:
+            continue
+        if seg.unit == head.unit and seg.odo_end == head.value:
+            return segments.StartContext(
+                seg.odo_end, seg.unit, seg.chain, seg.last_increase_at
+            )
+        break
+    if first is not None and first.value == head.value:
+        return segments.StartContext(first.value, head.unit, first.key, first.at)
+    return None
+
+
+def _begin(*bounds: int | None) -> int | None:
+    return next((b for b in bounds if b is not None), None)
+
+
 def compute(
     bindings: Sequence[RoleBinding],
     evidence: dict[int, list[Evidence]],
     trips: dict[str, list[validation.Trip]] | None = None,
+    scope: Scope | None = None,
 ) -> Outcome:
-    """The whole evaluation of one input state, deterministic (ANA-05)."""
+    """The evaluation of one input state, deterministic (ANA-05).
+
+    With a `scope` only rows that start at or after its cutoff are returned;
+    they equal those of a run over all evidence.
+    """
+    cutoff = None if scope is None else scope.cutoff
+
+    def keep(at: int | None) -> bool:
+        return cutoff is None or at is None or at >= cutoff
+
     by_role: dict[tuple[str | None, str], list[Evidence]] = defaultdict(list)
     units: dict[int, str] = {}
     for b in bindings:
@@ -173,9 +251,11 @@ def compute(
     def role(vehicle_id: str | None, name: str) -> list[Evidence]:
         return by_role.get((vehicle_id, name), [])
 
-    outcome = Outcome()
+    outcome = Outcome(as_of=as_of, cutoff=cutoff)
     results: dict[str, segments.Result] = {}
     linked: dict[str, validation.Linked] = {}
+    inputs_of: dict[str, list[segments.Segment]] = {}
+    frozen_n: dict[str, int] = {}
     for vid in vehicles:
         readings = [
             segments.Reading(
@@ -190,9 +270,19 @@ def compute(
             role(vid, "binary_sensor.charging_cable"),
             role(vid, "sensor.charging_state"),
         )
-        results[vid] = segments.evaluate(vid, readings, departures, parking, now=as_of)
+        frozen = [] if scope is None else scope.sections.get(vid, [])
+        start = None
+        if scope is not None:
+            ordered = sorted(readings, key=lambda r: (r.at, r.key))
+            start = _start(frozen, ordered, scope.first.get(vid))
+        results[vid] = segments.evaluate(
+            vid, readings, departures, parking, now=as_of, start=start
+        )
+        window = [s for s in results[vid].segments if keep(s.start_hi)]
+        inputs_of[vid] = [*frozen, *window]
+        frozen_n[vid] = len(frozen)
         linked[vid] = validation.link(
-            vid, results[vid].segments, (trips or {}).get(vid, ()), now=as_of
+            vid, inputs_of[vid], (trips or {}).get(vid, ()), now=as_of
         )
         outcome.mileage_times[vid] = [r.at for r in readings if r.value is not None]
 
@@ -231,7 +321,11 @@ def compute(
     cparams = charging.ChargingParams()
     for vid in vehicles:
         valid = charged.soc.get(vid, ())
-        for seg in linked[vid].segments:
+        kept_keys = set()
+        for i, seg in enumerate(linked[vid].segments):
+            if i < frozen_n[vid]:
+                continue  # settled: the published row stays
+            raw = inputs_of[vid][i]
             flags = seg.flags
             if any(_overlap(seg, lo, hi) for lo, hi in conflicts[vid]):
                 flags |= segments.CHARGING_CONFLICT
@@ -244,20 +338,34 @@ def compute(
                 "soc_end": charging.soc_at(valid, seg.last_increase_at),
                 "soc_after": after,
             }
+            key = validation.segment_key(seg)
+            kept_keys.add(key)
+            bounds = [raw.start_lo, raw.start_hi, raw.start_basis]
+            bounds += [raw.end_lo, raw.end_hi, raw.end_basis]
+            if bounds != [seg.start_lo, seg.start_hi, seg.start_basis,
+                          seg.end_lo, seg.end_hi, seg.end_basis]:  # fmt: skip
+                outcome.raw_bounds[key] = bounds
             outcome.segments.append((dataclasses.replace(seg, flags=flags), soc))
-        outcome.segments += linked[vid].imported
-        outcome.links += linked[vid].links
+        outcome.segments += [
+            pair for pair in linked[vid].imported if keep(pair[0].start_hi)
+        ]
+        outcome.links += [x for x in linked[vid].links if x.segment_key in kept_keys]
         outcome.findings += [
             (f.vehicle_id, f.kind, f.state, f.at_lo, f.at_hi, {"keys": list(f.keys)})
             for f in (*results[vid].findings, *linked[vid].findings)
+            if keep(_begin(f.at_lo, f.at_hi))
         ]
-    outcome.charges = list(charged.segments)
-    outcome.sessions = list(charged.sessions)
+    outcome.charges = [
+        c
+        for c in charged.segments
+        if keep(_begin(c.start_hi, c.start_lo, c.end_lo, c.end_hi))
+    ]
+    outcome.sessions = [w for w in charged.sessions if keep(w.start_hi)]
     outcome.findings += [
         (f.vehicle_id, f.kind, f.state, f.at_lo, f.at_hi, f.evidence)
         for f in charged.findings
+        if keep(_begin(f.at_lo, f.at_hi))
     ]
-    outcome.counts = _counts(outcome)
     for number, vid in enumerate(vehicles, 1):  # no vehicle IDs (D-43)
         outcome.counts |= {
             f"vehicle_{number}.{k}": v for k, v in sorted(linked[vid].rates.items())
@@ -270,18 +378,110 @@ def _overlap(seg: segments.Segment, lo: int | None, hi: int | None) -> bool:
     return lo is not None and hi is not None and lo < seg.end_hi and seg.start_hi < hi
 
 
-def _counts(outcome: Outcome) -> dict[str, Any]:
-    """Counts and states only (D-43)."""
-    counts: dict[str, Any] = defaultdict(int)
-    for seg, _ in outcome.segments:
-        counts[f"segment.{seg.cls}.{seg.state}"] += 1
-    for charge in outcome.charges:
-        counts[f"charging.{charge.kind}.{charge.state}"] += 1
-    for session in outcome.sessions:
-        counts[f"wallbox_session.{session.link}"] += 1
-    for finding in outcome.findings:
-        counts[f"finding.{finding[1]}.{finding[2]}"] += 1
-    return dict(sorted(counts.items()))
+_COUNTS: Final = (
+    ("segment", "SELECT class, state, count(*) FROM segment GROUP BY 1, 2"),
+    ("charging", "SELECT kind, state, count(*) FROM charging_segment GROUP BY 1, 2"),
+    ("wallbox_session", "SELECT link, count(*) FROM wallbox_session GROUP BY 1"),
+    ("finding", "SELECT kind, state, count(*) FROM finding GROUP BY 1, 2"),
+)
+
+
+def _counts(db: Database) -> dict[str, Any]:
+    """Counts and states of all published rows only (D-43)."""
+    counts: dict[str, Any] = {}
+    for prefix, sql in _COUNTS:
+        for *names, n in db.conn.execute(sql):
+            counts[".".join((prefix, *names))] = n
+    return counts
+
+
+# Begin of a row: settled rows start before the cutoff, all others after it.
+_SEGMENT_BEGIN: Final = "start_hi"
+_CHARGE_BEGIN: Final = "coalesce(start_hi, start_lo, end_lo, end_hi)"
+_SESSION_BEGIN: Final = "start_hi"
+_FINDING_BEGIN: Final = "coalesce(at_lo, at_hi)"
+# Rows that may not be kept: not settled, or begun but not ended before the
+# cutoff. Only the begin matters: a lower bound before it comes from the last
+# state before the window, which a bounded run reads (`evidence.py`).
+_SCOPE_QUERIES: Final = (
+    f"SELECT min({_SEGMENT_BEGIN}) FROM segment WHERE {_SEGMENT_BEGIN} < :c"
+    " AND (state NOT IN ('consolidated','revised') OR flags & 32"
+    " OR end_hi IS NULL OR end_hi >= :c)",
+    f"SELECT min({_CHARGE_BEGIN}) FROM charging_segment WHERE {_CHARGE_BEGIN} < :c"
+    " AND (state NOT IN ('consolidated','revised')"
+    " OR coalesce(end_hi, end_lo) IS NULL OR coalesce(end_hi, end_lo) >= :c)",
+    f"SELECT min({_SESSION_BEGIN}) FROM wallbox_session WHERE {_SESSION_BEGIN} < :c"
+    " AND (state NOT IN ('consolidated','revised') OR end_hi IS NULL"
+    " OR end_hi >= :c)",
+    f"SELECT min({_FINDING_BEGIN}) FROM finding"
+    f" WHERE state = 'quarantined' AND {_FINDING_BEGIN} < :c",
+    # A charging segment and its wallbox session are kept or replaced together.
+    "SELECT min(min(coalesce(c.start_hi, c.start_lo, c.end_lo, c.end_hi),"
+    " s.start_hi)) FROM charging_segment c JOIN wallbox_session s"
+    " ON s.session_id = c.session_id WHERE"
+    " (coalesce(c.start_hi, c.start_lo, c.end_lo, c.end_hi) < :c)"
+    " != (s.start_hi < :c)",
+)
+
+
+def read_scope(
+    db: Database, state: InputState, chash: str, consolidate_after: int
+) -> Scope | None:
+    """The cutoff of a bounded run and its settled sections, or None (D-39)."""
+    if state.published_run == 0 or state.invalid_from == "all":
+        return None
+    row = db.conn.execute(
+        "SELECT as_of, config_hash, generation FROM eval_run WHERE run_id = ?",
+        (state.published_run,),
+    ).fetchone()
+    if row is None or row[1] != chash or row[2] != state.generation:
+        return None
+    cutoff = row[0] - consolidate_after
+    if state.invalid_from:
+        cutoff = min(cutoff, int(state.invalid_from))
+    while True:
+        found = [
+            v
+            for sql in _SCOPE_QUERIES
+            for (v,) in db.conn.execute(sql, {"c": cutoff}).fetchall()
+            if v is not None
+        ]
+        earlier = min(found, default=cutoff)
+        if earlier >= cutoff:
+            break
+        cutoff = earlier
+    scope = Scope(cutoff)
+    for row in db.conn.execute(
+        "SELECT vehicle_id, class, source, unit, odo_start, odo_end, start_lo,"
+        " start_hi, start_basis, end_lo, end_hi, end_basis, flags, first_increase_at,"
+        " last_increase_at, departure_at, evidence, chain, raw_bounds FROM segment"
+        " WHERE source IN ('own','ha_history') AND start_hi < ?"
+        " ORDER BY vehicle_id, start_hi, odo_start",
+        (cutoff,),
+    ).fetchall():
+        (vid, cls, source, unit, odo_start, odo_end, *bounds, flags, first_at,
+         last_at, departure_at, evidence, chain, raw) = row  # fmt: skip
+        if raw is not None:
+            bounds = json.loads(raw)
+        scope.sections.setdefault(vid, []).append(
+            segments.Segment(
+                vid,
+                cls,
+                segments.CONSOLIDATED,
+                source,
+                unit,
+                odo_start,
+                odo_end,
+                *bounds,
+                flags & _RAW_FLAGS,
+                first_at,
+                last_at,
+                departure_at,
+                json.loads(evidence),
+                chain,
+            )  # fmt: skip
+        )
+    return scope
 
 
 def publish(
@@ -292,7 +492,7 @@ def publish(
     started_at: int,
     outcome: Outcome,
 ) -> int | None:
-    """One transaction: check the meta keys, replace all rows (ANA-05)."""
+    """One transaction: check the meta keys, replace the rows of the scope."""
     current = read_input_state(db)
     if current is None or (
         current.generation,
@@ -304,15 +504,34 @@ def publish(
         state.invalid_count,
     ):
         return None
-    revised = _Revisions(db)
-    for table in TABLES:
-        db.conn.execute(f"DELETE FROM {table}")  # noqa: S608 - constant names
-    # Run IDs keep rising although the rows are replaced (eval_published_run).
+    cutoff = outcome.cutoff
+    revised = _Revisions(db, cutoff)
+    for table, begin in (
+        ("segment_link", None),
+        ("finding", _FINDING_BEGIN),
+        ("charging_segment", _CHARGE_BEGIN),
+        ("wallbox_session", _SESSION_BEGIN),
+        ("segment", _SEGMENT_BEGIN),
+    ):
+        if cutoff is None:
+            db.conn.execute(f"DELETE FROM {table}")  # noqa: S608 - constants
+        elif begin is None:
+            db.conn.execute(
+                "DELETE FROM segment_link WHERE segment_id IN"
+                f" (SELECT segment_id FROM segment WHERE {_SEGMENT_BEGIN} >= ?)",
+                (cutoff,),
+            )
+        else:
+            db.conn.execute(
+                f"DELETE FROM {table} WHERE {begin} IS NULL OR {begin} >= ?",  # noqa: S608
+                (cutoff,),
+            )
+    # Run IDs keep rising although rows are replaced (eval_published_run).
     run_id = current.published_run + 1
     db.conn.execute(
         "INSERT INTO eval_run (run_id, kind, generation, upper_seq, upper_import,"
-        " config_hash, scope_from, started_at, published_at, counts)"
-        " VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
+        " config_hash, scope_from, as_of, started_at, published_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             run_id,
             kind,
@@ -320,30 +539,37 @@ def publish(
             state.upper_seq,
             state.upper_import or None,
             chash,
+            cutoff,
+            outcome.as_of,
             started_at,
             now_us(),
-            _canonical(outcome.counts),
         ),
     )
     db.conn.executemany(
-        "INSERT INTO segment (run_id, vehicle_id, class, state, source, unit,"
+        "INSERT INTO segment (run_id, vehicle_id, class, state, source, unit, chain,"
         " odo_start, odo_end, start_lo, start_hi, start_basis, end_lo, end_hi,"
-        " end_basis, soc_start, soc_end, soc_after, flags, evidence)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " end_basis, soc_start, soc_end, soc_after, flags, evidence,"
+        " first_increase_at, last_increase_at, departure_at, raw_bounds)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
+        " ?)",
         [
             (
                 run_id, s.vehicle_id, s.cls, revised.segment(s), s.source, s.unit,
-                s.odo_start, s.odo_end, s.start_lo, s.start_hi, s.start_basis,
-                s.end_lo, s.end_hi, s.end_basis, soc["soc_start"], soc["soc_end"],
-                soc["soc_after"], s.flags, _canonical(s.evidence),
+                s.chain, s.odo_start, s.odo_end, s.start_lo, s.start_hi,
+                s.start_basis, s.end_lo, s.end_hi, s.end_basis, soc["soc_start"],
+                soc["soc_end"], soc["soc_after"], s.flags, _canonical(s.evidence),
+                s.first_increase_at, s.last_increase_at, s.departure_at,
+                _raw(outcome.raw_bounds.get(validation.segment_key(s))),
             )
             for s, soc in outcome.segments
         ],
     )  # fmt: skip
     segment_ids = {
-        (vid, unit, odo): sid
-        for sid, vid, unit, odo in db.conn.execute(
-            "SELECT segment_id, vehicle_id, unit, odo_start FROM segment"
+        (vid, unit, chain, odo): sid
+        for sid, vid, unit, chain, odo in db.conn.execute(
+            "SELECT segment_id, vehicle_id, unit, chain, odo_start FROM segment"
+            " WHERE run_id = ?",
+            (run_id,),
         )
     }
     db.conn.executemany(
@@ -391,11 +617,25 @@ def publish(
         " evidence) VALUES (?, ?, ?, ?, ?, ?, ?)",
         [(run_id, *f[:5], _canonical(f[5])) for f in outcome.findings],
     )
+    db.conn.execute(
+        "DELETE FROM eval_run WHERE run_id != :r AND run_id NOT IN"
+        " (SELECT run_id FROM segment UNION SELECT run_id FROM charging_segment"
+        " UNION SELECT run_id FROM wallbox_session UNION SELECT run_id FROM finding)",
+        {"r": run_id},
+    )
+    db.conn.execute(
+        "UPDATE eval_run SET counts = ? WHERE run_id = ?",
+        (_canonical(_counts(db) | outcome.counts), run_id),
+    )
     db.conn.executemany(
         "UPDATE meta SET value = ? WHERE key = ?",
         [(str(run_id), "eval_published_run"), ("", "eval_invalid_from")],
     )
     return run_id
+
+
+def _raw(bounds: list | None) -> str | None:
+    return None if bounds is None else _canonical(bounds)
 
 
 class _Revisions:
@@ -406,12 +646,15 @@ class _Revisions:
 
     _SETTLED = ("consolidated", "revised")
 
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, cutoff: int | None) -> None:
+        c = -(2**62) if cutoff is None else cutoff
         self._segments = {
-            row[:3]: row[3:]
+            row[:4]: row[4:]
             for row in db.conn.execute(
-                "SELECT vehicle_id, unit, odo_start, state, class, odo_end,"
-                " start_lo, start_hi, end_lo, end_hi FROM segment"
+                "SELECT vehicle_id, unit, chain, odo_start, state, class, odo_end,"
+                " start_lo, start_hi, end_lo, end_hi, flags FROM segment"
+                f" WHERE {_SEGMENT_BEGIN} >= ?",
+                (c,),
             )
         }
         self._charges = {
@@ -419,13 +662,16 @@ class _Revisions:
             for row in db.conn.execute(
                 "SELECT vehicle_id, evidence_key, state, kind, start_lo, start_hi,"
                 " end_lo, end_hi, soc_gain FROM charging_segment"
+                f" WHERE {_CHARGE_BEGIN} IS NULL OR {_CHARGE_BEGIN} >= ?",
+                (c,),
             )
         }
         self._sessions = {
             row[0]: row[1:]
             for row in db.conn.execute(
                 "SELECT evidence_key, state, start_lo, start_hi, end_lo, end_hi,"
-                " link FROM wallbox_session"
+                f" link FROM wallbox_session WHERE {_SESSION_BEGIN} >= ?",
+                (c,),
             )
         }
 
@@ -436,8 +682,13 @@ class _Revisions:
 
     def segment(self, s: segments.Segment) -> str:
         """State of a segment row."""
-        content = (s.cls, s.odo_end, s.start_lo, s.start_hi, s.end_lo, s.end_hi)
-        old = self._segments.get((s.vehicle_id, s.unit, s.odo_start))
+        content = (
+            s.cls, s.odo_end, s.start_lo, s.start_hi, s.end_lo, s.end_hi,
+            s.flags & ~SOC_PROVISIONAL,
+        )  # fmt: skip
+        old = self._segments.get(validation.segment_key(s))
+        if old is not None:
+            old = (*old[:-1], old[-1] & ~SOC_PROVISIONAL)
         return self._state(old, s.state, content)
 
     def charge(self, c: charging.ChargingSegment) -> str:
@@ -454,11 +705,52 @@ class _Revisions:
 
 def invalidate(db: Database, raise_generation: bool = False) -> None:
     """Mark everything invalid (ANA-05); with a rebuild request also D-35."""
-    db.conn.execute("UPDATE meta SET value = 'all' WHERE key = 'eval_invalid_from'")
+    _mark_invalid(db, None)
     db.conn.execute(
         "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)"
         " WHERE key = 'eval_invalid_count'"
         + (" OR key = 'generation'" if raise_generation else "")
+    )
+
+
+def invalidate_imports(db: Database) -> None:
+    """ANA-05: an import marks invalid from its earliest imported time.
+
+    The imported rows not yet included in the published run (import runs
+    above its `upper_import`) decide; with none, nothing becomes invalid,
+    but a run that read the old state is still discarded.
+    """
+    (upper,) = db.conn.execute(
+        "SELECT coalesce(max(upper_import), 0) FROM eval_run WHERE run_id ="
+        " (SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'eval_published_run')"
+    ).fetchone()
+    earliest = [
+        v
+        for sql in (
+            "SELECT min(at) FROM imported_state WHERE run_id > ?",
+            "SELECT min(start_at) FROM imported_trip WHERE run_id > ?",
+        )
+        for (v,) in db.conn.execute(sql, (upper,)).fetchall()
+        if v is not None
+    ]
+    if earliest:
+        _mark_invalid(db, min(earliest))
+    db.conn.execute(
+        "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)"
+        " WHERE key = 'eval_invalid_count'"
+    )
+
+
+def _mark_invalid(db: Database, at: int | None) -> None:
+    (current,) = db.conn.execute(
+        "SELECT value FROM meta WHERE key = 'eval_invalid_from'"
+    ).fetchone()
+    if at is None or current == "all":
+        value = "all"
+    else:
+        value = str(at if current == "" else min(at, int(current)))
+    db.conn.execute(
+        "UPDATE meta SET value = ? WHERE key = 'eval_invalid_from'", (value,)
     )
 
 
@@ -569,7 +861,7 @@ class Evaluator:
         finally:
             try:
                 await self.runtime.async_transaction(
-                    lambda db, _session: invalidate(db)
+                    lambda db, _session: invalidate_imports(db)
                 )
             finally:
                 self._set_view(OUTDATED)  # an invalid range is pending
@@ -590,20 +882,19 @@ class Evaluator:
             state = await self.runtime.async_query(read_input_state)
             if state is None:
                 return
-            kind = "rebuild" if state.invalid_from == "all" else "incremental"
-            self._set_view(REBUILDING if kind == "rebuild" else self.view)
             bindings = await self.runtime.async_query(read_bindings)
-            evidence = {
-                b.binding_id: await async_read_binding(
-                    self.runtime, b.binding_id, state, params.eval_page_rows
-                )
-                for b in bindings
-            }
+            chash = config_hash(bindings)
+            consolidate = segments.Params().consolidate_after
+            scope = await self.runtime.async_query(
+                lambda db: read_scope(db, state, chash, consolidate)
+            )
+            kind = "rebuild" if scope is None else "incremental"
+            self._set_view(REBUILDING if kind == "rebuild" else self.view)
+            evidence = await self._async_read(state, bindings, scope)
             trips = await async_read_trips(self.runtime, state, params.eval_page_rows)
             outcome = await self.hass.async_add_executor_job(
-                compute, bindings, evidence, trips
+                compute, bindings, evidence, trips, scope
             )
-            chash = config_hash(bindings)
             run_id = await self.runtime.async_transaction(
                 lambda db, _session: publish(db, state, kind, chash, started, outcome)
             )
@@ -628,6 +919,41 @@ class Evaluator:
         if self._again:
             self._again = False
             self.hass.loop.call_soon(self.async_schedule)
+
+    async def _async_read(
+        self,
+        state: InputState,
+        bindings: Sequence[RoleBinding],
+        scope: Scope | None,
+    ) -> dict[int, list[Evidence]]:
+        """All evidence, or the window of a bounded run (D-39)."""
+        rows = self.runtime.params.eval_page_rows
+        if scope is None:
+            return {
+                b.binding_id: await async_read_binding(
+                    self.runtime, b.binding_id, state, rows
+                )
+                for b in bindings
+            }
+        since = scope.since
+        first_seq = await self.runtime.async_query(lambda db: seq_at(db, since))
+        evidence = {}
+        for b in bindings:
+            if b.valid_to is not None and b.valid_to < since:
+                continue  # ended before the window: nothing to continue
+            evidence[b.binding_id] = await async_read_binding(
+                self.runtime, b.binding_id, state, rows, (since, first_seq)
+            )
+            if b.role == "sensor.mileage" and b.vehicle_id:
+                first = await self.runtime.async_query(
+                    lambda db, bid=b.binding_id: read_first_valued(db, bid)
+                )
+                known = scope.first.get(b.vehicle_id)
+                if first is not None and (
+                    known is None or (first.at, first.key) < (known.at, known.key)
+                ):
+                    scope.first[b.vehicle_id] = first
+        return evidence
 
     def _restore_pending(self, pending: float | None) -> None:
         if pending is not None and (

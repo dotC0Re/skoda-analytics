@@ -141,7 +141,7 @@ class Trip:
 class Link:
     """One row of `segment_link`; the section by its D-38 key."""
 
-    segment_key: tuple[str, str, float]
+    segment_key: tuple[str, str, str, float]
     trip_id: int
     overlap_km: float
 
@@ -178,9 +178,9 @@ def _km(unit: str) -> float:
     return _KM_PER_UNIT.get(unit, 1.0)
 
 
-def segment_key(seg: Segment) -> tuple[str, str, float]:
-    """The key of D-38."""
-    return (seg.vehicle_id, seg.unit, seg.odo_start)
+def segment_key(seg: Segment) -> tuple[str, str, str, float]:
+    """The key of D-38 with the chain of F-29."""
+    return (seg.vehicle_id, seg.unit, seg.chain, seg.odo_start)
 
 
 def link(
@@ -432,6 +432,7 @@ def _fill_in(
                 last_increase_at=t.end_at,
                 departure_at=None,
                 evidence={"trip": t.key},
+                chain=MYSKODA,  # app ranges are disjoint among themselves
             )
             soc = {
                 "soc_start": t.soc_start if at_start else None,

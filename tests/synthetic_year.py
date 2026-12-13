@@ -13,6 +13,7 @@ from __future__ import annotations
 import random
 import sqlite3
 import uuid
+from collections.abc import Generator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -28,6 +29,7 @@ class _Writer:
     rows: list[tuple] = field(default_factory=list)
     last: dict[int, str] = field(default_factory=dict)
     ordinal: int = 0
+    skip_before: int = 0  # simulated, but not written (appending days)
 
     def observe(self, binding: int, at: int, value: float | str) -> None:
         """One observation; `reported` when the state did not change."""
@@ -35,6 +37,8 @@ class _Writer:
         num = None if isinstance(value, str) else float(value)
         kind = "reported" if self.last.get(binding) == state else "changed"
         self.last[binding] = state
+        if at < self.skip_before:
+            return
         self.ordinal += 1
         changed_at = at if kind == "changed" else None
         self.rows.append(
@@ -69,8 +73,12 @@ def _vehicle(
     trips_per_day: int,
     charge: str,
     wallbox: dict[str, int] | None,
-) -> float:
-    """Simulate one vehicle; return the driven distance in km."""
+) -> Generator[None, None, float]:
+    """Simulate one vehicle poll by poll; return the driven distance in km.
+
+    Yields after every poll, so that several vehicles are written in the
+    order of time, as the recording does (`seq` rises with capture time).
+    """
     mileage, soc, driven = 10_000.0, 80.0, 0.0
     state = {
         "binary_sensor.charging_cable": "off",
@@ -130,14 +138,19 @@ def _vehicle(
         state["sensor.mileage"] = mileage
         for role, value in state.items():  # policy `all`: every role every poll
             w.observe(roles[role], at, value)
-        if len(w.rows) > 50_000:
-            w.flush()
-    w.flush()
+        yield
     return driven
 
 
-def fill_year(path: Path, days: int = 365, seed: int = 1) -> dict[str, float]:
-    """Add `days` of recording for every bound vehicle; return km per vehicle."""
+def fill_year(
+    path: Path, days: int = 365, seed: int = 1, start_day: int = 0
+) -> dict[str, float]:
+    """Add days `start_day` to `days` of recording for every bound vehicle.
+
+    The simulation always starts at day 0, so appending the next days with
+    the same seed continues the same vehicles. Returns km per vehicle driven
+    since day 0.
+    """
     conn = sqlite3.connect(path, isolation_level=None)
     try:
         conn.execute("PRAGMA foreign_keys=ON")
@@ -148,9 +161,9 @@ def fill_year(path: Path, days: int = 365, seed: int = 1) -> dict[str, float]:
             " sqlite_version, tz) VALUES (?, ?, ?, ?, 'clean', 'synthetic',"
             " 'synthetic', 'synthetic', 'synthetic', 'UTC')",
             (
-                str(uuid.UUID(int=seed)),
-                YEAR_START_US,
-                YEAR_START_US,
+                str(uuid.UUID(int=seed << 32 | start_day)),
+                YEAR_START_US + start_day * DAY_US,
+                YEAR_START_US + start_day * DAY_US,
                 YEAR_START_US + days * DAY_US,
             ),
         ).lastrowid
@@ -160,12 +173,14 @@ def fill_year(path: Path, days: int = 365, seed: int = 1) -> dict[str, float]:
         roles: dict[str | None, dict[str, int]] = {}
         for vehicle_id, role, binding_id in bindings:
             roles.setdefault(vehicle_id, {})[role] = binding_id
-        writer = _Writer(conn, session_no)
+        writer = _Writer(
+            conn, session_no, skip_before=YEAR_START_US + start_day * DAY_US
+        )
         rng = random.Random(seed)
         driven = {}
         vehicles = sorted(v for v in roles if v)
-        for number, vehicle_id in enumerate(vehicles):
-            driven[vehicle_id] = _vehicle(
+        running = {
+            vehicle_id: _vehicle(
                 writer,
                 roles[vehicle_id],
                 rng,
@@ -174,6 +189,18 @@ def fill_year(path: Path, days: int = 365, seed: int = 1) -> dict[str, float]:
                 charge="ac" if number == 0 else "dc",
                 wallbox=roles.get(None) if number == 0 else None,
             )
+            for number, vehicle_id in enumerate(vehicles)
+        }
+        while running:
+            for vehicle_id, poll in list(running.items()):
+                try:
+                    next(poll)
+                except StopIteration as done:
+                    driven[vehicle_id] = done.value
+                    del running[vehicle_id]
+            if len(writer.rows) > 50_000:
+                writer.flush()
+        writer.flush()
         conn.execute("COMMIT")
         return driven
     finally:

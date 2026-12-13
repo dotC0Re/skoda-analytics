@@ -77,9 +77,9 @@ def test_precedence_links_and_fill_in() -> None:
     assert bounds(seg) == (at(1), at(1) + MINUTE, MYSKODA, at(2), at(2) + MINUTE)
     assert soc == {"soc_start": 80, "soc_end": 70, "soc_after": None}
     assert result.links == (
-        Link((V, "km", 950.0), 2, 30.0),
-        Link((V, "km", 1000.0), 3, 20.0),
-        Link((V, "km", 1020.0), 3, 20.0),
+        Link((V, "km", "", 950.0), 2, 30.0),
+        Link((V, "km", "", 1000.0), 3, 20.0),
+        Link((V, "km", "", 1020.0), 3, 20.0),
     )
     # F-21: the first leg's start and the last leg's end, nothing in between.
     h, s1, s2 = result.segments
@@ -122,7 +122,7 @@ def test_ambiguous_and_conservative_links() -> None:
     assert (outside.kind, outside.keys) == (AMBIGUOUS_LINK, ("i:3",))
     assert bounds(late2)[:3] == bounds(late)[:3] and late2.end_basis == MYSKODA
     # A 1 km overlap is quantization: no ambiguity, both trips narrow.
-    assert Link((V, "km", 300.0), 5, 1.0) in result.links
+    assert Link((V, "km", "", 300.0), 5, 1.0) in result.links
     assert f2.start_basis == f2.end_basis == g2.start_basis == g2.end_basis == MYSKODA
     # An inconsistent row (HIS-06) never narrows.
     assert k2 == k
@@ -138,7 +138,7 @@ def test_partial_coverage_and_time_flags() -> None:
     # Ambiguous local start time: open over the hour; the end is not reached.
     assert bounds(seg) == (at(0), at(2) + MINUTE, OPEN, at(1), at(2) + MINUTE)
     assert soc == {"soc_start": 60, "soc_end": None, "soc_after": None}
-    assert result.links == (Link((V, "km", 1000.0), 1, 10.0),)
+    assert result.links == (Link((V, "km", "", 1000.0), 1, 10.0),)
 
 
 def test_validation_rates_equal_the_known_ones() -> None:

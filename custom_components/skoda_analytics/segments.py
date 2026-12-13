@@ -31,6 +31,15 @@ Interpretations of the specification (`docs/spec-0.2.md`) made here:
 * TRP-09 start without departure evidence of the first section of a chain
   run: the lower bound is the first accepted value of the run (there is no
   previous section).
+* D-38, F-29 chain: a chain run is named by the evidence key of its first
+  accepted value; the segment key is (vehicle, unit, chain, odometer start),
+  so a persistent regression that drives through old values again gives new
+  keys.
+* ANA-05, D-39 bounded runs: `StartContext` continues the chain of the last
+  settled segment, so a run that reads only a recent window computes the
+  same segments after the cutoff as a run over all evidence.
+* TRP-08 jump: the allowance includes `boundary_lag` (review M2): the
+  mileage of a moving vehicle is reported up to two polls apart.
 * TRP-09 `unallocated` increases between two sources or from an accepted
   jump are segments of their own with unknown lower bounds; the source is the
   lower-ranked of the two readings (TRP-07 precedence).
@@ -97,12 +106,12 @@ _NORMAL, _JUMP, _CROSS = "normal", "jump", "cross"
 class Params:
     """Parameters of section 6 with their initial values (µs, km/h)."""
 
-    obs_max_interval: int = 15 * MINUTE  # PAR-30
+    obs_max_interval: int = 20 * MINUTE  # PAR-30
     quarantine_confirm: int = 24 * HOUR  # PAR-31
     max_speed: float = 250.0  # PAR-32, km/h, converted to the binding unit
     park_min: int = 30 * MINUTE  # PAR-33
     unallocated_after: int = 24 * HOUR  # PAR-34
-    departure_window: int = 15 * MINUTE  # PAR-35
+    departure_window: int = 20 * MINUTE  # PAR-35
     boundary_lag: int = 10 * MINUTE  # PAR-36
     consolidate_after: int = 24 * HOUR  # PAR-37
 
@@ -169,6 +178,7 @@ class Segment:
     last_increase_at: int
     departure_at: int | None
     evidence: dict[str, str]
+    chain: str = ""  # F-29: key of the first accepted value of the chain run
 
     @property
     def distance(self) -> float:
@@ -212,11 +222,29 @@ class _Increase:
     kind: str
 
 
+@dataclass(frozen=True, slots=True)
+class StartContext:
+    """The chain at the end of the settled segments (ANA-05, D-39).
+
+    `odo` and `unit` are the level the chain stood at, `chain` its key and
+    `since` the evidence time of the increase that reached the level (or of
+    the first accepted value if there was none). A bounded run continues
+    from it when its first accepted value has this level.
+    """
+
+    odo: float
+    unit: str
+    chain: str
+    since: int
+
+
 @dataclass(slots=True)
 class _Run:
     first: Reading
     last: Reading
     level_at: int  # first observation of the current level
+    chain: str
+    prev_at: int  # end of the previous section, for the first section
     increases: list[_Increase] = field(default_factory=list)
 
 
@@ -228,6 +256,7 @@ def evaluate(
     *,
     now: int,
     params: Params = Params(),  # noqa: B008 - frozen
+    start: StartContext | None = None,
 ) -> Result:
     """Odometer chain, quarantine and movement sections of one vehicle."""
     ordered = sorted(readings, key=lambda r: (r.at, r.key))
@@ -246,7 +275,8 @@ def evaluate(
     runs: list[_Run] = []
     findings: list[Finding] = []
     for epoch in _epochs(valued):
-        _chain(vehicle_id, epoch, params, runs, findings)
+        _chain(vehicle_id, epoch, params, runs, findings, start)
+        start = None  # only the first run continues the settled chain
     known: dict[str, float] = {}
     segments: list[Segment] = []
     for run in runs:
@@ -274,6 +304,7 @@ def _chain(
     p: Params,
     runs: list[_Run],
     findings: list[Finding],
+    start: StartContext | None = None,
 ) -> None:
     """Accept values into non-decreasing runs; quarantine the rest (TRP-08)."""
     speed = p.max_speed / _KM_PER_UNIT.get(epoch[0].unit, 1.0) / HOUR
@@ -290,7 +321,11 @@ def _chain(
     while i < n:
         r = epoch[i]
         if run is None:
-            run = _Run(r, r, r.at)
+            if start and not runs and r.unit == start.unit and r.value == start.odo:
+                run = _Run(r, r, start.since, start.chain, start.since)
+            else:
+                run = _Run(r, r, r.at, r.key, r.at)
+            start = None
             i += 1
             continue
         level = run.last.value
@@ -313,7 +348,7 @@ def _chain(
                 continue
             finding(ODOMETER_REGRESSION, RESOLVED if j < n else QUARANTINED, i, j)
             i = j
-        elif r.value - level > speed * (r.at - run.level_at) + 1:
+        elif r.value - level > speed * (r.at - run.level_at + p.boundary_lag) + 1:
             j = i + 1
             while (
                 j < n
@@ -432,7 +467,7 @@ class _Context:
     def sections(self, run: _Run) -> list[Segment]:
         """Group the increases of a run into segments (TRP-09)."""
         groups: list[list[_Increase]] = []
-        prev_at = run.first.at
+        prev_at = run.prev_at
         for inc in run.increases:
             last = groups[-1][-1] if groups else None
             if (
@@ -447,7 +482,7 @@ class _Context:
                 groups.append([inc])
             prev_at = inc.new.at
         out: list[Segment] = []
-        prev_at = run.first.at
+        prev_at = run.prev_at
         for k, group in enumerate(groups):
             nxt = groups[k + 1][0].new if k + 1 < len(groups) else None
             out.append(self._segment(run, group, prev_at, nxt))
@@ -520,6 +555,7 @@ class _Context:
             a1,
             None if departure is None else departure.at,
             evidence,
+            run.chain,
         )
 
     def _departure(self, prev_at: int, first_at: int) -> Change | None:

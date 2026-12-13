@@ -132,9 +132,8 @@ def test_dc_elsewhere_needs_continuous_wallbox_observation():
     (seg,) = run([v], covered).segments
     assert (seg.charge_type, seg.site) == ("dc", "elsewhere")
     # A coverage gap in the wallbox over the segment: unknown.
-    gappy = WallboxInput(
-        status=series(["disconnected", "disconnected"], start=0)
-        + series(["disconnected"], start=4)
+    gappy = WallboxInput(  # five polls apart: more than obs_max_interval
+        status=series(["disconnected"], start=0) + series(["disconnected"], start=5)
     )
     assert run([v], gappy).segments[0].site == "unknown"
     assert run([v], None).segments[0].site == "unknown"
@@ -159,9 +158,9 @@ def test_interruption_merge_rule():
 
 
 def test_boundaries_open_across_gaps_and_ongoing_segment():
-    v = vehicle(states=["connect_cable", None, None, "charging", "charging"])
+    v = vehicle(states=["connect_cable", None, None, None, "charging", "charging"])
     (seg,) = run([v]).segments
-    assert (seg.start_basis, seg.start_lo, seg.start_hi) == ("open", at(0), at(3))
+    assert (seg.start_basis, seg.start_lo, seg.start_hi) == ("open", at(0), at(4))
     assert (seg.end_hi, seg.end_basis, seg.state) == (None, "open", "open")
 
 

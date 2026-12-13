@@ -62,16 +62,18 @@ async def _add_evaluation(runtime, vehicle_id: str, trip_id: int | None = None) 
     def write(db, _session) -> None:
         run = db.conn.execute(
             "INSERT INTO eval_run (kind, generation, upper_seq, config_hash,"
-            " started_at, published_at, counts) VALUES ('rebuild', 1, 5, 'h', ?, ?,"
+            " as_of, started_at, published_at, counts)"
+            " VALUES ('rebuild', 1, 5, 'h', ?, ?, ?,"
             " '{\"segment.candidate_trip.provisional\": 1}')",
-            (MOMENT, MOMENT),
+            (MOMENT, MOMENT, MOMENT),
         ).lastrowid
         segment = db.conn.execute(
             "INSERT INTO segment (run_id, vehicle_id, class, state, source, unit,"
-            " odo_start, odo_end, start_lo, start_hi, start_basis, evidence)"
-            " VALUES (?, ?, 'candidate_trip', 'provisional', 'own', 'km', ?, ?, ?, ?,"
-            " 'x', '{}')",
-            (run, vehicle_id, ODOMETER, ODOMETER + 5, MOMENT, MOMENT),
+            " chain, odo_start, odo_end, start_lo, start_hi, start_basis, evidence,"
+            " first_increase_at, last_increase_at)"
+            " VALUES (?, ?, 'candidate_trip', 'provisional', 'own', 'km', 's:1', ?, ?,"
+            " ?, ?, 'x', '{}', ?, ?)",
+            (run, vehicle_id, ODOMETER, ODOMETER + 5, MOMENT, MOMENT, MOMENT, MOMENT),
         ).lastrowid
         session = db.conn.execute(
             "INSERT INTO wallbox_session (run_id, evidence_key, state, mapping_version,"

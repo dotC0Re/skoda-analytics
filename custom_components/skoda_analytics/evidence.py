@@ -3,6 +3,12 @@
 Every read is a short job of at most `eval_page_rows` rows in the writer
 thread; no read transaction spans two jobs. A run first reads its input state
 and then only rows inside it, so recording may continue meanwhile.
+
+A bounded run (ANA-05, D-39) reads a window: the rows captured since the
+window start, found by a binary search on the primary key (capture times
+rise with `seq`), plus per binding the last state before it and the last
+state with a value, so that continuity and changes at the window start are
+the same as in a run over all evidence.
 """
 
 from __future__ import annotations
@@ -130,19 +136,136 @@ def _value(state: str | None, value_num: float | None) -> tuple[float | None, ..
     return None, state
 
 
+_OWN_COLUMNS = (
+    "SELECT seq, session_no, kind, state, value_num, CASE kind"
+    " WHEN 'reported' THEN"
+    " coalesce(ha_last_reported_at, ha_last_updated_at, captured_at)"
+    " ELSE coalesce(ha_last_updated_at, ha_last_reported_at, captured_at) END"
+    " FROM observation"
+)
+_IMPORTED_COLUMNS = (
+    "SELECT s.import_id, s.at, s.state, s.value_num FROM imported_state s"
+    " JOIN import_run r ON r.run_id = s.run_id"
+)
+_BOUNDARY_PAGE = 50
+
+
+def seq_at(db: Database, at_us: int) -> int:
+    """The lowest `seq` captured at or after `at_us` (one short job).
+
+    A binary search on the primary key: capture times rise with `seq`.
+    """
+    first, last = db.conn.execute(
+        "SELECT min(seq), max(seq) FROM observation"
+    ).fetchone()
+    if first is None:
+        return 1
+    lo, hi = first, last + 1
+    while lo < hi:
+        mid = (lo + hi) // 2
+        row = db.conn.execute(
+            "SELECT captured_at FROM observation WHERE seq >= ? ORDER BY seq LIMIT 1",
+            (mid,),
+        ).fetchone()
+        if row is None or row[0] >= at_us:
+            hi = mid
+        else:
+            lo = mid + 1
+    return lo
+
+
+def _boundary(rows: list[Evidence]) -> list[Evidence]:
+    """The newest row and the newest row with a value, oldest first."""
+    if not rows:
+        return []
+    valued = next((e for e in rows if e.has_value), None)
+    picked = [rows[0]] if valued is None or valued is rows[0] else [rows[0], valued]
+    return sorted(picked, key=lambda e: e.at)
+
+
+def read_own_boundary(db: Database, binding_id: int, before_seq: int) -> list[Evidence]:
+    """The last own state before `before_seq` and the last one with a value."""
+    rows = _own_rows(
+        db.conn.execute(
+            _OWN_COLUMNS
+            + " WHERE binding_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?",
+            (binding_id, before_seq, _BOUNDARY_PAGE),
+        ).fetchall(),
+        binding_id,
+    )
+    if rows and not any(e.has_value for e in rows):
+        rows[1:] = _own_rows(
+            db.conn.execute(
+                _OWN_COLUMNS + " WHERE binding_id = ? AND seq < ?"
+                " AND (value_num IS NOT NULL OR (state IS NOT NULL AND"
+                " lower(trim(state)) NOT IN ('unavailable','unknown','')"
+                " AND kind NOT IN ('removed','absent')))"
+                " ORDER BY seq DESC LIMIT 1",
+                (binding_id, before_seq),
+            ).fetchall(),
+            binding_id,
+        )
+    return _boundary(rows)
+
+
+def read_imported_boundary(
+    db: Database, binding_id: int, before_us: int, upper_import: int
+) -> list[Evidence]:
+    """The last imported state before `before_us` and the last with a value."""
+    rows = db.conn.execute(
+        _IMPORTED_COLUMNS + " WHERE s.binding_id = ? AND s.at < ? AND s.run_id <= ?"
+        " AND r.status != 'running' AND s.own_coverage = 0"
+        " ORDER BY s.at DESC, s.import_id DESC",
+        (binding_id, before_us, upper_import),
+    )
+    picked: list[Evidence] = []
+    for iid, at, state, num in rows:
+        e = Evidence(
+            binding_id, at, *_value(state, num), "ha_history", f"i:{iid}", None
+        )
+        picked.append(e)
+        if e.has_value:
+            break
+    return _boundary(picked)
+
+
+def read_first_valued(db: Database, binding_id: int) -> Evidence | None:
+    """The earliest own or imported state with a value of a binding."""
+    own = _own_rows(
+        db.conn.execute(
+            _OWN_COLUMNS + " WHERE binding_id = ? AND value_num IS NOT NULL"
+            " ORDER BY seq LIMIT 1",
+            (binding_id,),
+        ).fetchall(),
+        binding_id,
+    )
+    row = db.conn.execute(
+        _IMPORTED_COLUMNS + " WHERE s.binding_id = ? AND s.value_num IS NOT NULL"
+        " AND r.status != 'running' AND s.own_coverage = 0"
+        " ORDER BY s.at, s.import_id LIMIT 1",
+        (binding_id,),
+    ).fetchone()
+    found = own
+    if row is not None:
+        iid, at, state, num = row
+        found = [*own, Evidence(binding_id, at, *_value(state, num), "ha_history",
+                                f"i:{iid}", None)]  # fmt: skip
+    return min(found, key=lambda e: (e.at, e.key), default=None)
+
+
 def read_own_page(
     db: Database, binding_id: int, after_seq: int, upper_seq: int, limit: int
 ) -> list[Evidence]:
     """Own observations of a binding after `after_seq`, by the index."""
     rows = db.conn.execute(
-        "SELECT seq, session_no, kind, state, value_num, CASE kind"
-        " WHEN 'reported' THEN"
-        " coalesce(ha_last_reported_at, ha_last_updated_at, captured_at)"
-        " ELSE coalesce(ha_last_updated_at, ha_last_reported_at, captured_at) END"
-        " FROM observation WHERE binding_id = ? AND seq > ? AND seq <= ?"
+        _OWN_COLUMNS + " WHERE binding_id = ? AND seq > ? AND seq <= ?"
         " ORDER BY seq LIMIT ?",
         (binding_id, after_seq, upper_seq, limit),
     ).fetchall()
+    return _own_rows(rows, binding_id)
+
+
+def _own_rows(rows: list[tuple], binding_id: int) -> list[Evidence]:
     result = []
     for seq, session_no, kind, state, value_num, at in rows:
         if kind in ("removed", "absent"):
@@ -155,20 +278,24 @@ def read_own_page(
 
 
 def read_imported_page(
-    db: Database, binding_id: int, after_id: int, upper_import: int, limit: int
+    db: Database,
+    binding_id: int,
+    after_id: int,
+    upper_import: int,
+    limit: int,
+    since_us: int | None = None,
 ) -> list[Evidence]:
     """Imported history of a binding not covered by own recording (TRP-07).
 
     Only finished runs up to `upper_import`; rows with `own_coverage = 1`
-    duplicate own evidence of higher rank and are not read.
+    duplicate own evidence of higher rank and are not read. With `since_us`
+    only states at or after it (a window).
     """
     rows = db.conn.execute(
-        "SELECT s.import_id, s.at, s.state, s.value_num FROM imported_state s"
-        " JOIN import_run r ON r.run_id = s.run_id"
-        " WHERE s.binding_id = ? AND s.import_id > ? AND s.run_id <= ?"
-        " AND r.status != 'running' AND s.own_coverage = 0"
-        " ORDER BY s.import_id LIMIT ?",
-        (binding_id, after_id, upper_import, limit),
+        _IMPORTED_COLUMNS + " WHERE s.binding_id = ? AND s.import_id > ?"
+        " AND s.run_id <= ? AND r.status != 'running' AND s.own_coverage = 0"
+        " AND s.at >= ? ORDER BY s.import_id LIMIT ?",
+        (binding_id, after_id, upper_import, since_us or -(2**62), limit),
     ).fetchall()
     return [
         Evidence(binding_id, at, *_value(state, num), "ha_history", f"i:{iid}", None)
@@ -212,15 +339,35 @@ async def async_read_trips(
 
 
 async def async_read_binding(
-    runtime: Runtime, binding_id: int, state: InputState, page_rows: int
+    runtime: Runtime,
+    binding_id: int,
+    state: InputState,
+    page_rows: int,
+    window: tuple[int, int] | None = None,
 ) -> list[Evidence]:
-    """All evidence of a binding inside the input state, in pages (D-33).
+    """Evidence of a binding inside the input state, in pages (D-33).
 
-    Own evidence first, then imported, each sorted by evidence time.
+    Own evidence first, then imported, each sorted by evidence time. With a
+    `window` (start time, first `seq` captured at or after it) only the
+    window and the boundary states before it (ANA-05, D-39).
     """
     own: list[Evidence] = []
+    imported: list[Evidence] = []
+    first_seq = 1
+    if window is not None:
+        since_us, first_seq = window
+        own = await runtime.async_query(
+            lambda db: read_own_boundary(db, binding_id, first_seq)
+        )
+        if state.upper_import:
+            imported = await runtime.async_query(
+                lambda db: read_imported_boundary(
+                    db, binding_id, since_us, state.upper_import
+                )
+            )
+    boundary = len(own)
     while True:
-        after = int(own[-1].key[2:]) if own else 0
+        after = int(own[-1].key[2:]) if len(own) > boundary else first_seq - 1
         page = await runtime.async_query(
             lambda db, a=after: read_own_page(
                 db, binding_id, a, state.upper_seq, page_rows
@@ -229,12 +376,17 @@ async def async_read_binding(
         own += page
         if len(page) < page_rows:
             break
-    imported: list[Evidence] = []
+    imported_boundary = len(imported)
     while state.upper_import:
-        after = int(imported[-1].key[2:]) if imported else 0
+        after = int(imported[-1].key[2:]) if len(imported) > imported_boundary else 0
         page = await runtime.async_query(
             lambda db, a=after: read_imported_page(
-                db, binding_id, a, state.upper_import, page_rows
+                db,
+                binding_id,
+                a,
+                state.upper_import,
+                page_rows,
+                None if window is None else window[0],
             )
         )
         imported += page

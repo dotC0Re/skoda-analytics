@@ -109,7 +109,7 @@ class ChargeFlag(IntFlag):
 class ChargingParams:
     """Parameters of section 6 used here, in µs and whole SoC points."""
 
-    obs_max_interval: int = 15 * MINUTE_US  # PAR-30
+    obs_max_interval: int = 20 * MINUTE_US  # PAR-30
     consolidate_after: int = 24 * HOUR_US  # PAR-37
     soc_spike_jump: int = 10  # PAR-38
     soc_spike_max: int = 30 * MINUTE_US  # PAR-39
