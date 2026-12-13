@@ -35,7 +35,7 @@ Home Assistant history through the UI is up to the owner.
    domain and period sensors, the rebuild option, offline deletion and
    diagnostics, bounded evaluation runs (F-26), load test T-TRP-08 (a
    synthetic year with the reporting policies of the roles, about 1.47
-   million observations: rebuild 12 s and about 540 MiB, bounded run 0.6 s).
+   million observations: rebuild 12–17 s and about 540 MiB, bounded run under 1 s).
 2. Next, after `pilot_observation` (2026-12-26, F-19): read-only check on R
    (T-TRP-09) against the recorded weeks and a fresh MyŠkoda export, with at
    least three home charging sessions including an unplugging (F-24).

@@ -11,7 +11,6 @@ from custom_components.skoda_analytics.periods import (
     GRANULARITIES,
     PublishedSegment,
     compute_periods,
-    evidence_horizon,
     period_bounds,
 )
 
@@ -90,6 +89,7 @@ def test_allocation_to_start_period_without_split():
 
 
 def test_start_interval_crossing_midnight_is_uncertain_per_granularity():
+    """F-28: the period of the upper start bound, marked as uncertain."""
     now = us(2026, 6, 10, 12)  # Wednesday, ISO week of Mon 8 June
     s = [
         seg(
@@ -101,14 +101,12 @@ def test_start_interval_crossing_midnight_is_uncertain_per_granularity():
         )
     ]
     p = run(s, now)
-    for part in (p["day"].previous, p["day"].current):
-        assert (part.uncertain_distance, part.uncertain_sections) == (5.0, 1)
-        assert part.imported_distance == 0.0
-    assert (
-        p["day"].previous.known_distance is None
-    )  # an uncertain segment is no evidence
-    assert p["day"].current.known_distance is None
-    # Inside one week, month and year: allocated there, imported part reported.
+    today, yesterday = p["day"].current, p["day"].previous
+    assert (today.known_distance, today.detected_sections) == (5.0, 1)
+    assert (today.uncertain_distance, today.uncertain_sections) == (5.0, 1)
+    assert today.imported_distance == 5.0
+    assert yesterday.known_distance is None and yesterday.uncertain_distance == 0
+    # Inside one week, month and year: allocated there and not uncertain.
     for g in ("week", "month", "year"):
         assert p[g].current.known_distance == 5.0
         assert p[g].current.detected_sections == 1
@@ -118,44 +116,26 @@ def test_start_interval_crossing_midnight_is_uncertain_per_granularity():
 
 def test_crossings_of_week_month_and_year_boundaries():
     # Sunday -> Monday, 30 Jun -> 1 Jul, 31 Dec -> 1 Jan (ISO week 53 spans it).
-    sunday = [seg(us(2026, 6, 28, 23, 50), us(2026, 6, 29, 0, 10))]
-    p = run(sunday, us(2026, 6, 29, 12))  # Monday
-    assert (
-        p["week"].current.uncertain_distance
-        == p["week"].previous.uncertain_distance
-        == 10.0
-    )
-    assert p["week"].current.known_distance is None
-    assert p["month"].current.known_distance == 10.0  # both days lie in June
-
-    month_end = [seg(us(2026, 6, 30, 23, 55), us(2026, 7, 1, 0, 5))]
-    p = run(month_end, us(2026, 7, 1, 12))
-    assert (
-        p["month"].current.uncertain_distance
-        == p["month"].previous.uncertain_distance
-        == 10.0
-    )
-    assert p["year"].current.known_distance == 10.0
-    assert p["week"].current.known_distance == 10.0  # 29 June to 5 July
-
-    new_year = [seg(us(2026, 12, 31, 23, 55), us(2027, 1, 1, 0, 5))]
-    p = run(new_year, us(2027, 1, 1, 12))
-    assert (
-        p["year"].current.uncertain_distance
-        == p["year"].previous.uncertain_distance
-        == 10.0
-    )
-    assert p["year"].current.known_distance is None
-    assert p["week"].current.known_distance == 10.0  # ISO week 53 of 2026
-    assert p["week"].current.start == utc(us(2026, 12, 28))
-    assert p["month"].current.uncertain_sections == 1
+    for lo, hi, gran in (
+        (us(2026, 6, 28, 23, 50), us(2026, 6, 29, 0, 10), "week"),
+        (us(2026, 6, 30, 23, 55), us(2026, 7, 1, 0, 5), "month"),
+        (us(2026, 12, 31, 23, 55), us(2027, 1, 1, 0, 5), "year"),
+    ):
+        p = run([seg(lo, hi)], hi + 12 * 3_600_000_000)
+        assert p[gran].current.known_distance == 10.0
+        assert p[gran].current.uncertain_distance == 10.0
+        assert p[gran].current.uncertain_sections == 1
+        assert p[gran].previous.known_distance is None
+        assert p[gran].previous.uncertain_distance == 0.0
+    assert p["week"].current.start == utc(us(2026, 12, 28))  # ISO week 53
+    assert p["week"].current.uncertain_distance == 0.0  # inside that week
 
 
-def test_unbounded_start_belongs_to_no_period():
+def test_unbounded_start_counts_by_upper_bound_as_uncertain():
     s = [seg(None, us(2026, 6, 10, 8))]
     p = run(s, us(2026, 6, 10, 12))
     for g in GRANULARITIES:
-        assert p[g].current.known_distance is None
+        assert p[g].current.known_distance == 10.0
         assert p[g].current.uncertain_distance == 10.0
 
 
@@ -286,8 +266,3 @@ def test_time_zone_change_recomputes_without_rebuild():
     assert t.periods["day"].current.known_distance == 10.0
     assert t.periods["day"].previous.known_distance is None
     assert t.periods["day"].current.start != run(s, now)["day"].current.start
-
-
-def test_evidence_horizon_is_start_of_previous_year():
-    assert evidence_horizon(us(2026, 6, 10), BER) == us(2025, 1, 1)
-    assert evidence_horizon(us(2027, 1, 1, 0, 5), BER) == us(2026, 1, 1)

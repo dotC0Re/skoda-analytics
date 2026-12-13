@@ -255,14 +255,23 @@
               "failed": "Failed"
             }
           },
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "time_zone": {
+            "name": "Time zone"
+          },
           "previous": {
             "name": "Previous period"
           },
-          "previous_start": {
-            "name": "Previous period start"
+          "uncertain_distance": {
+            "name": "Uncertain distance"
           },
-          "uncertain": {
-            "name": "Uncertain"
+          "uncertain_sections": {
+            "name": "Uncertain sections"
           },
           "imported_distance": {
             "name": "Imported distance"
@@ -281,14 +290,23 @@
               "failed": "Failed"
             }
           },
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "time_zone": {
+            "name": "Time zone"
+          },
           "previous": {
             "name": "Previous period"
           },
-          "previous_start": {
-            "name": "Previous period start"
+          "uncertain_distance": {
+            "name": "Uncertain distance"
           },
-          "uncertain": {
-            "name": "Uncertain"
+          "uncertain_sections": {
+            "name": "Uncertain sections"
           },
           "imported_distance": {
             "name": "Imported distance"
@@ -307,14 +325,23 @@
               "failed": "Failed"
             }
           },
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "time_zone": {
+            "name": "Time zone"
+          },
           "previous": {
             "name": "Previous period"
           },
-          "previous_start": {
-            "name": "Previous period start"
+          "uncertain_distance": {
+            "name": "Uncertain distance"
           },
-          "uncertain": {
-            "name": "Uncertain"
+          "uncertain_sections": {
+            "name": "Uncertain sections"
           },
           "imported_distance": {
             "name": "Imported distance"
@@ -333,14 +360,23 @@
               "failed": "Failed"
             }
           },
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "time_zone": {
+            "name": "Time zone"
+          },
           "previous": {
             "name": "Previous period"
           },
-          "previous_start": {
-            "name": "Previous period start"
+          "uncertain_distance": {
+            "name": "Uncertain distance"
           },
-          "uncertain": {
-            "name": "Uncertain"
+          "uncertain_sections": {
+            "name": "Uncertain sections"
           },
           "imported_distance": {
             "name": "Imported distance"
@@ -373,14 +409,23 @@
               "failed": "Failed"
             }
           },
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "time_zone": {
+            "name": "Time zone"
+          },
           "previous": {
             "name": "Previous period"
           },
-          "previous_start": {
-            "name": "Previous period start"
+          "uncertain_distance": {
+            "name": "Uncertain distance"
           },
-          "uncertain": {
-            "name": "Uncertain"
+          "uncertain_sections": {
+            "name": "Uncertain sections"
           },
           "imported_distance": {
             "name": "Imported distance"
@@ -399,14 +444,23 @@
               "failed": "Failed"
             }
           },
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "time_zone": {
+            "name": "Time zone"
+          },
           "previous": {
             "name": "Previous period"
           },
-          "previous_start": {
-            "name": "Previous period start"
+          "uncertain_distance": {
+            "name": "Uncertain distance"
           },
-          "uncertain": {
-            "name": "Uncertain"
+          "uncertain_sections": {
+            "name": "Uncertain sections"
           },
           "imported_distance": {
             "name": "Imported distance"
@@ -425,14 +479,23 @@
               "failed": "Failed"
             }
           },
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "time_zone": {
+            "name": "Time zone"
+          },
           "previous": {
             "name": "Previous period"
           },
-          "previous_start": {
-            "name": "Previous period start"
+          "uncertain_distance": {
+            "name": "Uncertain distance"
           },
-          "uncertain": {
-            "name": "Uncertain"
+          "uncertain_sections": {
+            "name": "Uncertain sections"
           },
           "imported_distance": {
             "name": "Imported distance"
@@ -451,14 +514,23 @@
               "failed": "Failed"
             }
           },
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "time_zone": {
+            "name": "Time zone"
+          },
           "previous": {
             "name": "Previous period"
           },
-          "previous_start": {
-            "name": "Previous period start"
+          "uncertain_distance": {
+            "name": "Uncertain distance"
           },
-          "uncertain": {
-            "name": "Uncertain"
+          "uncertain_sections": {
+            "name": "Uncertain sections"
           },
           "imported_distance": {
             "name": "Imported distance"
@@ -491,14 +563,23 @@
               "failed": "Failed"
             }
           },
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "time_zone": {
+            "name": "Time zone"
+          },
           "previous": {
             "name": "Previous period"
           },
-          "previous_start": {
-            "name": "Previous period start"
+          "uncertain_distance": {
+            "name": "Uncertain distance"
           },
-          "uncertain": {
-            "name": "Uncertain"
+          "uncertain_sections": {
+            "name": "Uncertain sections"
           },
           "imported_distance": {
             "name": "Imported distance"
@@ -517,14 +598,23 @@
               "failed": "Failed"
             }
           },
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "time_zone": {
+            "name": "Time zone"
+          },
           "previous": {
             "name": "Previous period"
           },
-          "previous_start": {
-            "name": "Previous period start"
+          "uncertain_distance": {
+            "name": "Uncertain distance"
           },
-          "uncertain": {
-            "name": "Uncertain"
+          "uncertain_sections": {
+            "name": "Uncertain sections"
           },
           "imported_distance": {
             "name": "Imported distance"
@@ -543,14 +633,23 @@
               "failed": "Failed"
             }
           },
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "time_zone": {
+            "name": "Time zone"
+          },
           "previous": {
             "name": "Previous period"
           },
-          "previous_start": {
-            "name": "Previous period start"
+          "uncertain_distance": {
+            "name": "Uncertain distance"
           },
-          "uncertain": {
-            "name": "Uncertain"
+          "uncertain_sections": {
+            "name": "Uncertain sections"
           },
           "imported_distance": {
             "name": "Imported distance"
@@ -569,14 +668,23 @@
               "failed": "Failed"
             }
           },
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "time_zone": {
+            "name": "Time zone"
+          },
           "previous": {
             "name": "Previous period"
           },
-          "previous_start": {
-            "name": "Previous period start"
+          "uncertain_distance": {
+            "name": "Uncertain distance"
           },
-          "uncertain": {
-            "name": "Uncertain"
+          "uncertain_sections": {
+            "name": "Uncertain sections"
           },
           "imported_distance": {
             "name": "Imported distance"
@@ -672,6 +780,10 @@
     "context_unavailable": {
       "title": "Context source unavailable",
       "description": "Selected context sources are gone, disabled or no longer suitable: {roles}. Check the hub options."
+    },
+    "evaluation_failed": {
+      "title": "Evaluation failing",
+      "description": "The evaluation of trips and charging has failed several times in a row ({reason}). Recording is not affected and the sensors keep the last published values. The evaluation retries on its own; this message disappears with the next successful run. If it stays, check the diagnostics."
     }
   }
 }

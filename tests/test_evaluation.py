@@ -5,10 +5,21 @@ from __future__ import annotations
 import dataclasses
 import time
 
+import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 
-from custom_components.skoda_analytics.evaluation import compute, invalidate, publish
+from custom_components.skoda_analytics import evaluation
+from custom_components.skoda_analytics.const import DOMAIN
+from custom_components.skoda_analytics.evaluation import (
+    FAILURES_FOR_ISSUE,
+    ISSUE_FAILED,
+    Evaluator,
+    compute,
+    invalidate,
+    publish,
+)
 from custom_components.skoda_analytics.evidence import (
     Evidence,
     RoleBinding,
@@ -85,7 +96,9 @@ async def test_runs_publish_and_discard(hass: HomeAssistant) -> None:
     assert await rows(hass, entry, "SELECT count(*) FROM eval_run") == [(1,)]
 
 
-async def test_domain_sensors(hass: HomeAssistant) -> None:
+async def test_domain_sensors(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """ANA-06, ANA-07: totals, last trip and period sensors per vehicle."""
     car = add_skoda_vehicle(hass)
     entry = await setup_hub(hass, [vehicle(car.device_id)])
@@ -114,9 +127,50 @@ async def test_domain_sensors(hass: HomeAssistant) -> None:
     assert known.attributes["view"] == "current"
     month = state("known_distance_month")
     assert month.state != "unknown" and month.attributes["last_reset"]
-    assert "previous" in month.attributes
+    assert {
+        "period_start",
+        "period_end",
+        "time_zone",
+        "previous",
+        "uncertain_distance",
+        "uncertain_sections",
+        "imported_distance",
+        "view",
+    } <= set(month.attributes)  # ANA-07
     assert state("detected_sections_year") is not None
     assert state("last_trip") is not None
+
+    # M5: after a restart the sensors show the published rows before any run.
+    monkeypatch.setattr(Evaluator, "async_schedule", lambda self: None)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await until(hass, lambda: state("known_distance").state == "2.0")
+    assert entry.runtime_data.evaluator.published_run == 0
+
+
+async def test_failing_runs_raise_an_issue(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F-30: `evaluation_failed` after repeated failures, gone on success."""
+    car = add_skoda_vehicle(hass)
+    entry = await setup_hub(hass, [vehicle(car.device_id)])
+    evaluator = entry.runtime_data.evaluator
+    await until(hass, lambda: evaluator.view == "current")
+    registry = ir.async_get(hass)
+
+    def broken(*_args):
+        raise ValueError
+
+    monkeypatch.setattr(evaluation, "compute", broken)
+    for n in range(1, FAILURES_FOR_ISSUE + 1):
+        assert (DOMAIN, ISSUE_FAILED) not in registry.issues
+        evaluator.async_schedule()
+        await until(hass, lambda n=n: evaluator._failures == n)
+    issue = registry.issues[(DOMAIN, ISSUE_FAILED)]
+    assert issue.translation_placeholders == {"reason": "ValueError"}
+    monkeypatch.undo()
+    evaluator.async_schedule()
+    await until(hass, lambda: (DOMAIN, ISSUE_FAILED) not in registry.issues)
+    assert evaluator.view == "current"
 
 
 def test_compute_with_myskoda_trips() -> None:

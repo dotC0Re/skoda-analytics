@@ -13,9 +13,9 @@ the same as in a run over all evidence.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
 from .validation import Trip
 
@@ -136,12 +136,14 @@ def _value(state: str | None, value_num: float | None) -> tuple[float | None, ..
     return None, state
 
 
-_OWN_COLUMNS = (
-    "SELECT seq, session_no, kind, state, value_num, CASE kind"
-    " WHEN 'reported' THEN"
+# Evidence time of an own observation (TRP-07).
+_OWN_AT = (
+    "CASE kind WHEN 'reported' THEN"
     " coalesce(ha_last_reported_at, ha_last_updated_at, captured_at)"
     " ELSE coalesce(ha_last_updated_at, ha_last_reported_at, captured_at) END"
-    " FROM observation"
+)
+_OWN_COLUMNS = (
+    f"SELECT seq, session_no, kind, state, value_num, {_OWN_AT} FROM observation"
 )
 _IMPORTED_COLUMNS = (
     "SELECT s.import_id, s.at, s.state, s.value_num FROM imported_state s"
@@ -155,8 +157,8 @@ def seq_at(db: Database, at_us: int) -> int:
 
     A binary search on the primary key: capture times rise with `seq`.
     """
-    first, last = db.conn.execute(
-        "SELECT min(seq), max(seq) FROM observation"
+    first, last = db.conn.execute(  # separately: together they scan an index
+        "SELECT (SELECT min(seq) FROM observation), (SELECT max(seq) FROM observation)"
     ).fetchone()
     if first is None:
         return 1
@@ -420,3 +422,92 @@ def coverage_gaps(
         else:
             gaps.append((prev.at, cur.at))
     return gaps
+
+
+# -- published rows for the domain sensors (ANA-06, ANA-07; review M5) -----
+
+
+class PublishedRow(NamedTuple):
+    """One published odometer segment of a vehicle, as the sensors need it."""
+
+    segment_id: int
+    cls: str
+    state: str
+    source: str
+    unit: str
+    odo_start: float
+    odo_end: float
+    start_lo: int | None
+    start_hi: int
+    start_basis: str
+    end_lo: int | None
+    end_hi: int | None
+    end_basis: str | None
+    soc_start: int | None
+    soc_end: int | None
+    soc_after: int | None
+
+    @property
+    def distance(self) -> float:
+        """Distance in the binding unit."""
+        return self.odo_end - self.odo_start
+
+
+def read_published_page(
+    db: Database, vehicle_id: str, after_id: int, limit: int
+) -> list[PublishedRow]:
+    """Published segments of a vehicle after `after_id`, by segment ID."""
+    rows = db.conn.execute(
+        "SELECT segment_id, class, state, source, unit, odo_start, odo_end,"
+        " start_lo, start_hi, start_basis, end_lo, end_hi, end_basis, soc_start,"
+        " soc_end, soc_after FROM segment WHERE vehicle_id = ? AND segment_id > ?"
+        " ORDER BY segment_id LIMIT ?",
+        (vehicle_id, after_id, limit),
+    ).fetchall()
+    return [PublishedRow(*row) for row in rows]
+
+
+# Margin between capture time and evidence time when windows are found by seq.
+_EVIDENCE_SLACK: Final = 3_600_000_000
+
+
+def mileage_evidence(
+    db: Database, vehicle_id: str, windows: Sequence[tuple[int, int]]
+) -> tuple[bool, list[int]]:
+    """Whether the vehicle has any odometer value, and per window the first.
+
+    Returns the earliest evidence time (TRP-07) of a value inside each window
+    [start, end) that has one, ascending; each a short read by the index.
+    """
+    bindings = [
+        bid
+        for (bid,) in db.conn.execute(
+            "SELECT binding_id FROM binding WHERE vehicle_id = ?"
+            " AND role = 'sensor.mileage'",
+            (vehicle_id,),
+        )
+    ]
+    ever = any(read_first_valued(db, bid) is not None for bid in bindings)
+    times = set()
+    for start, end in windows if ever else ():
+        first_seq = seq_at(db, start - _EVIDENCE_SLACK)
+        last_seq = seq_at(db, end + _EVIDENCE_SLACK)
+        for bid in bindings:
+            own = db.conn.execute(
+                f"SELECT {_OWN_AT} AS at FROM observation WHERE binding_id = ?"
+                " AND seq >= ? AND seq < ? AND value_num IS NOT NULL"
+                " AND kind NOT IN ('removed','absent') AND at >= ? AND at < ?"
+                " ORDER BY seq LIMIT 1",
+                (bid, first_seq, last_seq, start, end),
+            ).fetchone()
+            imported = db.conn.execute(
+                "SELECT min(s.at) FROM imported_state s JOIN import_run r"
+                " ON r.run_id = s.run_id WHERE s.binding_id = ?"
+                " AND s.value_num IS NOT NULL AND r.status != 'running'"
+                " AND s.own_coverage = 0 AND s.at >= ? AND s.at < ?",
+                (bid, start, end),
+            ).fetchone()
+            found = [r[0] for r in (own, imported) if r is not None and r[0]]
+            if found:
+                times.add(min(found))
+    return ever, sorted(times)

@@ -60,9 +60,9 @@ class PeriodValue:
     The three quantities are ``None`` ("no value") until the period has
     evidence: an accepted odometer value with an evidence time inside it or an
     allocated segment. With evidence and no movement they are 0.
-    ``uncertain_*`` and ``imported_distance`` are always numbers: segments whose
-    start interval overlaps the period without lying inside it, and the part of
-    ``known_distance`` from imported segments.
+    ``uncertain_*`` and ``imported_distance`` are always numbers: the part of
+    the allocated segments whose start interval begins before the period
+    (F-28), and the part of ``known_distance`` from imported segments.
     """
 
     start: datetime
@@ -103,15 +103,13 @@ def period_bounds(granularity: str, at_us: int, tz: ZoneInfo) -> tuple[int, int]
     )
 
 
-def evidence_horizon(now_us: int, tz: ZoneInfo) -> int:
-    """Return the earliest evidence time that can matter at ``now_us``.
+def windows(now_us: int, tz: ZoneInfo) -> list[tuple[int, int]]:
+    """All previous and current periods of every granularity at ``now_us``.
 
-    That is the start of the previous year.
-
-    The runtime may drop older odometer evidence times before calling
-    :func:`compute_periods`.
+    The runtime looks up the first odometer evidence inside each; those times
+    suffice as ``evidence_us`` of :func:`compute_periods`.
     """
-    return period_bounds("year", period_bounds("year", now_us, tz)[0] - 1, tz)[0]
+    return [w for g in GRANULARITIES for w in _windows(g, now_us, tz)]
 
 
 def compute_periods(
@@ -123,7 +121,8 @@ def compute_periods(
     """Compute the current and previous period values per granularity (ANA-07).
 
     ``evidence_us`` are the evidence times (TRP-07) of the accepted odometer
-    values of the vehicle, ascending; see :func:`evidence_horizon`.
+    values of the vehicle, ascending; the first inside each of :func:`windows`
+    suffices.
     """
     windows = {g: _windows(g, now_us, tz) for g in GRANULARITIES}
     accs = {g: (_Acc(), _Acc()) for g in GRANULARITIES}  # (previous, current)
@@ -143,7 +142,7 @@ def compute_periods(
 
 
 class _Acc:
-    """Sums of one period; allocation by start interval (STA-01)."""
+    """Sums of one period; allocation by the upper start bound (STA-01, F-28)."""
 
     __slots__ = (
         "allocated",
@@ -161,21 +160,18 @@ class _Acc:
 
     def add(self, seg: PublishedSegment, start: int, end: int) -> None:
         hi = seg.start_hi_us
-        lo = seg.start_lo_us
-        if hi < start or (lo is not None and lo >= end):
-            return  # no overlap
+        if not start <= hi < end:
+            return  # F-28: the period of the upper start bound
         detected = seg.classification in _DETECTED
-        # A start interval without lower bound belongs to no period (ANA-07); it only
-        # overlaps the periods up to its upper bound, which stays uncertain there.
-        if lo is not None and lo >= start and hi < end:
-            self.allocated += 1
-            self.known += seg.distance
-            if seg.source != SOURCE_OWN:
-                self.imported += seg.distance
-            if seg.classification == _UNEXPLAINED:
-                self.unexplained += seg.distance
-            self.detected += detected
-        else:
+        self.allocated += 1
+        self.known += seg.distance
+        if seg.source != SOURCE_OWN:
+            self.imported += seg.distance
+        if seg.classification == _UNEXPLAINED:
+            self.unexplained += seg.distance
+        self.detected += detected
+        lo = seg.start_lo_us
+        if lo is None or lo < start:  # the start interval crosses the boundary
             self.unc_dist += seg.distance
             self.unc_n += detected  # ANA-07: counts sections like `detected_sections`
 

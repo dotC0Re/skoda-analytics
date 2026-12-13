@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -23,15 +25,18 @@ from homeassistant.util import dt as dt_util
 from . import SkodaAnalyticsConfigEntry, segments
 from .const import CONF_HUB_UUID, CONF_LABEL, CONF_VEHICLE_ID, DOMAIN, TITLE
 from .db import now_us
+from .evidence import PublishedRow, mileage_evidence, read_published_page
 from .monitor import RECORDING_STATES, SOURCE_STATES, signal_status
 from .periods import (
     GRANULARITIES,
     PeriodResult,
     PublishedSegment,
     compute_periods,
-    evidence_horizon,
+    windows,
 )
 from .runtime import Runtime
+
+_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
@@ -169,8 +174,11 @@ QUANTITIES = ("known_distance", "unexplained_distance", "detected_sections")
 class VehicleView:
     """Published values of one vehicle, shared by its domain sensors.
 
-    Recomputed on every publication, at every period boundary and when the
-    time zone changes (ANA-07); the time zone is no input of the runs.
+    Read from the published rows (review M5: not from the result of the last
+    run in memory, which a bounded run limits to its scope and which is
+    empty after a restart). Recomputed on every publication, at every period
+    boundary and when the time zone changes (ANA-07); the time zone is no
+    input of the runs.
     """
 
     def __init__(self, hass: HomeAssistant, runtime: Runtime, vehicle: str) -> None:
@@ -179,58 +187,82 @@ class VehicleView:
         self.vehicle = vehicle
         self.unit: str | None = None
         self.totals: dict[str, float | int] | None = None
-        self.last: tuple[segments.Segment, dict[str, Any]] | None = None
+        self.last: PublishedRow | None = None
         self.periods: PeriodResult | None = None
         self.sensors: list[SensorEntity] = []
         self._timer: CALLBACK_TYPE | None = None
+        self._task: asyncio.Task | None = None
+        self._again = False
 
     @callback
     def async_update(self, *_args: Any) -> None:
-        """Recompute from the published outcome and notify the sensors."""
-        outcome = self.runtime.evaluator.outcome
-        own = [] if outcome is None else outcome.segments
-        mine = [(s, soc) for s, soc in own if s.vehicle_id == self.vehicle]
-        evidence = [] if outcome is None else outcome.mileage_times.get(self.vehicle)
-        if not evidence:
-            self.unit = self.totals = self.last = self.periods = None
-        else:
-            self.unit = mine[-1][0].unit if mine else self.unit
-            segs = [s for s, _ in mine if s.unit == self.unit]
-            self.totals = {
-                "known_distance": sum(s.distance for s in segs),
-                "unexplained_distance": sum(
-                    s.distance for s in segs if s.cls == segments.UNALLOCATED
-                ),
-                "detected_sections": sum(s.cls in MOVEMENT for s in segs),
-            }
-            done = [
-                pair
-                for pair in mine
-                if pair[0].cls in MOVEMENT and pair[0].state != segments.OPEN
-            ]
-            self.last = max(done, key=lambda p: p[0].end_hi) if done else None
-            tz = dt_util.get_default_time_zone()
-            now = now_us()
-            horizon = evidence_horizon(now, tz)
-            self.periods = compute_periods(
-                [
-                    PublishedSegment(
-                        s.cls, s.source, s.distance, s.start_lo, s.start_hi
-                    )
-                    for s in segs
-                ],
-                [t for t in evidence if t >= horizon],
-                now,
-                tz,
-            )
-            if self._timer is not None:
-                self._timer()
-            self._timer = async_track_point_in_utc_time(
-                self.hass, self.async_update, self.periods.next_rollover
-            )
+        """Read the published rows again, then notify the sensors."""
+        if self._task is not None and not self._task.done():
+            self._again = True
+            return
+        self._task = self.runtime.entry.async_create_background_task(
+            self.hass, self._async_refresh(), "skoda_analytics vehicle view"
+        )
+
+    async def _async_refresh(self) -> None:
+        self._again = True
+        while self._again:
+            self._again = False
+            try:
+                await self._async_load()
+            except Exception:  # noqa: BLE001 - keep the last values (OPS-05)
+                _LOGGER.debug("Reading the published rows failed", exc_info=True)
+                return
         for sensor in self.sensors:
             if sensor.hass is not None and sensor.entity_id:
                 sensor.async_write_ha_state()
+
+    async def _async_load(self) -> None:
+        runtime, vehicle = self.runtime, self.vehicle
+        limit = runtime.params.eval_page_rows
+        rows: list[PublishedRow] = []
+        while True:
+            after = rows[-1].segment_id if rows else 0
+            page = await runtime.async_query(
+                lambda db, a=after: read_published_page(db, vehicle, a, limit)
+            )
+            rows += page
+            if len(page) < limit:
+                break
+        tz = dt_util.get_default_time_zone()
+        now = now_us()
+        ever, evidence = await runtime.async_query(
+            lambda db: mileage_evidence(db, vehicle, windows(now, tz))
+        )
+        if not (ever or rows):
+            self.unit = self.totals = self.last = self.periods = None
+            return
+        if rows:
+            self.unit = max(rows, key=lambda r: (r.start_hi, r.segment_id)).unit
+        mine = [r for r in rows if r.unit == self.unit]
+        self.totals = {
+            "known_distance": sum(r.distance for r in mine),
+            "unexplained_distance": sum(
+                r.distance for r in mine if r.cls == segments.UNALLOCATED
+            ),
+            "detected_sections": sum(r.cls in MOVEMENT for r in mine),
+        }
+        done = [r for r in mine if r.cls in MOVEMENT and r.state != segments.OPEN]
+        self.last = max(done, key=lambda r: r.end_hi or 0) if done else None
+        self.periods = compute_periods(
+            [
+                PublishedSegment(r.cls, r.source, r.distance, r.start_lo, r.start_hi)
+                for r in mine
+            ],
+            evidence,
+            now,
+            tz,
+        )
+        if self._timer is not None:
+            self._timer()
+        self._timer = async_track_point_in_utc_time(
+            self.hass, self.async_update, self.periods.next_rollover
+        )
 
     @callback
     def async_stop(self) -> None:
@@ -301,7 +333,7 @@ class LastTripSensor(_DomainSensor):
     def native_value(self) -> datetime | None:
         """Upper end bound of the newest section."""
         last = self._view.last
-        return None if last is None else _utc(last[0].end_hi)
+        return None if last is None else _utc(last.end_hi)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -309,7 +341,7 @@ class LastTripSensor(_DomainSensor):
         attributes = super().extra_state_attributes
         if self._view.last is None:
             return attributes
-        seg, soc = self._view.last
+        seg = self._view.last
         return attributes | {
             "distance": seg.distance,
             "classification": seg.cls,
@@ -321,7 +353,9 @@ class LastTripSensor(_DomainSensor):
             "end_lo": _utc(seg.end_lo),
             "end_hi": _utc(seg.end_hi),
             "end_basis": seg.end_basis,
-            **soc,
+            "soc_start": seg.soc_start,
+            "soc_end": seg.soc_end,
+            "soc_after": seg.soc_after,
         }
 
 
@@ -364,20 +398,19 @@ class PeriodSensor(_DomainSensor):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """The completed period and the uncertain transitions."""
+        """The period, the completed one and the uncertain transitions."""
         attributes = super().extra_state_attributes
-        pair = self._pair()
-        if pair is None:
+        periods = self._view.periods
+        if periods is None:
             return attributes
-        uncertain = (
-            pair.current.uncertain_sections
-            if self._quantity == "detected_sections"
-            else pair.current.uncertain_distance
-        )
+        pair = periods.periods[self._period]
         return attributes | {
+            "period_start": pair.current.start,
+            "period_end": pair.current.end,
+            "time_zone": periods.time_zone,
             "previous": getattr(pair.previous, self._quantity),
-            "previous_start": pair.previous.start,
-            "uncertain": uncertain,
+            "uncertain_distance": pair.current.uncertain_distance,
+            "uncertain_sections": pair.current.uncertain_sections,
             "imported_distance": pair.current.imported_distance,
         }
 

@@ -41,6 +41,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
@@ -48,6 +49,7 @@ from homeassistant.helpers.event import (
 )
 
 from . import charging, segments, validation
+from .const import DOMAIN
 from .db import now_us
 from .evidence import (
     Evidence,
@@ -87,6 +89,9 @@ TABLES: Final = (
 )
 
 CURRENT, OUTDATED, REBUILDING, FAILED = "current", "outdated", "rebuilding", "failed"
+# F-30: a repair issue once runs fail persistently, removed by a publication.
+ISSUE_FAILED: Final = "evaluation_failed"
+FAILURES_FOR_ISSUE: Final = 3
 
 
 @dataclass(slots=True)
@@ -102,7 +107,6 @@ class Outcome:
         default_factory=list
     )
     counts: dict[str, Any] = field(default_factory=dict)
-    mileage_times: dict[str, list[int]] = field(default_factory=dict)
     links: list[validation.Link] = field(default_factory=list)
     raw_bounds: dict[tuple, list] = field(default_factory=dict)
     as_of: int = 0
@@ -284,7 +288,6 @@ def compute(
         linked[vid] = validation.link(
             vid, inputs_of[vid], (trips or {}).get(vid, ()), now=as_of
         )
-        outcome.mileage_times[vid] = [r.at for r in readings if r.value is not None]
 
     def samples(vid: str | None, name: str) -> tuple[charging.Sample, ...]:
         return tuple(_sample(e) for e in role(vid, name))
@@ -762,7 +765,6 @@ class Evaluator:
         self.runtime = runtime
         self.view = OUTDATED
         self.published_run = 0
-        self.outcome: Outcome | None = None
         self.listeners: list[Callable[[], None]] = []
         self._task: asyncio.Task | None = None
         self._again = False
@@ -771,6 +773,7 @@ class Evaluator:
         self._debounce: CALLBACK_TYPE | None = None
         self._retry: CALLBACK_TYPE | None = None
         self._pending_since: float | None = None  # first unpublished change
+        self._failures = 0  # consecutive failed runs (F-30)
 
     @callback
     def async_start(self, entity_ids: Sequence[str]) -> None:
@@ -800,6 +803,7 @@ class Evaluator:
         self._unsub = []
         if self._task is not None:
             self._task.cancel()
+        ir.async_delete_issue(self.hass, DOMAIN, ISSUE_FAILED)
 
     @callback
     def _on_tick(self, _now: Any) -> None:
@@ -901,8 +905,21 @@ class Evaluator:
         except asyncio.CancelledError:
             raise
         except Exception as err:  # noqa: BLE001 - reason code only (D-43)
-            _LOGGER.warning("Evaluation failed: %s", type(err).__name__)
+            reason = type(err).__name__
+            _LOGGER.warning("Evaluation failed: %s", reason)
             _LOGGER.debug("Evaluation failure", exc_info=True)
+            self._failures += 1
+            if self._failures >= FAILURES_FOR_ISSUE:
+                ir.async_create_issue(
+                    self.hass,
+                    DOMAIN,
+                    ISSUE_FAILED,
+                    config_entry_id=self.runtime.entry.entry_id,
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.WARNING,
+                    translation_key=ISSUE_FAILED,
+                    translation_placeholders={"reason": reason},
+                )
             self._set_view(FAILED)
             self._restore_pending(pending)
             self._retry = async_call_later(
@@ -914,7 +931,9 @@ class Evaluator:
             self._restore_pending(pending)
         else:
             self.published_run = run_id
-            self.outcome = outcome
+            if self._failures:
+                self._failures = 0
+                ir.async_delete_issue(self.hass, DOMAIN, ISSUE_FAILED)
             self._set_view(CURRENT)
         if self._again:
             self._again = False

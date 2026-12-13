@@ -255,14 +255,23 @@
               "failed": "Fehlgeschlagen"
             }
           },
+          "period_start": {
+            "name": "Beginn des Zeitraums"
+          },
+          "period_end": {
+            "name": "Ende des Zeitraums"
+          },
+          "time_zone": {
+            "name": "Zeitzone"
+          },
           "previous": {
             "name": "Vorheriger Zeitraum"
           },
-          "previous_start": {
-            "name": "Beginn des vorherigen Zeitraums"
+          "uncertain_distance": {
+            "name": "Unsichere Strecke"
           },
-          "uncertain": {
-            "name": "Unsicher"
+          "uncertain_sections": {
+            "name": "Unsichere Abschnitte"
           },
           "imported_distance": {
             "name": "Importierte Strecke"
@@ -281,14 +290,23 @@
               "failed": "Fehlgeschlagen"
             }
           },
+          "period_start": {
+            "name": "Beginn des Zeitraums"
+          },
+          "period_end": {
+            "name": "Ende des Zeitraums"
+          },
+          "time_zone": {
+            "name": "Zeitzone"
+          },
           "previous": {
             "name": "Vorheriger Zeitraum"
           },
-          "previous_start": {
-            "name": "Beginn des vorherigen Zeitraums"
+          "uncertain_distance": {
+            "name": "Unsichere Strecke"
           },
-          "uncertain": {
-            "name": "Unsicher"
+          "uncertain_sections": {
+            "name": "Unsichere Abschnitte"
           },
           "imported_distance": {
             "name": "Importierte Strecke"
@@ -307,14 +325,23 @@
               "failed": "Fehlgeschlagen"
             }
           },
+          "period_start": {
+            "name": "Beginn des Zeitraums"
+          },
+          "period_end": {
+            "name": "Ende des Zeitraums"
+          },
+          "time_zone": {
+            "name": "Zeitzone"
+          },
           "previous": {
             "name": "Vorheriger Zeitraum"
           },
-          "previous_start": {
-            "name": "Beginn des vorherigen Zeitraums"
+          "uncertain_distance": {
+            "name": "Unsichere Strecke"
           },
-          "uncertain": {
-            "name": "Unsicher"
+          "uncertain_sections": {
+            "name": "Unsichere Abschnitte"
           },
           "imported_distance": {
             "name": "Importierte Strecke"
@@ -333,14 +360,23 @@
               "failed": "Fehlgeschlagen"
             }
           },
+          "period_start": {
+            "name": "Beginn des Zeitraums"
+          },
+          "period_end": {
+            "name": "Ende des Zeitraums"
+          },
+          "time_zone": {
+            "name": "Zeitzone"
+          },
           "previous": {
             "name": "Vorheriger Zeitraum"
           },
-          "previous_start": {
-            "name": "Beginn des vorherigen Zeitraums"
+          "uncertain_distance": {
+            "name": "Unsichere Strecke"
           },
-          "uncertain": {
-            "name": "Unsicher"
+          "uncertain_sections": {
+            "name": "Unsichere Abschnitte"
           },
           "imported_distance": {
             "name": "Importierte Strecke"
@@ -373,14 +409,23 @@
               "failed": "Fehlgeschlagen"
             }
           },
+          "period_start": {
+            "name": "Beginn des Zeitraums"
+          },
+          "period_end": {
+            "name": "Ende des Zeitraums"
+          },
+          "time_zone": {
+            "name": "Zeitzone"
+          },
           "previous": {
             "name": "Vorheriger Zeitraum"
           },
-          "previous_start": {
-            "name": "Beginn des vorherigen Zeitraums"
+          "uncertain_distance": {
+            "name": "Unsichere Strecke"
           },
-          "uncertain": {
-            "name": "Unsicher"
+          "uncertain_sections": {
+            "name": "Unsichere Abschnitte"
           },
           "imported_distance": {
             "name": "Importierte Strecke"
@@ -399,14 +444,23 @@
               "failed": "Fehlgeschlagen"
             }
           },
+          "period_start": {
+            "name": "Beginn des Zeitraums"
+          },
+          "period_end": {
+            "name": "Ende des Zeitraums"
+          },
+          "time_zone": {
+            "name": "Zeitzone"
+          },
           "previous": {
             "name": "Vorheriger Zeitraum"
           },
-          "previous_start": {
-            "name": "Beginn des vorherigen Zeitraums"
+          "uncertain_distance": {
+            "name": "Unsichere Strecke"
           },
-          "uncertain": {
-            "name": "Unsicher"
+          "uncertain_sections": {
+            "name": "Unsichere Abschnitte"
           },
           "imported_distance": {
             "name": "Importierte Strecke"
@@ -425,14 +479,23 @@
               "failed": "Fehlgeschlagen"
             }
           },
+          "period_start": {
+            "name": "Beginn des Zeitraums"
+          },
+          "period_end": {
+            "name": "Ende des Zeitraums"
+          },
+          "time_zone": {
+            "name": "Zeitzone"
+          },
           "previous": {
             "name": "Vorheriger Zeitraum"
           },
-          "previous_start": {
-            "name": "Beginn des vorherigen Zeitraums"
+          "uncertain_distance": {
+            "name": "Unsichere Strecke"
           },
-          "uncertain": {
-            "name": "Unsicher"
+          "uncertain_sections": {
+            "name": "Unsichere Abschnitte"
           },
           "imported_distance": {
             "name": "Importierte Strecke"
@@ -451,14 +514,23 @@
               "failed": "Fehlgeschlagen"
             }
           },
+          "period_start": {
+            "name": "Beginn des Zeitraums"
+          },
+          "period_end": {
+            "name": "Ende des Zeitraums"
+          },
+          "time_zone": {
+            "name": "Zeitzone"
+          },
           "previous": {
             "name": "Vorheriger Zeitraum"
           },
-          "previous_start": {
-            "name": "Beginn des vorherigen Zeitraums"
+          "uncertain_distance": {
+            "name": "Unsichere Strecke"
           },
-          "uncertain": {
-            "name": "Unsicher"
+          "uncertain_sections": {
+            "name": "Unsichere Abschnitte"
           },
           "imported_distance": {
             "name": "Importierte Strecke"
@@ -491,14 +563,23 @@
               "failed": "Fehlgeschlagen"
             }
           },
+          "period_start": {
+            "name": "Beginn des Zeitraums"
+          },
+          "period_end": {
+            "name": "Ende des Zeitraums"
+          },
+          "time_zone": {
+            "name": "Zeitzone"
+          },
           "previous": {
             "name": "Vorheriger Zeitraum"
           },
-          "previous_start": {
-            "name": "Beginn des vorherigen Zeitraums"
+          "uncertain_distance": {
+            "name": "Unsichere Strecke"
           },
-          "uncertain": {
-            "name": "Unsicher"
+          "uncertain_sections": {
+            "name": "Unsichere Abschnitte"
           },
           "imported_distance": {
             "name": "Importierte Strecke"
@@ -517,14 +598,23 @@
               "failed": "Fehlgeschlagen"
             }
           },
+          "period_start": {
+            "name": "Beginn des Zeitraums"
+          },
+          "period_end": {
+            "name": "Ende des Zeitraums"
+          },
+          "time_zone": {
+            "name": "Zeitzone"
+          },
           "previous": {
             "name": "Vorheriger Zeitraum"
           },
-          "previous_start": {
-            "name": "Beginn des vorherigen Zeitraums"
+          "uncertain_distance": {
+            "name": "Unsichere Strecke"
           },
-          "uncertain": {
-            "name": "Unsicher"
+          "uncertain_sections": {
+            "name": "Unsichere Abschnitte"
           },
           "imported_distance": {
             "name": "Importierte Strecke"
@@ -543,14 +633,23 @@
               "failed": "Fehlgeschlagen"
             }
           },
+          "period_start": {
+            "name": "Beginn des Zeitraums"
+          },
+          "period_end": {
+            "name": "Ende des Zeitraums"
+          },
+          "time_zone": {
+            "name": "Zeitzone"
+          },
           "previous": {
             "name": "Vorheriger Zeitraum"
           },
-          "previous_start": {
-            "name": "Beginn des vorherigen Zeitraums"
+          "uncertain_distance": {
+            "name": "Unsichere Strecke"
           },
-          "uncertain": {
-            "name": "Unsicher"
+          "uncertain_sections": {
+            "name": "Unsichere Abschnitte"
           },
           "imported_distance": {
             "name": "Importierte Strecke"
@@ -569,14 +668,23 @@
               "failed": "Fehlgeschlagen"
             }
           },
+          "period_start": {
+            "name": "Beginn des Zeitraums"
+          },
+          "period_end": {
+            "name": "Ende des Zeitraums"
+          },
+          "time_zone": {
+            "name": "Zeitzone"
+          },
           "previous": {
             "name": "Vorheriger Zeitraum"
           },
-          "previous_start": {
-            "name": "Beginn des vorherigen Zeitraums"
+          "uncertain_distance": {
+            "name": "Unsichere Strecke"
           },
-          "uncertain": {
-            "name": "Unsicher"
+          "uncertain_sections": {
+            "name": "Unsichere Abschnitte"
           },
           "imported_distance": {
             "name": "Importierte Strecke"
@@ -672,6 +780,10 @@
     "context_unavailable": {
       "title": "Kontextquelle nicht verfügbar",
       "description": "Ausgewählte Kontextquellen sind verschwunden, deaktiviert oder passen nicht mehr: {roles}. Prüfe die Optionen des Hubs."
+    },
+    "evaluation_failed": {
+      "title": "Auswertung schlägt fehl",
+      "description": "Die Auswertung von Fahrten und Ladevorgängen ist mehrmals hintereinander fehlgeschlagen ({reason}). Die Aufzeichnung ist nicht betroffen, die Sensoren behalten die zuletzt veröffentlichten Werte. Die Auswertung versucht es selbst erneut; diese Meldung verschwindet mit dem nächsten erfolgreichen Lauf. Bleibt sie bestehen, prüfe die Diagnose."
     }
   }
 }
