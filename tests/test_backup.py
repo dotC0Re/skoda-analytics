@@ -63,18 +63,21 @@ async def test_pre_backup_never_raises(
     entry, mileage = await _hub(hass)
     writer = entry.runtime_data.writer
     release = threading.Event()
+    entered = threading.Event()
     if fail:
         monkeypatch.setattr(writer, "request_pause", _raise)
     else:
         real_insert = Database.insert_observations
 
         def blocked(db, session_no, batch) -> None:
+            entered.set()
             release.wait(10)
             real_insert(db, session_no, batch)
 
         monkeypatch.setattr(Database, "insert_observations", blocked)
         hass.states.async_set(mileage, "1")
         await hass.async_block_till_done()
+        await until(hass, entered.is_set)  # the writer is inside a transaction
 
     await backup.async_pre_backup(hass)
     assert not writer._pause_request.is_set()  # no late pause
