@@ -173,7 +173,7 @@
         },
         "import_trips": {
           "title": "Import MyŠkoda trips",
-          "description": "Export the trip statistics in the MyŠkoda app as a CSV file and upload it here. Addresses are always discarded; coordinates are kept only with the consent \"Location including historical data\". Nothing is written before you confirm the preview.",
+          "description": "Export the trip statistics in the MyŠkoda app as a CSV file, with the period up to today, and upload it here. Addresses are always discarded; coordinates are kept only with the consent \"Location including historical data\". Nothing is written before you confirm the preview.",
           "data": {
             "file": "Trip export (CSV)"
           }

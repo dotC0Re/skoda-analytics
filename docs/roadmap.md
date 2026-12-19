@@ -55,9 +55,15 @@ Home Assistant history through the UI is up to the owner.
    and no final SoC came after the first observation not charging. A wallbox
    reconnect reports `unknown` and then a power of 0; the plug-in time
    (`connected_at`) took that idle power report as leaving `disconnected`
-   (fixed). No wallbox failure with `unavailable` occurred yet. The MyŠkoda
-   export provided so far ends before the own recording, so the validation
-   still needs an export that covers it.
+   (fixed). No wallbox failure with `unavailable` occurred yet. The default
+   MyŠkoda export ended days before the export date; an export with an
+   explicit period covers the own recording. TRP-14 on it: recall and
+   precision 1.0, no split or merged journeys; end inside 1.0, start inside
+   about 0.9 (median and p90 deviation 0 min). One start lies less than a
+   minute after its departure report, so narrowing yields an
+   `ambiguous_link` finding and the boundary stays. To decide in T-TRP-09:
+   keep the departure report as the upper start bound and the finding, or
+   allow for a clock offset of under a minute.
 3. Release 0.2.0, then the update on R with the owner's approval after a
    current backup (QAS-06), then the read-only checks of step 13 of the
    specification.

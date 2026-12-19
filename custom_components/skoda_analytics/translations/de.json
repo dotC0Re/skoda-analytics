@@ -173,7 +173,7 @@
         },
         "import_trips": {
           "title": "MyŠkoda-Fahrten importieren",
-          "description": "Exportiere die Fahrtenstatistik in der MyŠkoda-App als CSV-Datei und lade sie hier hoch. Adressen werden immer verworfen; Koordinaten bleiben nur mit der Einwilligung „Standort inklusive historischer Daten“. Geschrieben wird erst, wenn du die Vorschau bestätigst.",
+          "description": "Exportiere die Fahrtenstatistik in der MyŠkoda-App als CSV-Datei mit dem Zeitraum bis heute und lade sie hier hoch. Adressen werden immer verworfen; Koordinaten bleiben nur mit der Einwilligung „Standort inklusive historischer Daten“. Geschrieben wird erst, wenn du die Vorschau bestätigst.",
           "data": {
             "file": "Fahrtenexport (CSV)"
           }

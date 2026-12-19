@@ -11,7 +11,8 @@ yet. Not yet recommended for general use.
 
 Importing history (since 0.1.1):
 
-- MyŠkoda trips: in the MyŠkoda app export the trip statistics as CSV, then
+- MyŠkoda trips: in the MyŠkoda app export the trip statistics as CSV (choose
+  the period up to today: the default export can end days earlier), then
   in Home Assistant open the hub → the vehicle → reconfigure → "Import
   MyŠkoda trips". Addresses are always discarded; coordinates are kept only
   with the vehicle consent "Location including historical data".
