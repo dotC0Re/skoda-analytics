@@ -652,15 +652,19 @@ def _connected_at(
 ) -> int | None:
     """Plug-in: the status left `disconnected` or the session energy reset.
 
-    Only when observed without a gap before the first charging poll.
+    Only when observed without a gap before the first charging poll. A power
+    report of 0 (idle) leaves the status as it was: it marks no plug-in.
     """
     k = i0
+    plug_in = polls[i0].t
     while k > 0 and _continuous(polls[k - 1], polls[k], p):
         k -= 1
         if polls[k].act == Activity.CHARGING:
             return None
+        if polls[k].act == Activity.CONNECTED:
+            plug_in = polls[k].t
         if polls[k].act == Activity.DISCONNECTED:
-            return polls[k + 1].t
+            return plug_in
     energy = [s for s in w.session_energy if s.num is not None]
     for a, b in zip(reversed(energy[:-1]), reversed(energy[1:]), strict=True):
         if (

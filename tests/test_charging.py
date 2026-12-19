@@ -229,6 +229,17 @@ def test_unplugging_inside_restart_stays_unknown():
     assert sess.connected_at == at(1)
 
 
+def test_idle_power_report_is_no_plug_in():
+    """A power report of 0 (as after a wallbox reconnect) leaves the status
+    `disconnected`; plug-in is when the status leaves it (TRP-12)."""
+    wb = WallboxInput(
+        status=series(["disconnected", None, None, "awaiting_start", "charging"]),
+        power=series([0, 0.0, None, None, 11], num=True),
+    )
+    (sess,) = run([], wb).sessions
+    assert sess.connected_at == at(3)
+
+
 def test_session_energy_reset_marks_plug_in():
     wb = WallboxInput(
         status=series(["awaiting_start", "awaiting_start", "charging", "charging"]),

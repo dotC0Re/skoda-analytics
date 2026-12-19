@@ -49,6 +49,15 @@ Home Assistant history through the UI is up to the owner.
    `soc_lag`, but not up to the departure: a rise while parked without
    charging evidence is a hidden charge (TRP-10), and a drop after charging
    must not count.
+   Pre-check on 2026-12-19 on a copy of a backup, read-only and aggregated:
+   the required home sessions with an unplugging are recorded; charging
+   segments, wallbox links and end SoC follow the rules, with no findings,
+   and no final SoC came after the first observation not charging. A wallbox
+   reconnect reports `unknown` and then a power of 0; the plug-in time
+   (`connected_at`) took that idle power report as leaving `disconnected`
+   (fixed). No wallbox failure with `unavailable` occurred yet. The MyŠkoda
+   export provided so far ends before the own recording, so the validation
+   still needs an export that covers it.
 3. Release 0.2.0, then the update on R with the owner's approval after a
    current backup (QAS-06), then the read-only checks of step 13 of the
    specification.
