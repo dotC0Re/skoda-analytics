@@ -103,6 +103,7 @@ def test_ambiguous_and_conservative_links() -> None:
     f = section(300, 311, at(20), at(21))
     g = section(311, 320, at(22), at(23))
     k = section(400, 410, at(30), at(31))
+    near = section(500, 510, at(40), at(41))
     trips = [
         trip(1, 0, 10, at(1) - 5 * MINUTE, at(1.5)),
         trip(2, 10, 30, at(2), at(3) - 3 * MINUTE),
@@ -110,9 +111,10 @@ def test_ambiguous_and_conservative_links() -> None:
         trip(4, 300, 310, at(20) - 5 * MINUTE, at(21) - 3 * MINUTE),
         trip(5, 310, 320, at(22) - 5 * MINUTE, at(23) - 3 * MINUTE),
         trip(6, 400, 410, at(30) - 5 * MINUTE, at(31) - 3 * MINUTE, inconsistent=1),
+        trip(7, 500, 510, at(40) + MINUTE // 2, at(41) - 3 * MINUTE),
     ]
-    result = link(V, [combined, late, f, g, k], trips, now=at(100))
-    c2, late2, f2, g2, k2 = result.segments
+    result = link(V, [combined, late, f, g, k, near], trips, now=at(100))
+    c2, late2, f2, g2, k2, near2 = result.segments
 
     # One section for two app trips: ambiguous, not narrowed.
     shared, outside = result.findings
@@ -126,6 +128,9 @@ def test_ambiguous_and_conservative_links() -> None:
     assert f2.start_basis == f2.end_basis == g2.start_basis == g2.end_basis == MYSKODA
     # An inconsistent row (HIS-06) never narrows.
     assert k2 == k
+    # A start less than a minute after the own interval is a clock offset
+    # (F-31): narrowed to the tolerated part, no finding.
+    assert bounds(near2)[:3] == (at(40) - MINUTE // 2, at(40), MYSKODA)
     assert result.imported == ()
 
 
@@ -172,8 +177,8 @@ def test_validation_rates_equal_the_known_ones() -> None:
         "validation.start_inside": 0.333,
         "validation.start_before": 0.333,
         "validation.start_after": 0.333,
-        "validation.start_median_min": 2.0,
-        "validation.start_p90_min": 4.0,
+        "validation.start_median_min": 1.0,  # beyond the clock offset (F-31)
+        "validation.start_p90_min": 3.0,
         "validation.end_inside": 1.0,
         "validation.end_before": 0.0,
         "validation.end_after": 0.0,

@@ -61,9 +61,10 @@ Home Assistant history through the UI is up to the owner.
    precision 1.0, no split or merged journeys; end inside 1.0, start inside
    about 0.9 (median and p90 deviation 0 min). One start lies less than a
    minute after its departure report, so narrowing yields an
-   `ambiguous_link` finding and the boundary stays. To decide in T-TRP-09:
-   keep the departure report as the upper start bound and the finding, or
-   allow for a clock offset of under a minute.
+   `ambiguous_link` finding and the boundary stays. Owner decision F-31:
+   a clock offset of up to `clock_offset` (1 min) is tolerated in narrowing
+   and in the deviations; with it the pre-check has no finding and start
+   inside rises above 0.95.
 3. Release 0.2.0, then the update on R with the owner's approval after a
    current backup (QAS-06), then the read-only checks of step 13 of the
    specification.

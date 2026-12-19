@@ -110,6 +110,7 @@ class LinkParams:
 
     odometer_tolerance: float = 1  # PAR-29
     journey_gap: int = 2 * HOUR  # PAR-46
+    clock_offset: int = MINUTE  # PAR-48
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,12 +249,12 @@ def link(
             _narrowable(first, owners, t, t.time_flags & START_TIME_FLAGS)
             and abs(first.lo - t.odo_start_km) <= tol
         ):
-            out[first.index] = _narrow(out[first.index], t, "start", findings)
+            out[first.index] = _narrow(out[first.index], t, "start", findings, params)
         if (
             _narrowable(last, owners, t, t.time_flags & END_TIME_FLAGS)
             and abs(last.hi - t.odo_end_km) <= tol
         ):
-            out[last.index] = _narrow(out[last.index], t, "end", findings)
+            out[last.index] = _narrow(out[last.index], t, "end", findings, params)
 
     return Linked(
         segments=tuple(out),
@@ -355,20 +356,36 @@ def _narrowable(
     return not flagged and sp.seg.cls != UNALLOCATED and owners[sp.index] == [t]
 
 
-def _narrow(seg: Segment, t: Trip, side: str, findings: list[Finding]) -> Segment:
-    """Intersect one boundary with [app time, app time + 1 min) (F-21)."""
+def _intersection(lo: int | None, hi: int, a: int, b: int) -> tuple[int, int] | None:
+    """[lo, hi] intersected with [a, b), None if empty."""
+    if (lo is not None and lo >= b) or hi < a:
+        return None
+    return max(a, lo if lo is not None else a), min(hi, b)
+
+
+def _narrow(
+    seg: Segment, t: Trip, side: str, findings: list[Finding], p: LinkParams
+) -> Segment:
+    """Intersect one boundary with [app time, app time + 1 min) (F-21).
+
+    If that is empty, with the app time widened by `clock_offset` on both
+    sides (F-31); only if that is empty too, a finding.
+    """
     app = t.start_at if side == "start" else t.end_at
     lo, hi = (
         (seg.start_lo, seg.start_hi) if side == "start" else (seg.end_lo, seg.end_hi)
     )
-    if (lo is not None and lo >= app + MINUTE) or hi < app:
+    cut = _intersection(lo, hi, app, app + MINUTE) or _intersection(
+        lo, hi, app - p.clock_offset, app + MINUTE + p.clock_offset
+    )
+    if cut is None:
         findings.append(
             Finding(
                 seg.vehicle_id, AMBIGUOUS_LINK, CONFLICT, app, app + MINUTE, (t.key,)
             )
         )
         return seg
-    lo, hi = max(app, lo if lo is not None else app), min(hi, app + MINUTE)
+    lo, hi = cut
     flags = seg.flags | MYSKODA_BOUNDS
     if side == "start":
         return replace(seg, start_lo=lo, start_hi=hi, start_basis=MYSKODA, flags=flags)
@@ -536,9 +553,11 @@ def _rates(
     for t, j in pairs:
         first, last = j.legs[0].seg, j.legs[-1].seg
         if not t.time_flags & START_TIME_FLAGS:
-            starts.append(_deviation(t.start_at, first.start_lo, first.start_hi))
+            starts.append(
+                _deviation(t.start_at, first.start_lo, first.start_hi, params)
+            )
         if not t.time_flags & END_TIME_FLAGS:
-            ends.append(_deviation(t.end_at, last.end_lo, last.end_hi))
+            ends.append(_deviation(t.end_at, last.end_lo, last.end_hi, params))
     for side, devs in (("start", starts), ("end", ends)):
         if devs:
             absolute = sorted(abs(d) for d in devs)
@@ -558,11 +577,14 @@ def _rates(
     return result
 
 
-def _deviation(app: int, lo: int | None, hi: int) -> int:
-    """App time [app, app + 1 min) against a boundary: 0 inside, < 0 before."""
-    if lo is not None and app + MINUTE <= lo:
-        return app + MINUTE - lo
-    return max(app - hi, 0)
+def _deviation(app: int, lo: int | None, hi: int, p: LinkParams) -> int:
+    """App time [app, app + 1 min) against a boundary: 0 inside, < 0 before.
+
+    Beyond the tolerated `clock_offset` (F-31).
+    """
+    if lo is not None and app + MINUTE + p.clock_offset <= lo:
+        return app + MINUTE + p.clock_offset - lo
+    return max(app - p.clock_offset - hi, 0)
 
 
 def _rate(part: float, whole: float) -> float:

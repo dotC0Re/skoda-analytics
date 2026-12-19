@@ -6,7 +6,7 @@
 | **Date** | 2026-12-12 |
 | **Refines** | Chapter 15 (TRP-01 to TRP-05), ANA-01 to ANA-04 of chapter 14, STA-01 as far as the period sensors need it, and T-TRP-01 to T-TRP-04 and T-ANA-01 to T-ANA-03 of `specification.md` 3.3 |
 | **Release** | 0.2.0: first evaluation; second schema change (schema 3) |
-| **Status** | Approved by the owner on 2026-12-12 with the owner decisions F-19 to F-25, extended on 2026-12-13 by F-26 to F-30 (section 2). Binding for the 0.2 implementation. Where this document and `specification.md` differ, this document wins for 0.2, and the difference is listed in section 10. |
+| **Status** | Approved by the owner on 2026-12-12 with the owner decisions F-19 to F-25, extended on 2026-12-13 by F-26 to F-30 and on 2026-12-19 by F-31 (section 2). Binding for the 0.2 implementation. Where this document and `specification.md` differ, this document wins for 0.2, and the difference is listed in section 10. |
 
 Release 0.2 builds the first replaceable evaluation (ANA-01) on top of the
 recorded observations and the imported evidence of 0.1.x: odometer segments,
@@ -70,6 +70,7 @@ Decided on 2026-12-13 after an independent review of the specification and the a
 | F-28 | A section whose start interval crosses a period boundary | It counts in the period of its upper start bound and is marked: its distance also appears in `uncertain_distance` and `uncertain_sections` of that period | ANA-07 |
 | F-29 | A persistent odometer regression (instrument cluster replaced, another vehicle on the same entry) | A new chain of the same vehicle: the segment key contains the chain (D-38) | TRP-08, D-38 |
 | F-30 | A persistently failing evaluation | A repair issue `evaluation_failed` with the reason code, removed by the next published run | ANA-05 |
+| F-31 (2026-12-19) | An app time just outside the own boundary interval (pre-check of T-TRP-09: a start less than a minute after the departure report) | Allowed as a clock offset of up to `PAR-48 clock_offset`: narrowing and the boundary deviation of TRP-14 tolerate it; only beyond it a finding | TRP-13, TRP-14 |
 
 ## 3 Developer decisions
 
@@ -165,14 +166,14 @@ Decided on 2026-12-13 after an independent review of the specification and the a
 
 - **Home Assistant history** (`imported_state` with `own_coverage = 0`): its states of every read role enter the evaluation like own observations, but without continuous observation. Sections are separated by `park_min` without an increase as an assumption; segments and charging segments built from it get the flag `reconstructed` (TRP-05). Boundary states (`kind = 'boundary'`) are values, never changes.
 - **MyŠkoda trips** (`imported_trip`): for an odometer range without own or imported history evidence, a trip becomes a `candidate_trip` with source `myskoda`, its odometer values, boundaries [app time, app time + 1 min) with basis `myskoda`, and `contains_stops` if the travel time exceeds the driving time. Inconsistent rows (HIS-06) keep their flag; rows of 0 km produce no segment.
-- **Links:** an app trip that overlaps a higher-ranked segment by odometer range is linked to it in `segment_link` (overlap in km) and adds no distance. Under F-21 an unambiguous link narrows the start of the first and the end of the last linked own section (TRP-09).
+- **Links:** an app trip that overlaps a higher-ranked segment by odometer range is linked to it in `segment_link` (overlap in km) and adds no distance. Under F-21 an unambiguous link narrows the start of the first and the end of the last linked own section (TRP-09). Narrowing takes the intersection with [app time, app time + 1 min); if that is empty, with that interval widened by `PAR-48 clock_offset` on both sides (F-31); only if that is empty too, it is a finding `ambiguous_link` and the boundary stays.
 - **Mismatch:** an app trip whose odometer range contradicts own values at its times by more than `PAR-29 odometer_tolerance` is a finding `source_mismatch`; own values win.
 - Running the evaluation again over the same inputs changes nothing (TRP-05: idempotent fill-in).
 
 **TRP-14 Validation against the pilot reference [TRP-03; F-25]**
 
 - After every run the evaluation compares own sections with linked app trips at journey level: own sections are merged where the parking between them is shorter than `PAR-46 journey_gap` (validation only, F-20), then matched by odometer overlap of at least half.
-- Rates per vehicle: matched one to one (recall), split, merged, own journeys without an app trip (precision), app distance falling into `combined_segment` or `unallocated` (abstention), and the median and 90th percentile of the start and end deviation against the boundary intervals (inside, before, after).
+- Rates per vehicle: matched one to one (recall), split, merged, own journeys without an app trip (precision), app distance falling into `combined_segment` or `unallocated` (abstention), and the median and 90th percentile of the start and end deviation against the boundary intervals (inside, before, after), measured beyond `PAR-48 clock_offset` (F-31).
 - Only rates and the number of compared trips appear, in the diagnostics; no list, no times. Accuracy is claimed only with these figures.
 
 **TRP-15 Privacy and deletion [SEC-01, SEC-04; D-43]**
@@ -341,6 +342,7 @@ These values move into chapter 11 of `specification.md` with the next document v
 | PAR-45 | `eval_page_rows` | 5,000 rows | Short reads between writer batches | ANA-05 |
 | PAR-46 | `journey_gap` | 2 h | The app's merging of stops (section 1); validation only | TRP-14 |
 | PAR-47 | `eval_interval` | 15 min | Advances `open` and `provisional` without new changes | ANA-05 |
+| PAR-48 | `clock_offset` | 1 min | Pre-check of T-TRP-09: one app start less than a minute after the departure report (F-31) | TRP-13, TRP-14 |
 
 ## 7 Tests (place P unless stated)
 
