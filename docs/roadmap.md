@@ -15,9 +15,11 @@ where the project stands and what comes next; it repeats no requirements.
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
 | 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
 | 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) after 2026-12-26 **next** |
-| 0.3 | Energy and SoC (chapter 16); decide R-09 first | Later |
-| 0.4 | Logbook and corrections (chapter 17) | Later |
-| 0.5 | Statistics (chapter 18) | Later |
+| 0.2.x frontend | Read API and panel for trips, charging and data quality | Later, see the plan below |
+| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Later |
+| 0.4 | Logbook and corrections (chapter 17), then its frontend | Later |
+| 0.5 | Statistics (chapter 18), then its frontend | Later |
+| Optional | Driver assignment (chapter 19), then its frontend | Optional |
 | 1.0 | Business criteria, unattended own operation (T-GRD-01) | Later |
 
 ## Next step: trips and charging 0.2
@@ -71,6 +73,102 @@ Home Assistant history through the UI is up to the owner.
 
 Until then the Home Assistant retention on R (14 days, R-12) limits what can
 still be imported; raising it is the owner's decision (HIS-01).
+
+## Plan after 0.2: backend first, then the frontend
+
+Each function area is built in two stages: the backend stage delivers the
+evaluation, its database tables, sensors and diagnostics; the frontend stage
+then shows exactly that, through a read (later a write) API, without new
+evaluation logic. A stage starts only when the previous one is released and,
+for backend stages, checked read-only on R. Every backend stage begins with
+an implementation specification approved by the owner (as `spec-0.2.md`),
+ends with its place-P tests, a read-only check on R, a release and the update
+on R with the owner's approval after a current backup (F-12, QAS-06). On
+each new Home Assistant minor version T-SRC-08 runs first (R-10).
+
+| Stage | Release | Content | Builds on | Tests |
+|---|---|---|---|---|
+| A Trips and charging, backend | 0.2.0 | Done in P; T-TRP-09 after 2026-12-26, then release and update | – | T-TRP-01 to T-TRP-09, T-ANA-01 to T-ANA-03 |
+| B Frontend foundation and trips/charging views | 0.2.x | See B1–B4 | A | T-LOG-03, T-LOG-04 (read part), SEC-05 checks |
+| C Energy balance, backend | 0.3.0 | See C1–C6 | A | T-ENE-01 to T-ENE-09, T-ENE-12, T-ENE-16 |
+| D Energy views | 0.3.x | Energy per trip and charge with provenance and range, unassigned wallbox energy, energy coverage | B, C | T-LOG-04 (energy part) |
+| E Learning vehicle model, backend | 0.3.x | See E1–E5 | C | T-ENE-10, T-ENE-11, T-ENE-13 to T-ENE-15 |
+| F Vehicle model views | 0.3.x | Vehicle profile, coefficients with uncertainty and history, curves over temperature, drift notices | D, E | T-LOG-04 (model part) |
+| G Logbook and corrections, backend | 0.4.0 | See G1–G5 | C (E optional) | T-LOG-01, T-LOG-02, SEC tests |
+| H Logbook views | 0.4.x | Logbook with assignment, bulk assignment, undo, note, manual trip, split/merge, hide/restore, conflict preview; drivers; event markers; manual charging entry | B, G | T-LOG-04 |
+| I Statistics, backend | 0.5.0 | See I1–I4 | C, G | T-STA-01 to T-STA-03, T-ANA-03 |
+| J Statistics views | 0.5.x | Filters, periods, metrics with coverage, the two views of STA-03, previous-year and long-term comparison as bars and line, data table | H, I | T-STA-04 |
+| K Driver assignment, backend and views (optional) | later | Rule- and frequency-based suggestions (DRV-01, DRV-02), then suggestions in the logbook; Ollama only with proven added value (DRV-03) | G, H | T-DRV-01, T-DRV-02 |
+| L Release 1.0 | 1.0 | Unattended own operation with representative use; restore of the database copy and correction path verified; specification merged | all required stages | T-GRD-01 |
+
+### B Frontend foundation and trips/charging views (after 0.2.0)
+
+1. Decisions before code: panel or card after a small usability and
+   feasibility test (LOG-01); the technique for a frontend without external
+   assets and without a build on the user's side (a prebuilt bundle in the
+   integration); admin-only by default (SEC-05).
+2. Backend: a read API over the Home Assistant WebSocket, authorized per
+   action and vehicle on the server, with paginated lists bound to the
+   published evaluation run (`eval_run`): movement sections, charging
+   segments, wallbox sessions, findings, coverage and the TRP-14 rates.
+   No new evaluation logic.
+3. Frontend: a panel shell with the areas overview, trips, charging and data
+   quality; recording and source status, findings and validation rates in
+   the data quality area. English and German, light and dark, responsive,
+   charts with a data table; uncertain boundaries shown as intervals, missing
+   values never as zero.
+4. Setup, unload and frontend lifecycle tested; the R part of T-LOG-04 (read
+   only) with the owner's approval.
+
+### C Energy balance, backend (0.3.0)
+
+1. Developer decision R-09 (interval arithmetic, a small pure-Python solver
+   or `numpy` within Core's constraint) with tests; then the implementation
+   specification `spec-0.3.md` with the owner decisions.
+2. Quantization model and balance windows with anchors (ENE-02, ENE-03,
+   ENE-22; level B0).
+3. Charging in the balance: bracket anchors, bridging and abstention
+   (ENE-08), charging energy sources and their intersection (ENE-09),
+   assignment of wallbox energy (ENE-11).
+4. Compatibility range and distance-proportional allocation (ENE-13, ENE-04
+   B1), the reference estimate kept apart (B2).
+5. Output with provenance, coverage and quality flags (ENE-06, ENE-18); the
+   0.3 domain sensors (ANA-04).
+6. Read API extended for stage D; read-only check on R, release.
+
+### E Learning vehicle model, backend (0.3.x)
+
+1. Vehicle profile as a prior in the vehicle settings (ENE-19), versioned
+   (ANA-02).
+2. Parameter learning in SoC percent from single-trip, standby and
+   multi-trip windows, including imported trips (ENE-15).
+3. Pseudo-window validation and the activation rule for B3 (ENE-16, ENE-14).
+4. Adaptation over time and drift detection (ENE-20); charging diagnosis C/η
+   (ENE-17).
+5. Selected coefficients as sensors (ENE-21); read API extended for stage F.
+
+### G Logbook and corrections, backend (0.4.0)
+
+1. Drivers with stable IDs (create, rename, deactivate).
+2. Correction commands with `command_id`, expected revision, conflict, undo
+   as a counter-command; lineage over recalculation (LOG-03).
+3. Manual trip, split/merge, hide/restore, assignment and note as commands;
+   no raw data rewritten.
+4. Event markers for the model (ENE-20), manual charging entries (ENE-09
+   class F), manual correction of the wallbox assignment (ENE-11).
+5. Write API with server-side authorization (SEC-05); 0.4 domain sensors
+   (driver coverage, open assignments).
+
+### I Statistics, backend (0.5.0)
+
+1. Filters and periods with time zone, DST, ISO weeks, seasons and partial
+   periods (STA-01).
+2. Metrics with coverage, pooled consumption and separate evidence classes
+   (STA-02, STA-03).
+3. Previous-year and long-term comparison with comparability rules (STA-04,
+   STA-05).
+4. Read API for stage J; suitability thresholds from own operation before
+   the release.
 
 ## First installation on R
 
@@ -241,4 +339,5 @@ repository.
 | Topic | Deviation | Reason |
 |---|---|---|
 | Phase order | 0.1.x (history import) starts during own operation, before `pilot_observation` has passed | Owner decision of 2026-12-12: history that Home Assistant purges cannot be recovered later; own operation is not affected because recording runs independently of any import (HIS-01) |
+| Phase order of the interface (LOG-01, SEC-05) | The interface no longer comes as a whole in 0.4/0.5: each function area gets its frontend stage right after its backend stage, starting with the trips and charging views after 0.2.0; the read API and its authorization (SEC-05) therefore come with stage B | Owner request of 2026-12-20: results become visible and usable as soon as they exist, and the frontend follows a released, checked backend. The next specification version adopts the stages |
 | Manifest (ARC-05) | `after_dependencies` lists `file_upload` and `recorder` besides `skoda` | The history import of 0.1.1 reads the Home Assistant recorder and the MyŠkoda import receives its file through `file_upload`; both must be set up first when they are used. Neither is a hard dependency, so recording starts without them |
