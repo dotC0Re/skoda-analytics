@@ -14,7 +14,7 @@ where the project stands and what comes next; it repeats no requirements.
 | Own operation | At least `pilot_observation` (PAR-22); T-QAS-02 | Running since 2026-12-12 |
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
 | 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
-| 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) after 2026-12-26 **next** |
+| 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed on 2026-12-26 with one open decision; release 0.2.0 **next** |
 | 0.2.x frontend | Read API and panel for trips, charging and data quality | Later, see the plan below |
 | 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Later |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Later |
@@ -38,7 +38,7 @@ Home Assistant history through the UI is up to the owner.
    diagnostics, bounded evaluation runs (F-26), load test T-TRP-08 (a
    synthetic year with the reporting policies of the roles, about 1.47
    million observations: rebuild 12–17 s and about 540 MiB, bounded run under 1 s).
-2. Next, after `pilot_observation` (2026-12-26, F-19): read-only check on R
+2. Done on 2026-12-26 (result below): read-only check on R
    (T-TRP-09) against the recorded weeks and a fresh MyŠkoda export, with at
    least three home charging sessions including an unplugging (F-24).
    To check there: silence of the wallbox roles counts as an unchanged
@@ -67,6 +67,23 @@ Home Assistant history through the UI is up to the owner.
    a clock offset of up to `clock_offset` (1 min) is tolerated in narrowing
    and in the deviations; with it the pre-check has no finding and start
    inside rises above 0.95.
+   Result of T-TRP-09 on 2026-12-26 on a copy of a backup, read-only and
+   aggregated, with a fresh export covering the own recording: recall,
+   precision and end inside 1.0, start inside above 0.95, median and p90
+   deviation 0 min, no split or merged journeys, no findings; the import had
+   no conflicts. The home sessions with an unplugging are segmented and
+   linked as specified. No parameter changes. `ready_for_charging`,
+   `conserving` and `completed` are confirmed as connected; `discharging`
+   and a DC session at the own recording remain unobserved. The data ended
+   some hours before the full `pilot_observation`; the diagnostics part of
+   T-TRP-09 follows after the installation.
+   **Open decision:** the wallbox never reports `unavailable`. The entities
+   of Easee 2026.11.0 are always available by design; an outage shows only in
+   its `online` binary sensor, which is not a bound role. Silence of the
+   wallbox during an outage therefore counts as an unchanged state, and a
+   home charge in that time could get `site = elsewhere`. No sensor of 0.2
+   shows `site`. Proposal: release 0.2.0 with this limit and add the
+   `online` role before a view shows the charging place (stage B).
 3. Release 0.2.0, then the update on R with the owner's approval after a
    current backup (QAS-06), then the read-only checks of step 13 of the
    specification.
@@ -88,7 +105,7 @@ each new Home Assistant minor version T-SRC-08 runs first (R-10).
 
 | Stage | Release | Content | Builds on | Tests |
 |---|---|---|---|---|
-| A Trips and charging, backend | 0.2.0 | Done in P; T-TRP-09 after 2026-12-26, then release and update | – | T-TRP-01 to T-TRP-09, T-ANA-01 to T-ANA-03 |
+| A Trips and charging, backend | 0.2.0 | Done in P; T-TRP-09 done before the release, then release and update | – | T-TRP-01 to T-TRP-09, T-ANA-01 to T-ANA-03 |
 | B Frontend foundation and trips/charging views | 0.2.x | See B1–B4 | A | T-LOG-03, T-LOG-04 (read part), SEC-05 checks |
 | C Energy balance, backend | 0.3.0 | See C1–C6 | A | T-ENE-01 to T-ENE-09, T-ENE-12, T-ENE-16 |
 | D Energy views | 0.3.x | Energy per trip and charge with provenance and range, unassigned wallbox energy, energy coverage | B, C | T-LOG-04 (energy part) |
@@ -203,7 +220,13 @@ checked read-only through the API and the downloaded diagnostics:
   the backup ends `unclean`, a new session begins and records, and no repair
   issue arises. The test harness stays outside the repository (real data).
 
-Open: T-QAS-02 during own operation (at least `pilot_observation`). T-SRC-08
+T-QAS-02 on 2026-12-26, on the data some hours before the full
+`pilot_observation`: no dropped observations, no recorded gaps, all closed
+sessions ended `clean`, integrity and foreign keys intact, database growth
+within the estimate of R-05 (about 0.3 GB per year), status `recording`
+without repair issues. One false `write_stall` for about a minute after a long
+backup pause is fixed on main. Open: a last look at the status before the
+release, once the full period has passed. T-SRC-08
 runs on each new Home Assistant minor version (`support-matrix.md`).
 
 ## Findings of the technical prototype

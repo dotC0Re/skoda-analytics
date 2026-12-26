@@ -64,10 +64,9 @@ CHARGING_STATE_MAPPING: Final = {
     "connect_cable": Activity.DISCONNECTED,
     "discharging": Activity.UNKNOWN,
 }
-# Never observed on R yet (owner decision F-24).
-UNVERIFIED_CHARGING_STATES: Final = frozenset(
-    {"ready_for_charging", "conserving", "discharging"}
-)
+# Never observed on R yet (owner decision F-24); the others were confirmed by
+# T-TRP-09.
+UNVERIFIED_CHARGING_STATES: Final = frozenset({"discharging"})
 
 # Wallbox `wallbox_status`, mapping version 1, Easee 2026.11.0 (D-23, TRP-12).
 # Everything not listed (`offline`, `error*`, `unknown`, `unknown 0`,
@@ -79,7 +78,6 @@ WALLBOX_STATUS_MAPPING: Final = {
     "completed": Activity.CONNECTED,
 }
 WALLBOX_AWAITING_PREFIX: Final = "awaiting_"
-UNVERIFIED_WALLBOX_STATUSES: Final = frozenset({"completed"})
 
 
 def map_charging_state(text: str | None) -> Activity:
