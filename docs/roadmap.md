@@ -15,8 +15,8 @@ where the project stands and what comes next; it repeats no requirements.
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
 | 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
 | 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed; 0.2.0 released and running on R since 2026-12-26 |
-| 0.2.x frontend | Read API and panel for trips, charging and data quality | **Next**: stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) independently reviewed and approved on 2026-12-26; 0.2.1 released on 2026-12-26, open: update and T-LOG-04 on R |
-| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Later |
+| 0.2.x frontend | Read API and panel for trips, charging and data quality | Stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) independently reviewed and approved on 2026-12-26; 0.2.1 released on 2026-12-26, open: update and T-LOG-04 on R |
+| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | In preparation: stage C of the plan below; R-09 decided, [`spec-0.3.md`](spec-0.3.md) drafted and independently reviewed on 2026-12-26, open: approval by the owner. No implementation before it |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Later |
 | 0.5 | Statistics (chapter 18), then its frontend | Later |
 | Optional | Driver assignment (chapter 19), then its frontend | Optional |
@@ -104,19 +104,20 @@ Each function area is built in two stages: the backend stage delivers the
 evaluation, its database tables, sensors and diagnostics; the frontend stage
 then shows exactly that, through a read (later a write) API, without new
 evaluation logic. A stage starts only when the previous one is released and,
-for backend stages, checked read-only on R. Every backend stage begins with
-an implementation specification approved by the owner (as `spec-0.2.md`),
-ends with its place-P tests, a read-only check on R, a release and the update
-on R with the owner's approval after a current backup (F-12, QAS-06). On
+for backend stages, checked read-only on R; its preparation (study,
+specification) may start earlier. Every backend stage begins with an
+implementation specification approved by the owner (as `spec-0.2.md`), ends
+with its place-P tests, a read-only check on R, a release and the update on R
+with the owner's approval after a current backup (F-12, QAS-06). On
 each new Home Assistant minor version T-SRC-08 runs first (R-10).
 
 | Stage | Release | Content | Builds on | Tests |
 |---|---|---|---|---|
 | A Trips and charging, backend | 0.2.0 | Released and running on R since 2026-12-26 | – | T-TRP-01 to T-TRP-09, T-ANA-01 to T-ANA-03 |
 | B Frontend foundation and trips/charging views | 0.2.x | See B1–B4 | A | T-LOG-03, T-LOG-04 (read part), SEC-05 checks |
-| C Energy balance, backend | 0.3.0 | See C1–C6 | A | T-ENE-01 to T-ENE-09, T-ENE-12, T-ENE-16 |
+| C Energy balance, backend | 0.3.0 | See C1–C6 | A | T-ENE-01, T-ENE-02, T-ENE-05 to T-ENE-09, T-ENE-12, T-ENE-16 to T-ENE-19, T-QAS-04 |
 | D Energy views | 0.3.x | Energy per trip and charge with provenance and range, unassigned wallbox energy, energy coverage | B, C | T-LOG-04 (energy part) |
-| E Learning vehicle model, backend | 0.3.x | See E1–E5 | C | T-ENE-10, T-ENE-11, T-ENE-13 to T-ENE-15 |
+| E Learning vehicle model, backend | 0.3.x | See E1–E5 | C | T-ENE-03, T-ENE-04, T-ENE-10, T-ENE-11, T-ENE-13 to T-ENE-15 |
 | F Vehicle model views | 0.3.x | Vehicle profile, coefficients with uncertainty and history, curves over temperature, drift notices | D, E | T-LOG-04 (model part) |
 | G Logbook and corrections, backend | 0.4.0 | See G1–G5 | C (E optional) | T-LOG-01, T-LOG-02, SEC tests |
 | H Logbook views | 0.4.x | Logbook with assignment, bulk assignment, undo, note, manual trip, split/merge, hide/restore, conflict preview; drivers; event markers; manual charging entry | B, G | T-LOG-04 |
@@ -149,16 +150,21 @@ on 2026-12-26: a page of its own in the sidebar (F-33).
 
 ### C Energy balance, backend (0.3.0)
 
-1. Developer decision R-09 (interval arithmetic, a small pure-Python solver
-   or `numpy` within Core's constraint) with tests; then the implementation
-   specification `spec-0.3.md` with the owner decisions.
+Details in [`spec-0.3.md`](spec-0.3.md) (draft 0.2, revised after an
+independent review).
+
+1. Developer decision R-09, made on 2026-12-26: closed-form interval
+   arithmetic in pure Python, no solver and no `numpy` (D-51, D-52), tried against
+   an enumeration of random cases and the examples of ENE-05, ENE-10 and
+   ENE-14. Then the implementation specification with the owner decisions
+   F-37 to F-42 (open).
 2. Quantization model and balance windows with anchors (ENE-02, ENE-03,
    ENE-22; level B0).
 3. Charging in the balance: bracket anchors, bridging and abstention
    (ENE-08), charging energy sources and their intersection (ENE-09),
    assignment of wallbox energy (ENE-11).
 4. Compatibility range and distance-proportional allocation (ENE-13, ENE-04
-   B1), the reference estimate kept apart (B2).
+   B1). The reference estimate (B2) moves to stage E.
 5. Output with provenance, coverage and quality flags (ENE-06, ENE-18); the
    0.3 domain sensors (ANA-04).
 6. Read API extended for stage D; read-only check on R, release.
