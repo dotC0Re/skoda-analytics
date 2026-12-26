@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Version** | 0.8 (draft, revised after two independent reviews and three decisions of the owner on allocation) |
+| **Version** | 1.0 (approved by the owner on 2026-12-26, after two independent reviews) |
 | **Date** | 2026-12-26 |
 | **Refines** | Stage C of `roadmap.md`: ENE-01 to ENE-06, ENE-08 to ENE-13, ENE-18 and ENE-22 of chapter 16, ANA-04 for the energy sensors, and T-ENE-01, T-ENE-02, T-ENE-05 to T-ENE-09, T-ENE-12 and T-ENE-16 of `specification.md` 3.3 |
 | **Release** | 0.3.0: first energy values; no schema change |
-| **Status** | Draft for the owner's approval; the decisions F-37 to F-42 are proposals. Once approved, this document wins over `specification.md` for 0.3.0 where both differ; the differences are listed in section 9. |
+| **Status** | Approved. This document wins over `specification.md` for 0.3.0 where both differ; the differences are listed in section 9. |
 
 Release 0.3.0 turns the trips and charges of 0.2 into an energy balance: how
 much energy each trip took from the battery, how much each charge put in, and
@@ -37,16 +37,16 @@ is small and comes from one vehicle.
 | Assumed | Limits of energy per trip and parking (PAR-54 to PAR-58), rounding to whole percent without hysteresis, equal capacity over the whole data set | Section 5 |
 | Not observed | A DC charge in the own recording; a charge to 100 %; a wallbox outage during a charge; two vehicles; a second vehicle model | T-ENE-18 |
 
-## 2 Owner decisions (proposed)
+## 2 Owner decisions
 
-| ID | Question | Proposal | Affects |
+| ID | Question | Decision | Affects |
 |---|---|---|---|
 | F-37 | Where does the battery capacity come from? | Entered per vehicle in its settings (usable capacity in kWh). Without it there are no energy values from the SoC; the first start after the update asks for it with a repair issue. **Consequence:** a new capacity changes all past energy values and makes a jump in Home Assistant's statistics; an ageing battery is not represented. **Alternative:** a fixed 77 kWh, wrong for every other vehicle | ENE-31 |
 | F-38 | Which energy sensors? | Driving energy, charging energy and consumption, each in total and per day, week, month and year like the distance (F-23); at the hub the wallbox energy without a vehicle. **Consequence:** 15 more sensors per vehicle. **Alternative:** only the totals; periods then only on the page (stage D) | ANA-09 |
 | F-39 | How is energy allocated to trips, and how is an uncertain value shown? | **Principle of the owner (2026-12-26):** the energy is distributed over the trips where that makes sense; a trip without a measurement of its own gets an interpolated value. Every value has its range and its method. Consumption per 100 km only from 5 km for a trip and 20 km for a period. If the display falls by less than 2 points over a whole run, or a charge cannot be separated, the trip shows an estimate from the trips around it, marked as such. **Consequence:** estimates never enter the balance or its sums; they stand beside them | ENE-27, ENE-30, ENE-32 |
 | F-40 | To what does the energy belong that the vehicle shows only after parking? | To the trip before it. Standby loss is counted separately only as far as the data prove it. **Consequence:** after plugging in at once the display is not yet settled; the value of that trip then rests on the reported charging power, and it is marked | ENE-23, ENE-27 |
 | F-41 | Trips from the MyŠkoda export and before gaps in the recording: charging in between cannot be excluded | A value is shown if the SoC did not rise in between, marked as an assumption. Otherwise only a lower bound. **Consequence:** all values from the MyŠkoda export are only assumed. **Alternative:** no values for them | ENE-25 |
-| F-42 | How strict are the tests? | The rules of T-QAS-04: a test for every rule, cases at every limit, and a sample of injected faults before each release. If approved, they go into `AGENTS.md` for all later stages. No target for line coverage | T-QAS-04 |
+| F-42 | How strict are the tests? | The rules of T-QAS-04: a test for every rule, cases at every limit, and a sample of injected faults before each release. They stand in `AGENTS.md` for all later stages. No target for line coverage | T-QAS-04 |
 | F-43 | Does a trip have a fixed share of energy besides the one per km? | **Yes, as agreed with the owner:** energy = a + b · distance, and a grows in the cold. The start value of a is 0.2 kWh plus 0.02 kWh per degree below 15 °C; it follows the vehicle's own trips month by month. A journey from the MyŠkoda export with stops counts as two starts. b always comes from the energy to be distributed. The temperature comes from the sensors chosen in the hub options. **Consequence:** short trips get more and long ones less than by distance alone, more so in winter; the sum of a run stays the same, a day can shift if midnight lies inside a run. **Alternative:** by distance alone until stage E; trips under 5 km then look too cheap | ENE-27.2, ENE-32, ENE-33 |
 
 ## 3 Developer decisions

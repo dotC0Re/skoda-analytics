@@ -34,6 +34,12 @@
   `python scripts/check_private_data.py` and `node --test tests/frontend/`.
   Tests run on Linux only (`scripts/check.ps1` runs all five in containers).
   After a change of the page also `tests/frontend/check.html` in a browser.
+* Tests (T-QAS-04, F-42): every numbered rule of a stage's specification is
+  named in the docstring of the test that decides it; every limit is tested
+  just below, at and just above; what must not happen is asserted too; known
+  truth from simulated data instead of a copy of the formula. Cases go into
+  tables; a new test must find a fault that no other finds. Before a release
+  `scripts/fault_sample.py` runs on the pure modules.
 * Commit and push after every finished step without asking. Keep commits
   small, message style `feat: …`, `fix: …`, `docs: …`. Keep the version in
   `manifest.json` and the release tag (SemVer) equal.

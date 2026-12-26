@@ -16,7 +16,7 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
 | 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed; 0.2.0 released and running on R since 2026-12-26 |
 | 0.2.x frontend | Read API and panel for trips, charging and data quality | Stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) independently reviewed and approved on 2026-12-26; 0.2.1 and 0.2.2 (corrections) released on 2026-12-26, open: update and T-LOG-04 on R |
-| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | In preparation: stage C of the plan below; R-09 decided, [`spec-0.3.md`](spec-0.3.md) drafted and reviewed by two independent reviewers on 2026-12-26, open: approval by the owner. No implementation before it |
+| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Stage C of the plan below in implementation along [`spec-0.3.md`](spec-0.3.md) (1.0, reviewed by two independent reviewers and approved by the owner on 2026-12-26, F-37 to F-43) |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Later |
 | 0.5 | Statistics (chapter 18), then its frontend | Later |
 | Optional | Driver assignment (chapter 19), then its frontend | Optional |
@@ -162,21 +162,22 @@ on 2026-12-26: a page of its own in the sidebar (F-33).
 
 ### C Energy balance, backend (0.3.0)
 
-Details in [`spec-0.3.md`](spec-0.3.md) (draft 0.8, revised after two
-independent reviews).
+Details in [`spec-0.3.md`](spec-0.3.md) (1.0, approved on
+2026-12-26 after two independent reviews).
 
 1. Developer decision R-09, made on 2026-12-26: closed-form interval
    arithmetic in pure Python, no solver and no `numpy` (D-51, D-52), tried against
    an enumeration of random cases and the examples of ENE-05, ENE-10 and
    ENE-14. Then the implementation specification with the owner decisions
-   F-37 to F-42 (open).
+   F-37 to F-43 (approved on 2026-12-26).
 2. Quantization model and balance windows with anchors (ENE-02, ENE-03,
    ENE-22; level B0).
 3. Charging in the balance: bracket anchors, bridging and abstention
    (ENE-08), charging energy sources and their intersection (ENE-09),
    assignment of wallbox energy (ENE-11).
 4. Compatibility range and distance-proportional allocation (ENE-13, ENE-04
-   B1). The reference estimate (B2) moves to stage E.
+   B1) with the start distance of F-43, and the estimate from the vehicle's
+   own trips (B2).
 5. Output with provenance, coverage and quality flags (ENE-06, ENE-18); the
    0.3 domain sensors (ANA-04).
 6. Read API extended for stage D; read-only check on R, release.
