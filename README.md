@@ -44,10 +44,10 @@ Importing history (since 0.1.1):
 
 Energy (in development on `main`, not released yet):
 
-- Set "Usable battery capacity" (10 to 150 kWh) per vehicle: hub → the vehicle
-  → reconfigure → vehicle settings. Without it there are no energy values from
-  the battery level, and a repair issue asks for it. A new capacity recalculates
-  all past values.
+- Set "Usable battery capacity" (10 to 150 kWh) per vehicle, when adding it or
+  under hub → the vehicle → reconfigure → "Label, capacity and consents".
+  Without it there are no energy values from the battery level, and a repair
+  issue asks for it. A new capacity recalculates all past values.
 - Sensors per vehicle: driving energy, energy into the battery and consumption,
   in total and per day, week, month and year; at the hub the wallbox energy
   without a vehicle. The page does not show energy yet.
