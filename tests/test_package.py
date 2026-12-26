@@ -110,6 +110,9 @@ def test_texts_of_the_page() -> None:
     other = _leaves(german)
     for key, text in _leaves(english).items():
         assert text.strip() and other[key].strip(), key
+        # hassfest accepts no other keys
+        words = key.split(".")
+        assert all(re.fullmatch(r"[a-z0-9]([a-z0-9_-]*[a-z0-9])?", w) for w in words)
         places = [set(re.findall(r"\{(\w+)\}", t)) for t in (text, other[key])]
         assert places[0] == places[1], key
     # the page shows the titles of repairs without values
@@ -168,7 +171,7 @@ def test_texts_of_the_page() -> None:
         "energy_reason": {*energy_model.REASONS, "hidden", "imported"},
         "energy_flag": set(energy_model.FLAGS),
         "energy_method": {"window", "allocated", "estimate"},
-        "energy_source": {"soc", "soc+wallbox", "wallbox"},
+        "energy_source": {"soc", "soc_wallbox", "wallbox"},
         "error": {"paused", "no_writer", "not_loaded", "timeout"}
         | {"unauthorized", "unknown"},
     }

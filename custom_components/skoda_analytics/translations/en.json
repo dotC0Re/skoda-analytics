@@ -1882,7 +1882,7 @@
     },
     "energy_source": {
       "soc": "Battery level",
-      "soc+wallbox": "Battery level and wallbox",
+      "soc_wallbox": "Battery level and wallbox",
       "wallbox": "Wallbox"
     },
     "energy_reason": {

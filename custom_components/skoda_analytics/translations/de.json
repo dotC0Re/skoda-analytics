@@ -1882,7 +1882,7 @@
     },
     "energy_source": {
       "soc": "Akkustand",
-      "soc+wallbox": "Akkustand und Wallbox",
+      "soc_wallbox": "Akkustand und Wallbox",
       "wallbox": "Wallbox"
     },
     "energy_reason": {

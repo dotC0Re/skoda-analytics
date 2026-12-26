@@ -24,7 +24,7 @@ Trips and charging (since 0.2.0):
 - Sensors per vehicle: known and unexplained distance and the number of
   detected trips, in total and for today, this week, month and year, and the
   last trip. Distance that no trip explains is shown, not guessed.
-- The charges are listed on the page. Sensors show their energy (since 0.3.0).
+- The charges are listed on the page, with their energy (since 0.3.1).
 - Hub → configure → "Rebuild evaluation" recalculates everything from the
   recorded and imported data.
 - With an Easee wallbox, add its "Online" entity under hub → configure →
@@ -49,7 +49,9 @@ Energy (since 0.3.0):
   issue asks for it. A new capacity recalculates all past values.
 - Sensors per vehicle: driving energy, energy into the battery, consumption and
   standby consumption, in total and per day, week, month and year; at the hub
-  the wallbox energy without a vehicle. The page does not show energy yet.
+  the wallbox energy without a vehicle.
+- The page shows the energy of the period, of each trip and of each charge, with
+  its range, origin and the reason when there is no value (since 0.3.1).
 - Standby consumption is what the vehicle used while parked, climate control
   included. It is mostly smaller than one step of the battery level, so its
   range is wide, and energy used by climate control while parked is for now

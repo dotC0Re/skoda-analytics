@@ -20,7 +20,8 @@ export function between(c, q, full, bare = full) {
 const range = (c, q) => between(c, q, kwh(c), tenth(c));
 
 /** A text of a fixed list; a value that this page does not know as its key. */
-const named = (c, group, value) => c.tv(group, value) || value;
+const named = (c, group, value) =>
+  c.tv(group, value.replace("+", "_")) || value; // keys of texts have no "+"
 
 const notes = (c, flags) => flags.map((f) => named(c, "energy_flag", f)).join(", ");
 
