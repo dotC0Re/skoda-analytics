@@ -58,6 +58,13 @@ export function createFormat(locale, timeZone) {
       maximumFractionDigits: digits,
       ...(style === "none" ? { useGrouping: false } : {}),
     }).format(value);
+  // Energies always show one decimal place, also 0.0 and 52.0.
+  const tenth = (value) =>
+    new Intl.NumberFormat(numbers, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+      ...(style === "none" ? { useGrouping: false } : {}),
+    }).format(Math.abs(value) < 0.05 ? 0 : value);
   const percent = (value) =>
     new Intl.NumberFormat(numbers, {
       style: "percent",
@@ -74,6 +81,9 @@ export function createFormat(locale, timeZone) {
     plural: (n) => (plural.select(n) === "one" ? "one" : "other"),
     distance: (value, unit) => `${number(value, 1)} ${unit || "km"}`,
     power: (value) => `${number(value, 1)} kW`,
+    tenth,
+    energy: (value) => `${tenth(value)} kWh`,
+    consumption: (value) => `${tenth(value)} kWh/100 km`,
     hour: (us) =>
       Number(
         new Intl.DateTimeFormat("en", {

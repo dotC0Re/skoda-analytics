@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Version** | 0.2 (draft, revised after an independent review, section 8) |
+| **Version** | 1.0 (draft 0.2, revised after an independent review, section 8, and approved by the owner on 2026-12-26) |
 | **Date** | 2026-12-26 |
 | **Refines** | Stage D of `roadmap.md`: LOG-01 for energy, ENE-06 (output), the energy part of T-LOG-04 of `specification.md` 3.3 |
 | **Release** | 0.3.1: energy on the page; no schema change, no new evaluation, algorithm version unchanged |
-| **Status** | Draft, not approved. LOG-04 to LOG-09 of `spec-0.2.x.md` stay in force; this document adds to them and replaces only what section 7 lists. |
+| **Status** | Approved. LOG-04 to LOG-09 of `spec-0.2.x.md` stay in force; this document adds to them and replaces only what section 7 lists. |
 
 Release 0.3.0 computes the energy of trips, charges and periods and delivers
 it through the read API, but the page does not show it. This stage shows
@@ -16,9 +16,9 @@ is none. It computes nothing new.
 Every rule of section 3 has a number and states one thing that a test can
 decide, as in `spec-0.3.md`.
 
-## 1 Decisions for the owner
+## 1 Owner decisions
 
-| ID | Question | Proposal | Affects |
+| ID | Question | Decision (2026-12-26) | Affects |
 |---|---|---|---|
 | F-45 | How is the uncertainty of a value written? | As words with both bounds: "between 40.1 and 43.2 kWh". **Alternative:** "± 1.5 kWh", shorter, but wrong here: the value is rarely in the middle, and for the standby consumption the bounds are very different | LOG-11 |
 | F-46 | How do values and estimates of a trip differ? | A value is "approx. 2.5 kWh", like the times on the page, because it is allocated and not measured (ENE-27.4). An estimate is "approx. 7.3 kWh estimated", never without that word, with the reason why there is no value in the opened row. In the overview the estimate stands beside the sum and is not added to it. **Consequence:** the estimates of the rows do not add up to that of the overview, because a trip with a change of the display that is too small shows an estimate, but counts in the sum with its allocated value (ENE-27.3) | LOG-11, LOG-12, LOG-13 |
@@ -56,14 +56,14 @@ decide, as in `spec-0.3.md`.
 6. **LOG-12.6** `provisional`, `assumed_uncharged` and `start_unsettled` stand below the tiles as marks, because every sum that contains them carries them (ENE-23.5, ENE-25.2). A period has no other flags.
 7. **LOG-12.7** Unless the state is `ready`, one card takes the place of the tiles and names it. For `capacity_missing` it says where to enter the capacity.
 8. **LOG-12.8** The last trip shows its energy as a row of LOG-13 does.
-9. **LOG-12.9** A tile without a value, a bound and a reason says "No data".
+9. **LOG-12.9** A tile that has neither a value nor a bound nor any other line says "No data".
 
 ### LOG-13 Trips [LOG-08; ENE-27, ENE-32]
 
 1. **LOG-13.1** A row shows energy and consumption above the battery level, with one "approx." in front (F-46); without a value the estimate, without an estimate "Energy unknown".
-2. **LOG-13.2** The opened row shows the energy, or the estimate or "unknown" with the reason; the range; the consumption, if there is one; what the value is based on (`method`); and the flags as notes. For a running trip the reason is always "still running".
+2. **LOG-13.2** The opened row shows the energy, or the estimate or "unknown" with the reason; the range; the consumption, if there is one; what the value is based on (`method`); and the flags as notes. For a running trip the reason is always "in progress".
 3. **LOG-13.3** `implausible` is also a mark on the closed row. The other flags are not, because they concern many rows (all trips from the MyŠkoda export are assumed, F-41) and would hide the marks that matter; "approx." stands for them.
-4. **LOG-13.4** A running trip can have an estimate for the distance so far; the mark "still running" of LOG-08 belongs to it.
+4. **LOG-13.4** A running trip can have an estimate for the distance so far; the mark "in progress" of LOG-08 belongs to it.
 5. **LOG-13.5** An `unallocated` segment is treated in the same way. It never shows an estimate or a consumption, because the API delivers none.
 6. **LOG-13.6** Unless the state is `ready`, no row has a line for energy, and one line above the list names the state. The same applies to charging.
 
@@ -71,7 +71,7 @@ decide, as in `spec-0.3.md`.
 
 1. **LOG-14.1** A row shows the energy into the battery with "approx." below the gain, or "Energy unknown".
 2. **LOG-14.2** The opened row shows the energy into the battery, or "unknown" with the reason; its range; the source; the wallbox energy as a range; the charging efficiency as a range; and the flags as notes.
-3. **LOG-14.3** Three reasons have a text of their own, because the general one would be wrong for a charge: a running charge "still running", a hidden charge "Charge not observed", and an imported public charge with a range "Only the gain is known".
+3. **LOG-14.3** Three reasons have a text of their own, because the general one would be wrong for a charge: a running charge "in progress", a hidden charge "Charge not observed", and an imported public charge with a range "Only the gain is known".
 4. **LOG-14.4** Wallbox energy and energy into the battery have different names in every place; the page adds neither to the other and never shows one in place of the other (ENE-28.8). A charge without assigned wallbox energy shows no line for it, not 0.
 5. **LOG-14.5** With `source_conflict` both ranges stay visible, and the note names the contradiction (ENE-29.4).
 

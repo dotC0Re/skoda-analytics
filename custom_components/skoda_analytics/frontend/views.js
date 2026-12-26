@@ -3,22 +3,16 @@
 // (`f`), the loaded content and the actions of the page.
 
 import { axis, boundTime, hourTicks, rowTime, spans } from "./format.js";
-import { h } from "./dom.js";
-
-const dot = { good: "✓", warn: "!", bad: "✕", info: "–" };
-
-/** A state with a symbol, a text and a second line. */
-function state(level, text, detail) {
-  return h(
-    "div",
-    { class: "state" },
-    h("span", { class: `dot ${level}`, "aria-hidden": "true" }, dot[level]),
-    h("div", {}, text, detail ? h("div", { class: "sub" }, detail) : null),
-  );
-}
-
-const note = (text) => h("p", { class: "sub" }, text);
-const tag = (text) => h("span", { class: "tag" }, text);
+import { h, note, state, tag } from "./dom.js";
+import {
+  chargeEnergy,
+  energyCard,
+  energyLine,
+  energyMarks,
+  energyState,
+  energyTiles,
+  tripEnergy,
+} from "./energy.js";
 
 /** Today, yesterday or the date. */
 function dayName(c, date, options) {
@@ -203,6 +197,7 @@ export function overview(c) {
       ),
     ),
     otherUnit(c),
+    energyTiles(c, data),
     chart(c, data.bars, unit),
     h(
       "div",
@@ -222,6 +217,7 @@ export function overview(c) {
               ),
               note(
                 [
+                  energyLine(c, last.energy),
                   socText(c, last),
                   last.state === "provisional" ? c.tv("state", last.state) : "",
                 ]
@@ -454,6 +450,7 @@ function tripRow(c, trip, date, unit) {
     trip.class === "candidate_trip" ? null : c.tv("class", trip.class),
     ["open", "provisional"].includes(trip.state) ? c.tv("state", trip.state) : null,
     ...trip.marks.filter((m) => TRIP_TAGS.includes(m)).map((m) => c.tv("mark", m)),
+    ...energyMarks(c, trip.energy),
   ].filter(Boolean);
   return row(
     c,
@@ -466,7 +463,12 @@ function tripRow(c, trip, date, unit) {
         tags.length ? h("span", { class: "tags" }, tags.map(tag)) : null,
       ),
       h("b", {}, c.f.distance(trip.distance, unit)),
-      h("span", { class: "s opt" }, socText(c, trip)),
+      h(
+        "span",
+        { class: "s opt" },
+        trip.energy ? h("span", { class: "e" }, energyLine(c, trip.energy)) : null,
+        socText(c, trip),
+      ),
     ],
     [
       [c.t("trips.departure"), bound(c, trip, "start", date)],
@@ -478,6 +480,7 @@ function tripRow(c, trip, date, unit) {
           accuracy: c.f.distance(1, unit),
         }),
       ],
+      ...tripEnergy(c, trip),
       [c.t("source_title"), c.tv("source", trip.source)],
       [c.t("status_title"), c.tv("state", trip.state)],
       [c.t("notes_title"), notes(c, trip)],
@@ -516,6 +519,7 @@ export function trips(c) {
         : null,
     ),
     otherUnit(c),
+    energyState(c, c.pages[0].energy_state),
     days.length
       ? days.map((day) =>
           h(
@@ -576,7 +580,14 @@ function chargeRow(c, charge, date) {
         ),
         tags.length ? h("span", { class: "tags" }, tags.map(tag)) : null,
       ),
-      h("b", {}, charge.soc_gain === null ? "" : `+${c.f.percent(charge.soc_gain / 100)}`),
+      h(
+        "span",
+        {},
+        h("b", {}, charge.soc_gain === null ? "" : `+${c.f.percent(charge.soc_gain / 100)}`),
+        charge.energy
+          ? h("span", { class: "s", style: "display:block" }, energyLine(c, charge.energy))
+          : null,
+      ),
       h(
         "span",
         { class: "opt" },
@@ -598,6 +609,7 @@ function chargeRow(c, charge, date) {
         c.t("charging.power"),
         charge.peak_power_kw === null ? "" : c.f.power(charge.peak_power_kw),
       ],
+      ...chargeEnergy(c, charge),
       [c.t("status_title"), c.tv("state", charge.state)],
       [c.t("notes_title"), notes(c, charge)],
     ],
@@ -610,6 +622,7 @@ export function charges(c) {
     "section",
     { class: "card" },
     h("div", { class: "head" }, h("h2", {}, c.t("charging.title"))),
+    energyState(c, c.pages[0].energy_state),
     days.length
       ? days.flatMap((day) =>
           day.rows.map((charge) =>
@@ -696,6 +709,7 @@ export function quality(c) {
         missing,
       ),
     ),
+    energyCard(c, data.energy, missing?.cloneNode(true)),
     h(
       "section",
       { class: "card" },

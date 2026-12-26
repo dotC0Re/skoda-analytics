@@ -177,8 +177,13 @@ class Hub:
         runtime = self.runtime
         if runtime is None:
             raise ReadError("not_loaded")
+        vehicles = [s.data[CONF_VEHICLE_ID] for s in runtime.vehicle_subentries()]
         ctx = Context(
-            self.token, dt_util.get_default_time_zone(), now_us(), runtime.energy
+            self.token,
+            dt_util.get_default_time_zone(),
+            now_us(),
+            runtime.energy,
+            frozenset(v for v in vehicles if runtime.capacity(v) is not None),
         )
 
         def job(db: Database) -> dict[str, Any]:
@@ -270,18 +275,23 @@ async def _quality(
     vehicle = hub.vehicle(msg["vehicle"])
     runtime = hub.runtime
     assert runtime is not None
-    state, ages = runtime.monitor.vehicle_status.get(vehicle, ("unbound", {}))
+    source, ages = runtime.monitor.vehicle_status.get(vehicle, ("unbound", {}))
     known = [age for age in ages.values() if age is not None]
     database = await hub.part(views.read_quality, vehicle)
     data = database["data"]
-    energy = data.pop("energy") if data else views.quality_energy()
+    missing = runtime.capacity(vehicle) is None
+    if data:
+        energy = data.pop("energy")
+    else:
+        state = views.CAPACITY_MISSING if missing else views.UNAVAILABLE
+        energy = views.quality_energy() | {"energy_state": state}
     return {
         "live": hub.live(),
-        "source": state,
+        "source": source,
         "report_age": min(known) if known else None,
         "wallbox": _wallbox(hass, runtime),
         "issues": _issues(hass, runtime, vehicle),
-        "energy": energy | {"capacity_missing": runtime.capacity(vehicle) is None},
+        "energy": energy | {"capacity_missing": missing},
         "database": database,
     }
 

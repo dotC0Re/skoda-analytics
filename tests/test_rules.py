@@ -1,4 +1,4 @@
-"""The rules of docs/spec-0.3.md and the tests that name them (T-QAS-04).
+"""The rules of the specifications 0.3 and the tests that name them (T-QAS-04).
 
 Only the naming is checked; whether a test decides its rule is what
 `scripts/fault_sample.py` is for.
@@ -59,17 +59,20 @@ def test_the_forms_of_a_rule_number() -> None:
 
 
 def test_every_rule_and_only_rules_are_named() -> None:
-    spec = (ROOT / "docs" / "spec-0.3.md").read_text(encoding="utf-8")
-    section = spec.split("\n## 4 ")[1].split("\n## 5 ")[0]
-    rules = set(re.findall(rf"^\d+\. \*\*({_FIRST})", section, re.M))
+    rules = set()
+    for name, first in (("spec-0.3.md", 4), ("spec-0.3.x.md", 3)):
+        spec = (ROOT / "docs" / name).read_text(encoding="utf-8")
+        section = spec.split(f"\n## {first} ")[1].split(f"\n## {first + 1} ")[0]
+        rules |= set(re.findall(rf"^\d+\. \*\*({_FIRST})", section, re.M))
     assert {"ENE-23.11", "ENE-33.6", "ANA-08.8", "ANA-09.5", "LOG-10.4"} <= rules
+    assert {"LOG-11.7", "LOG-15.4"} <= rules
     mentioned, decided = set(), set()
     for is_test, text in _texts():
         mentioned |= _named(text)
         if is_test:
             decided |= _named(text)
     # Other specifications number their rules alike, apart from these.
-    ours = ("ENE-", "ANA-08.", "ANA-09.", "LOG-10.")
+    ours = ("ENE-", "ANA-08.", "ANA-09.", "LOG-1")
     assert not {n for n in mentioned - rules if n.startswith(ours)}
     missing = sorted(rules - decided)
     print(f"{len(missing)} rules without a test: {', '.join(missing)}")  # -s

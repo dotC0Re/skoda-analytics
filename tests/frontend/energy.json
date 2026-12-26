@@ -1,0 +1,459 @@
+{
+  "trips": {
+    "window": {
+      "value": 3.08,
+      "lo": 2.31,
+      "hi": 3.85,
+      "estimate": null,
+      "consumption": 15.399,
+      "method": "window",
+      "reason": null,
+      "flags": []
+    },
+    "allocated": {
+      "value": 4.235,
+      "lo": 3.85,
+      "hi": 6.93,
+      "estimate": null,
+      "consumption": 14.117,
+      "method": "allocated",
+      "reason": null,
+      "flags": [
+        "provisional"
+      ]
+    },
+    "implausible": {
+      "value": 11.55,
+      "lo": 10.78,
+      "hi": 13.86,
+      "estimate": null,
+      "consumption": 57.75,
+      "method": "window",
+      "reason": null,
+      "flags": [
+        "provisional",
+        "implausible"
+      ]
+    },
+    "estimate": {
+      "value": null,
+      "lo": 0.0,
+      "hi": 1.54,
+      "estimate": 1.127,
+      "consumption": null,
+      "method": "estimate",
+      "reason": "below_resolution",
+      "flags": []
+    },
+    "unexplained": {
+      "value": 3.079,
+      "lo": 2.31,
+      "hi": 3.85,
+      "estimate": null,
+      "consumption": null,
+      "method": "allocated",
+      "reason": null,
+      "flags": [
+        "provisional"
+      ]
+    },
+    "conflict": {
+      "value": null,
+      "lo": null,
+      "hi": null,
+      "estimate": null,
+      "consumption": null,
+      "method": null,
+      "reason": "conflict",
+      "flags": [
+        "provisional"
+      ]
+    },
+    "assumed": {
+      "value": 2.689,
+      "lo": 1.54,
+      "hi": 3.08,
+      "estimate": null,
+      "consumption": 13.446,
+      "method": "allocated",
+      "reason": null,
+      "flags": [
+        "provisional",
+        "assumed_uncharged"
+      ]
+    },
+    "possible": {
+      "value": null,
+      "lo": 0.677,
+      "hi": null,
+      "estimate": null,
+      "consumption": null,
+      "method": null,
+      "reason": "charging_possible",
+      "flags": []
+    },
+    "replaced": {
+      "value": null,
+      "lo": -1.0,
+      "hi": null,
+      "estimate": 2.303,
+      "consumption": null,
+      "method": "estimate",
+      "reason": "charge_bridged",
+      "flags": [
+        "charge_bridged"
+      ]
+    },
+    "bridged": {
+      "value": null,
+      "lo": 28.49,
+      "hi": 34.65,
+      "estimate": null,
+      "consumption": null,
+      "method": null,
+      "reason": "charge_bridged",
+      "flags": [
+        "provisional",
+        "charge_bridged"
+      ]
+    },
+    "nothing": {
+      "value": null,
+      "lo": -2.0,
+      "hi": 15.0,
+      "estimate": null,
+      "consumption": null,
+      "method": null,
+      "reason": "no_anchor",
+      "flags": [
+        "provisional"
+      ]
+    }
+  },
+  "charges": {
+    "wallbox": {
+      "value": 10.78,
+      "lo": 10.01,
+      "hi": 11.55,
+      "source": "soc+wallbox",
+      "wallbox": {
+        "lo": 12.4,
+        "hi": 12.4
+      },
+      "efficiency": {
+        "lo": 0.807,
+        "hi": 0.931
+      },
+      "reason": null,
+      "flags": []
+    },
+    "elsewhere": {
+      "value": 10.78,
+      "lo": 10.01,
+      "hi": 11.55,
+      "source": "soc",
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "reason": null,
+      "flags": []
+    },
+    "contradiction": {
+      "value": 10.78,
+      "lo": 10.01,
+      "hi": 11.55,
+      "source": "soc",
+      "wallbox": {
+        "lo": 20.0,
+        "hi": 20.0
+      },
+      "efficiency": {
+        "lo": 0.5,
+        "hi": 0.578
+      },
+      "reason": null,
+      "flags": [
+        "source_conflict"
+      ]
+    },
+    "hidden": {
+      "value": null,
+      "lo": 6.93,
+      "hi": null,
+      "source": "soc",
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "reason": "charging_possible",
+      "flags": [
+        "wallbox_candidate"
+      ]
+    },
+    "public": {
+      "value": null,
+      "lo": 21.56,
+      "hi": 24.64,
+      "source": "soc",
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "reason": "no_anchor",
+      "flags": []
+    },
+    "covered": {
+      "value": null,
+      "lo": null,
+      "hi": null,
+      "source": null,
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "reason": "no_anchor",
+      "flags": []
+    },
+    "open_end": {
+      "value": null,
+      "lo": 9.24,
+      "hi": 10.88,
+      "source": "soc",
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "reason": "end_open",
+      "flags": []
+    }
+  },
+  "periods": {
+    "month": {
+      "driving": {
+        "value": 26.516,
+        "lo": 21.127,
+        "hi": 33.88
+      },
+      "charging": {
+        "value": 10.78,
+        "lo": 10.01,
+        "hi": 11.55
+      },
+      "consumption": {
+        "value": 17.107,
+        "lo": 13.63,
+        "hi": 21.858
+      },
+      "standby": {
+        "value": 0.078,
+        "lo": 0.0,
+        "hi": 0.477
+      },
+      "standby_coverage": 0.836,
+      "estimated": null,
+      "unexplained": 1.896,
+      "wallbox": {
+        "lo": 12.4,
+        "hi": 12.4
+      },
+      "coverage": 0.928,
+      "charges_without_energy": 1,
+      "reason": null,
+      "flags": [
+        "provisional"
+      ]
+    },
+    "estimated": {
+      "driving": {
+        "value": 36.951,
+        "lo": 35.393,
+        "hi": 40.04
+      },
+      "charging": {
+        "value": null,
+        "lo": null,
+        "hi": null
+      },
+      "consumption": {
+        "value": 20.529,
+        "lo": 19.663,
+        "hi": 22.244
+      },
+      "standby": {
+        "value": 0.009,
+        "lo": 0.0,
+        "hi": 0.087
+      },
+      "standby_coverage": 0.963,
+      "estimated": 2.303,
+      "unexplained": 0.0,
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "coverage": 0.947,
+      "charges_without_energy": 1,
+      "reason": null,
+      "flags": [
+        "provisional"
+      ]
+    },
+    "parked": {
+      "driving": {
+        "value": 0.0,
+        "lo": 0.0,
+        "hi": 0.0
+      },
+      "charging": {
+        "value": 0.0,
+        "lo": 0.0,
+        "hi": 0.0
+      },
+      "consumption": {
+        "value": null,
+        "lo": null,
+        "hi": null
+      },
+      "standby": {
+        "value": null,
+        "lo": null,
+        "hi": null
+      },
+      "standby_coverage": null,
+      "estimated": null,
+      "unexplained": 0.0,
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "coverage": null,
+      "charges_without_energy": 0,
+      "reason": null,
+      "flags": []
+    },
+    "short": {
+      "driving": {
+        "value": 2.31,
+        "lo": 1.54,
+        "hi": 4.62
+      },
+      "charging": {
+        "value": 0.0,
+        "lo": 0.0,
+        "hi": 0.0
+      },
+      "consumption": {
+        "value": null,
+        "lo": null,
+        "hi": null
+      },
+      "standby": {
+        "value": null,
+        "lo": null,
+        "hi": null
+      },
+      "standby_coverage": null,
+      "estimated": null,
+      "unexplained": 0.0,
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "coverage": 1.0,
+      "charges_without_energy": 0,
+      "reason": null,
+      "flags": [
+        "provisional"
+      ]
+    },
+    "steady": {
+      "driving": {
+        "value": null,
+        "lo": 0.0,
+        "hi": 3.08
+      },
+      "charging": {
+        "value": 0.0,
+        "lo": 0.0,
+        "hi": 0.0
+      },
+      "consumption": {
+        "value": null,
+        "lo": null,
+        "hi": null
+      },
+      "standby": {
+        "value": null,
+        "lo": null,
+        "hi": null
+      },
+      "standby_coverage": null,
+      "estimated": null,
+      "unexplained": 0.0,
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "coverage": 1.0,
+      "charges_without_energy": 0,
+      "reason": "below_resolution",
+      "flags": [
+        "provisional"
+      ]
+    },
+    "nothing": {
+      "driving": {
+        "value": null,
+        "lo": null,
+        "hi": null
+      },
+      "charging": {
+        "value": null,
+        "lo": null,
+        "hi": null
+      },
+      "consumption": {
+        "value": null,
+        "lo": null,
+        "hi": null
+      },
+      "standby": {
+        "value": null,
+        "lo": null,
+        "hi": null
+      },
+      "standby_coverage": null,
+      "estimated": null,
+      "unexplained": null,
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "coverage": null,
+      "charges_without_energy": 0,
+      "reason": null,
+      "flags": []
+    }
+  }
+}

@@ -35,7 +35,13 @@ if TYPE_CHECKING:
     from zoneinfo import ZoneInfo
 
     from .db import Database
-    from .energy_model import EnergyResult, Quantity, Range, VehicleEnergy
+    from .energy_model import (
+        EnergyResult,
+        HubEnergy,
+        Quantity,
+        Range,
+        VehicleEnergy,
+    )
 
 GRANULARITIES: Final = ("week", "month", "year")
 MOVEMENT: Final = (segments.CANDIDATE_TRIP, segments.COMBINED_SEGMENT)
@@ -76,6 +82,7 @@ class Context:
     tz: ZoneInfo
     now: int
     energy: EnergyResult | None = None  # `Runtime.energy` at the request
+    capacities: frozenset[str] = frozenset()  # vehicles that have one (ENE-31)
 
     def digest(self, *parts: Any) -> str:
         """An opaque, keyed hash: revisions and row keys."""
@@ -136,10 +143,18 @@ def _head(db: Database, ctx: Context) -> tuple[dict[str, Any], dict[str, Any]]:
     return head, run
 
 
-def _vehicle_energy(run: dict[str, Any], vehicle: str) -> VehicleEnergy | None:
-    """None without a finished computation or a capacity (LOG-10.2)."""
+def _vehicle_energy(
+    ctx: Context, run: dict[str, Any], vehicle: str
+) -> tuple[str, VehicleEnergy | None]:
+    """The state of the energy, and the energy only if it is ready (LOG-11.1).
+
+    A removed capacity counts at once, before the next computation.
+    """
+    if vehicle not in ctx.capacities:
+        return CAPACITY_MISSING, None
     energy = run["energy"]
-    return energy.vehicles.get(vehicle) if energy else None
+    found = energy.vehicles.get(vehicle) if energy else None
+    return (UNAVAILABLE if found is None else READY), found
 
 
 def read_head(db: Database, ctx: Context) -> dict[str, Any]:
@@ -266,6 +281,11 @@ def _round(value: float | None) -> float | None:
 
 # -------------------------------------------------------------------- energy
 
+READY: Final = "ready"
+CAPACITY_MISSING: Final = "capacity_missing"
+UNAVAILABLE: Final = "unavailable"  # failed, or not computed yet
+ENERGY_STATES: Final = (READY, CAPACITY_MISSING, UNAVAILABLE)
+
 
 def _quantity(q: Quantity) -> dict[str, float | None]:
     return {"value": _round(q.value), "lo": _round(q.lo), "hi": _round(q.hi)}
@@ -336,9 +356,16 @@ def _charge_energy(
     }
 
 
-def quality_energy(vehicle: VehicleEnergy | None = None) -> dict[str, Any]:
-    """The database part of `energy` in `quality`; counts stay without energy."""
+def quality_energy(
+    vehicle: VehicleEnergy | None = None, hub: HubEnergy | None = None
+) -> dict[str, Any]:
+    """The database part of `energy` in `quality`.
+
+    `hub` is the energy of the installation and needs no capacity (LOG-11.3).
+    """
     return {
+        "unassigned": _range((hub.unassigned.lo, hub.unassigned.hi)) if hub else None,
+        "outside": _round(hub.outside) if hub else None,
         "conflicts": vehicle.conflicts if vehicle else None,
         "source_conflicts": vehicle.source_conflicts if vehicle else None,
         "assumed_share": _round(vehicle.assumed_share) if vehicle else None,
@@ -383,7 +410,7 @@ def _period(
 def read_overview(db: Database, ctx: Context, req: Request) -> dict[str, Any]:
     """`overview`: quantities, bars, charges and the last trip of a period."""
     head, run = _head(db, ctx)
-    energy = _vehicle_energy(run, req.vehicle)
+    state, energy = _vehicle_energy(ctx, run, req.vehicle)
     unit = _unit(db, req.vehicle)
     period = _period(db, ctx, req, unit)
     start, end = period["start"], period["end"]
@@ -419,9 +446,12 @@ def read_overview(db: Database, ctx: Context, req: Request) -> dict[str, Any]:
         c1=MOVEMENT[0],
         c2=MOVEMENT[1],
     )
+    for row in last:
+        row["energy"] = _trip_energy(energy, row["id"])
     return {
         **head,
         "period": period,
+        "energy_state": state,
         "current": {**_quantities(now), "energy": _sums(energy, (start, end), now)},
         "previous": {
             **_quantities(before),
@@ -496,7 +526,7 @@ def read_trips(db: Database, ctx: Context, req: Request, limit: int) -> dict[str
         a=start,
         b=end,
     )
-    energy = _vehicle_energy(run, req.vehicle)
+    state, energy = _vehicle_energy(ctx, run, req.vehicle)
     days = _Days(split_period("day", start, end, ctx.tz))
     for row in trips:
         row["energy"] = _trip_energy(energy, row["id"])
@@ -510,6 +540,7 @@ def read_trips(db: Database, ctx: Context, req: Request, limit: int) -> dict[str
     return {
         **head,
         "period": period,
+        "energy_state": state,
         "days": [
             {
                 "date": day,
@@ -530,7 +561,7 @@ def read_charges(
 ) -> dict[str, Any]:
     """`charges`: whole days with the charges that begin on them."""
     head, run = _head(db, ctx)
-    energy = _vehicle_energy(run, req.vehicle)
+    state, energy = _vehicle_energy(ctx, run, req.vehicle)
     period = _period(db, ctx, req, _unit(db, req.vehicle))
     start, end = period["start"], period["end"]
     days = _Days(split_period("day", start, end, ctx.tz))
@@ -548,6 +579,7 @@ def read_charges(
     return {
         **head,
         "period": period,
+        "energy_state": state,
         "days": [
             {"date": day, "rows": [_public(r) for r in reversed(days.rows[i])]}
             for i, day in page
@@ -564,6 +596,7 @@ RATES: Final = ("recall", "precision", "start_inside", "end_inside")
 def read_quality(db: Database, ctx: Context, vehicle: str) -> dict[str, Any]:
     """The database part of `quality`; the API lifts `energy` out of it."""
     head, run = _head(db, ctx)
+    state, energy = _vehicle_energy(ctx, run, vehicle)
     findings = _dicts(
         db,
         "SELECT kind, state, vehicle_id IS NULL AS installation, count(*) AS count,"
@@ -588,7 +621,8 @@ def read_quality(db: Database, ctx: Context, vehicle: str) -> dict[str, Any]:
         "unassigned_sessions": sessions,
         "rates": _rates(read_bindings(db), run, vehicle),
         "last_import": imported,
-        "energy": quality_energy(_vehicle_energy(run, vehicle)),
+        "energy": quality_energy(energy, run["energy"] and run["energy"].hub)
+        | {"energy_state": state},
     }
 
 

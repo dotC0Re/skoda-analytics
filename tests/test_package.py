@@ -11,6 +11,7 @@ from typing import Any
 
 from custom_components.skoda_analytics import (
     api,
+    energy_model,
     evaluation,
     monitor,
     segments,
@@ -103,7 +104,7 @@ def _database_values(table: str, column: str) -> set[str]:
 
 
 def test_texts_of_the_page() -> None:
-    """T-LOG-06: placeholders, used keys and keys built from values."""
+    """T-LOG-06, T-LOG-14: LOG-11.7; placeholders, used keys, keys from values."""
     english = _json(PACKAGE / "strings.json")
     german = _json(PACKAGE / "translations" / "de.json")
     other = _leaves(german)
@@ -117,17 +118,21 @@ def test_texts_of_the_page() -> None:
     page = english["config_panel"]
     code = "".join(
         (PACKAGE / "frontend" / f"{name}.js").read_text(encoding="utf-8")
-        for name in ("panel", "views")
+        for name in ("panel", "views", "energy")
     )
-    calls = re.findall(r"\b(t|tv|tn|button)\(((?:[^(){}]|\([^()]*\))*)", code)
+    # `named` reads a fixed list like `tv`; the others pass their key to `t`
+    names = "t|tv|tn|button|named|tile|share|some|line"
+    call_of = rf"\b(?=({names})\(((?:[^(){{}}]|\([^()]*\))*))"  # nested ones too
+    calls = re.findall(call_of, code)
     used = set()
     for call, args in calls:
-        for name in re.findall(r'"([a-z_.]+)"', args):
+        own = re.sub(r"\w+\([^()]*\)", "", args)  # without those of nested calls
+        for name in re.findall(r'"([a-z_.]+)"', own):
             if call == "tn":
                 used |= {f"{name}.one", f"{name}.other"}
-            elif call == "tv" and name in page:
+            elif call in ("tv", "named") and name in page:
                 used |= {f"{name}.{value}" for value in page[name]}
-            elif call != "tv":
+            elif call not in ("tv", "named"):
                 used.add(name)
     # `t` compares values of the API in some calls; only texts have a key
     known = set(_leaves(page))
@@ -159,6 +164,11 @@ def test_texts_of_the_page() -> None:
             evaluation.FAILED,
         },
         "rate": set(views.RATES),
+        "energy_state": set(views.ENERGY_STATES) - {views.READY},
+        "energy_reason": {*energy_model.REASONS, "hidden", "imported"},
+        "energy_flag": set(energy_model.FLAGS),
+        "energy_method": {"window", "allocated", "estimate"},
+        "energy_source": {"soc", "soc+wallbox", "wallbox"},
         "error": {"paused", "no_writer", "not_loaded", "timeout"}
         | {"unauthorized", "unknown"},
     }

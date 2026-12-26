@@ -1801,7 +1801,13 @@
       "comparison": "Vergleich mit MyŠkoda",
       "last_import": "Import: {date}",
       "no_import": "Kein Import",
-      "no_rates": "Noch kein Vergleich"
+      "no_rates": "Noch kein Vergleich",
+      "assumed": "Annahme „nicht geladen“, Anteil der Strecke mit Energiewert",
+      "conflicts": "Widersprüche im Akkustand",
+      "source_conflicts": "Widersprüche zwischen Akku und Wallbox",
+      "unassigned": "Wallbox-Energie ohne Fahrzeug",
+      "outside": "Wallbox-Energie zwischen den Ladevorgängen",
+      "all_data": "Alle Daten"
     },
     "finding": {
       "odometer_regression": "Kilometerstand gesunken",
@@ -1833,6 +1839,73 @@
       "timeout": "Dauert zu lange",
       "unauthorized": "Nur für Administratoren",
       "unknown": "Keine Daten empfangen"
+    },
+    "range": {
+      "between": "zwischen {lo} und {hi}",
+      "at_least": "mindestens {value}",
+      "at_most": "höchstens {value}"
+    },
+    "energy": {
+      "title": "Energie",
+      "consumption": "Verbrauch",
+      "driving": "Fahrenergie",
+      "charging": "Energie in den Akku",
+      "standby": "Standverbrauch",
+      "before": "Davor: {value}",
+      "of_distance": "für {share} der Strecke",
+      "of_parking": "für {share} der Standzeit",
+      "plus_estimated": "Weitere Fahrten: ca. {value} geschätzt",
+      "plus_unexplained": "Ungeklärt: {value}",
+      "at_wallbox": "Wallbox gesamt: {value}",
+      "charges_without": {
+        "one": "{count} Ladevorgang ohne Wert",
+        "other": "{count} Ladevorgänge ohne Wert"
+      },
+      "estimated": "ca. {value} geschätzt",
+      "unknown": "Energie unbekannt",
+      "possible": "Möglich",
+      "origin": "Grundlage",
+      "notes": "Hinweise zur Energie",
+      "wallbox": "Energie aus der Wallbox",
+      "efficiency": "Ladewirkungsgrad",
+      "where": "Fahrzeugeinstellungen der Integration",
+      "too_short": "Zu wenig Strecke mit Energiewert"
+    },
+    "energy_state": {
+      "capacity_missing": "Akkukapazität fehlt",
+      "unavailable": "Derzeit keine Energiewerte"
+    },
+    "energy_method": {
+      "window": "Akkustand davor und danach",
+      "allocated": "Anteil an mehreren Fahrten",
+      "estimate": "Andere Fahrten"
+    },
+    "energy_source": {
+      "soc": "Akkustand",
+      "soc+wallbox": "Akkustand und Wallbox",
+      "wallbox": "Wallbox"
+    },
+    "energy_reason": {
+      "conflict": "Akkustände widersprechen sich",
+      "charging_possible": "Dazwischen evtl. geladen",
+      "charge_bridged": "Laden nicht abtrennbar",
+      "below_resolution": "Akkustand kaum verändert",
+      "no_anchor": "Akkustand fehlt",
+      "end_open": "Ladeende unsicher",
+      "hidden": "Laden nicht beobachtet",
+      "imported": "Nur Anstieg bekannt"
+    },
+    "energy_flag": {
+      "provisional": "Energie vorläufig",
+      "assumed_uncharged": "Annahme: dazwischen nicht geladen",
+      "charge_bridged": "Enthält einen Ladevorgang",
+      "start_unsettled": "Akkustand bei Ladebeginn unsicher",
+      "near_full": "Akku fast voll",
+      "implausible": "Ungewöhnlicher Verbrauch",
+      "wallbox_candidate": "Wallbox-Ladung möglich",
+      "source_conflict": "Akku und Wallbox widersprechen sich",
+      "meter_conflict": "Wallbox-Zähler widersprechen sich",
+      "power_conflict": "Ladeleistung passt nicht"
     }
   }
 }

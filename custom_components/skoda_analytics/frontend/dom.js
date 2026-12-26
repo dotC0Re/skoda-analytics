@@ -25,3 +25,18 @@ export function nodes(children) {
     .filter((c) => c !== null && c !== undefined && c !== false && c !== "")
     .map((c) => (typeof c === "number" ? String(c) : c));
 }
+
+const dot = { good: "✓", warn: "!", bad: "✕", info: "–" };
+
+/** A state with a symbol, a text and a second line. */
+export function state(level, text, detail) {
+  return h(
+    "div",
+    { class: "state" },
+    h("span", { class: `dot ${level}`, "aria-hidden": "true" }, dot[level]),
+    h("div", {}, text, detail ? h("div", { class: "sub" }, detail) : null),
+  );
+}
+
+export const note = (text) => h("p", { class: "sub" }, text);
+export const tag = (text) => h("span", { class: "tag" }, text);

@@ -1,0 +1,158 @@
+"""Examples of energy for the tests of the page (T-LOG-15).
+
+The page is tested with what the balance really delivers, not with invented
+combinations: `tests/frontend/energy.json` holds the answers of the read API
+for the synthetic rows below.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+from custom_components.skoda_analytics import views
+
+from .test_balance import DAY, Log, _ene_10, gap, us
+
+FILE = Path(__file__).parent / "frontend" / "energy.json"
+
+
+def _trips(**logs: tuple[Log, int]) -> dict[str, Any]:
+    return {n: views._trip_energy(log.vehicle(), i) for n, (log, i) in logs.items()}
+
+
+def _charges(**logs: tuple[Log, int]) -> dict[str, Any]:
+    return {n: views._charge_energy(log.vehicle(), i) for n, (log, i) in logs.items()}
+
+
+def _drive(*trips: tuple, **changes: Any) -> Log:
+    """Trips of (start, km, SoC before, SoC after), 20 minutes each."""
+    log = Log()
+    for start, km, before, after in trips:
+        log.trip(start, start + 20, km, before, after, **changes)
+    return log
+
+
+def _estimated(**last: Any) -> Log:
+    """120 km with values, then a short trip without one of its own."""
+    log = _drive((0, 60, 90, 78), (60, 60, 78, 66))
+    log.charge(100, 200, 66, 66, 80, gain=14)
+    log.trip(300, 310, 6, 80, 79, **last)
+    log.charge(330, 400, 79, 79, 90, gain=11)
+    return log
+
+
+def _bridged() -> Log:
+    """120 km with values, then a trip that a charge without a start follows."""
+    log = _drive((0, 60, 90, 74), (100, 60, 74, 58), (200, 10, 58, None))
+    log.charge(230, 300, None, None, 80, gain=None)
+    log.trip(400, 460, 60, 80, 64)
+    return log
+
+
+def _unobserved(after: int, parked: int | None = 47) -> Log:
+    """A gap in the recording after a trip, with this SoC at its end."""
+    log = _drive((0, 20, 50, parked), (300, 20, after, 43))
+    log.rows.segments[0].energy["park"] = {
+        "gaps": [gap(40, 80, False, False, 47, after)]
+    }
+    return log
+
+
+def _hidden() -> Log:
+    log = _drive((0, 20, 50, 47), (300, 20, 57, 53))
+    log.charge(250, 250, None, None, None, kind="hidden", gain=10, start_lo=30.0)
+    log.session(100, 200, {"reset": True, "high": [us(200), 9.0], "peak": 11.0},
+                link="none")  # fmt: skip
+    return log
+
+
+def _public(own: bool) -> Log:
+    """A journey of the export with a public charge, or with an own one in it."""
+    log = Log()
+    if own:
+        log.trip(0, 100, 100, 80, 60)
+        log.charge(110, 140, 60, 60, 90, gain=30, type_="dc", peak=120.0)
+        log.trip(150, 300, 100, 90, 70)
+    else:
+        log.trip(0, 300, 200, 80, 70, kind="app", source="myskoda", chain="myskoda")
+    log.charge(300, 300, None, None, None, kind="imported_public", gain=30, stops=2,
+               start_lo=0.0, peak=None)  # fmt: skip
+    return log
+
+
+def _open_end() -> Log:
+    log = _drive((0, 20, 50, 47))
+    log.charge(60, 340, 47, 47, 60, gain=13, end_lo=100.0)
+    log.trip(400, 420, 20, 60, 56)
+    log.rows.charges[0].energy.update(
+        end=[us(100), us(340)], last=[us(100), 55],
+        park={"gaps": [gap(100, 340, True, False, 55, 60)]},
+    )  # fmt: skip
+    return log
+
+
+def _period(log: Log, evidence: bool = True, days: float = 30) -> dict[str, Any] | None:
+    window = (us(0), us(days * DAY))
+    known = SimpleNamespace(known_distance=0.0 if evidence else None)
+    return views._sums(log.vehicle(), window, known)  # type: ignore[arg-type]
+
+
+def _month() -> Log:
+    """Unexplained energy, wallbox energy and a charge without a value."""
+    log = _ene_10()
+    log.trip(DAY, DAY + 60, 60, 80, 68)
+    log.trip(DAY + 100, DAY + 120, 12, 68, 65, cls="unallocated")
+    log.trip(DAY + 200, DAY + 220, 20, 65, 61)
+    log.charge(DAY + 400, DAY + 400, None, None, None, kind="hidden", gain=10,
+               start_lo=DAY + 230.0)  # fmt: skip
+    log.trip(DAY + 500, DAY + 520, 20, 71, 67)
+    return log
+
+
+def _examples() -> dict[str, Any]:
+    several = _drive((0, 20, 60, 57), (60, 30, 57, 51))
+    return {
+        "trips": _trips(
+            window=(_ene_10(), 1),
+            allocated=(several, 2),
+            implausible=(_drive((0, 20, 60, 45)), 1),
+            estimate=(_estimated(), 3),
+            unexplained=(
+                _drive((0, 20, 60, 56), (60, 20, 56, 52), cls="unallocated"), 1),
+            conflict=(_drive((0, 5, 90, 30)), 1),
+            assumed=(_unobserved(47), 1),
+            possible=(_unobserved(48, None), 1),
+            replaced=(_bridged(), 3),
+            bridged=(_public(False), 1),
+            nothing=(_drive((0, 20, None, None)), 1),
+        ),
+        "charges": _charges(
+            wallbox=(_ene_10(), 1),
+            elsewhere=(_ene_10(wallbox=False), 1),
+            contradiction=(_ene_10(high=20.0), 1),
+            hidden=(_hidden(), 1),
+            public=(_public(False), 1),
+            covered=(_public(True), 2),
+            open_end=(_open_end(), 1),
+        ),
+        "periods": {
+            "month": _period(_month()),
+            "estimated": _period(_bridged()),
+            "parked": _period(Log()),
+            "short": _period(_drive((0, 12, 60, 57))),
+            "steady": _period(_drive((0, 6, 60, 59))),
+            "nothing": _period(Log(), evidence=False),
+        },
+    }  # fmt: skip
+
+
+def test_examples_of_the_page() -> None:
+    """T-LOG-15: the examples of the page are answers of the balance."""
+    examples = _examples()
+    found = json.loads(FILE.read_text(encoding="utf-8")) if FILE.exists() else None
+    if found != examples:
+        print(json.dumps(examples, indent=2))  # the new content of the file
+    assert found == examples

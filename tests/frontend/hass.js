@@ -1,5 +1,8 @@
 // A stand-in for Home Assistant with synthetic data, for the test page. All
-// data is invented; the clock stands still at NOW.
+// data is invented; the clock stands still at NOW. The energy comes from
+// examples that the balance computed (tests/test_examples.py).
+
+import ENERGY from "./energy.json" with { type: "json" };
 
 const MIN = 60_000_000;
 const HOUR = 60 * MIN;
@@ -18,38 +21,23 @@ function bounds(granularity, day) {
 }
 
 const range = (lo, hi) => ({ lo, hi });
-const quantity = (value) => ({ value, lo: value - 1, hi: value + 1 });
-// The energy fields of the read API; the page does not show them yet.
-const PERIOD_ENERGY = {
-  driving: quantity(41),
-  charging: quantity(52),
-  consumption: quantity(17),
-  standby: quantity(2),
-  standby_coverage: 0.97,
-  estimated: 1.2,
-  unexplained: 0,
-  wallbox: range(55, 57),
-  coverage: 0.93,
-  charges_without_energy: 1,
-  reason: null,
-  flags: ["provisional"],
+
+/** Every situation of a trip or charge in turn, as the balance delivers it. */
+const TRIPS = ["window", "allocated", "estimate", "assumed", "implausible", "conflict"];
+function tripEnergy(trip) {
+  if (trip.class === "unallocated") return ENERGY.trips.unexplained;
+  if (trip.state === "open") return ENERGY.trips.nothing;
+  return ENERGY.trips[TRIPS[Number(trip.key.split("-")[1]) % TRIPS.length]];
+}
+const CHARGES = {
+  hidden: "hidden",
+  imported_public: "public",
+  wallbox: "wallbox",
+  elsewhere: "elsewhere",
+  unknown: "contradiction",
 };
-const TRIP_ENERGY = {
-  ...quantity(3),
-  estimate: null,
-  consumption: 17.5,
-  method: "window",
-  reason: null,
-  flags: [],
-};
-const CHARGE_ENERGY = {
-  ...quantity(20),
-  source: "soc+wallbox",
-  wallbox: range(21, 22),
-  efficiency: range(0.9, 0.95),
-  reason: null,
-  flags: [],
-};
+const chargeEnergy = (charge) =>
+  ENERGY.charges[CHARGES[charge.kind] ?? CHARGES[charge.site]];
 
 function synthetic() {
   let seed = 7;
@@ -168,6 +156,9 @@ export class Backend {
     };
     Object.assign(this, options.empty ? { trips: [], charges: [] } : synthetic());
     this.revision = 1;
+    const state = this.options.energy ?? "ready"; // or why there is none
+    this.energyState = state;
+    this.energy = (value) => (state === "ready" ? value : null);
     this.calls = [];
     this.followers = new Set();
     this.live = {
@@ -254,8 +245,10 @@ export class Backend {
     }
     const charges = inside(this.charges);
     const none = !trips.length;
-    const quantities = (known, unexplained, sections) => ({
-      energy: PERIOD_ENERGY,
+    const last = this.trips.findLast((t) => t.state !== "open");
+    const { month = "month", previous = "estimated" } = this.options;
+    const quantities = (known, unexplained, sections, energy) => ({
+      energy: this.energy(ENERGY.periods[energy]),
       known_distance: known,
       unexplained_distance: unexplained,
       detected_sections: sections,
@@ -267,15 +260,16 @@ export class Backend {
       ...head,
       period,
       current: none
-        ? quantities(null, null, null)
-        : quantities(sum(trips), sum(lost), trips.length - lost.length),
+        ? quantities(null, null, null, "nothing")
+        : quantities(sum(trips), sum(lost), trips.length - lost.length, month),
       previous: period.earlier
-        ? quantities(812, 0, 31)
-        : quantities(null, null, null),
+        ? quantities(812, 0, 31, previous)
+        : quantities(null, null, null, "nothing"),
       bars,
       charges: charges.length,
       charges_wallbox: charges.filter((c) => c.site === "wallbox").length,
-      last_trip: this.trips.at(-1) ?? null,
+      energy_state: this.energyState,
+      last_trip: last ? { ...last, energy: this.energy(tripEnergy(last)) } : null,
     };
   }
 
@@ -291,9 +285,10 @@ export class Backend {
     return {
       ...head,
       period,
+      energy_state: this.energyState,
       days: shown.map(([day, rows]) => {
-        const energy = name === "trips" ? TRIP_ENERGY : CHARGE_ENERGY;
-        const listed = rows.map((row) => ({ ...row, energy }));
+        const of = name === "trips" ? tripEnergy : chargeEnergy;
+        const listed = rows.map((row) => ({ ...row, energy: this.energy(of(row)) }));
         if (name === "charges") return { date: day, rows: listed };
         const [y, m, d] = day.split("-").map(Number);
         const start = midnight(y, m - 1, d);
@@ -326,6 +321,7 @@ export class Backend {
 
   #quality(head, reason) {
     const empty = this.options.empty;
+    const known = !empty && !reason && this.energyState === "ready";
     const data = {
       ...head,
       findings: empty
@@ -345,10 +341,13 @@ export class Backend {
       wallbox: empty ? null : "offline",
       issues: empty ? [] : ["silence"],
       energy: {
-        conflicts: 0,
-        source_conflicts: 0,
-        assumed_share: empty ? null : 0.2,
-        capacity_missing: empty,
+        conflicts: known ? 0 : null,
+        source_conflicts: known ? 2 : null,
+        assumed_share: known ? 0.2 : null,
+        capacity_missing: this.energyState === "capacity_missing",
+        energy_state: this.energyState,
+        unassigned: empty || reason ? null : { lo: 9, hi: 9.4 },
+        outside: empty || reason ? null : 1.6,
       },
       database: { data: reason ? null : data, reason },
     };

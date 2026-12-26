@@ -34,7 +34,9 @@
   const base = "../../custom_components/skoda_analytics/";
   const texts = await (await fetch(`${base}translations/${language}.json`)).json();
   const situation = {
-    empty: { empty: true },
+    empty: { empty: true, energy: "capacity_missing" },
+    unavailable: { energy: "unavailable" },
+    sparse: { month: "steady", previous: "short" },
     two: { vehicles: [{ id: "car-a", label: "Enyaq" }, { id: "car-b", label: "Elroq" }] },
     paged: { pageDays: 5, otherUnit: 2 },
     none: { vehicles: [] },

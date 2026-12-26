@@ -56,7 +56,7 @@
     }
     return layers.reduceRight((below, top) => over(top, below), [255, 255, 255, 1]);
   };
-  const names = new Set(["km", "kW", "AM", "PM"]);
+  const names = new Set(["km", "kW", "kWh", "AM", "PM"]);
   for (const lang of ["de", "en"]) {
     for (let i = 0; i < 84; i += 1) {
       const at = Date.UTC(2031, i, 1 + (i % 7));
@@ -108,7 +108,7 @@
         pages.push([{ area, lang, dark: Number(lang === "de") }, width]);
       }
     }
-    for (const situation of ["empty", "none", "two", "paged"]) {
+    for (const situation of ["empty", "none", "two", "paged", "unavailable", "sparse"]) {
       pages.push([{ area, lang: "de", case: situation }, 320]);
       pages.push([{ area, lang: "en", case: situation }, 1100]);
     }
@@ -120,6 +120,10 @@
     all(page, ".row").slice(0, 12).forEach((_, i) => all(page, ".row")[i].click());
     one(page, "table")?.click();
     display(page, `${where} opened`, width);
+    if (query.case) continue;
+    one(page, "g-year")?.click();
+    await sleep(20);
+    display(page, `${where} year`, width);
   }
 
   // every visible word comes from the translations or from `Intl`

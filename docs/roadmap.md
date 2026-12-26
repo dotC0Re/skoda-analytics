@@ -206,9 +206,10 @@ R.
 
 ### D Energy views (0.3.x)
 
-Draft specification [`spec-0.3.x.md`](spec-0.3.x.md) of 2026-12-26, reviewed by
-an independent reviewer; open: approval by the owner. The stage starts before
-the check of 0.3.0 on R (section 7 of the draft).
+Specification [`spec-0.3.x.md`](spec-0.3.x.md), reviewed by an independent
+reviewer and approved by the owner on 2026-12-26 (F-45 to F-47); in
+implementation. The stage starts before the check of 0.3.0 on R (section 7 of
+the specification).
 
 ### E Learning vehicle model, backend (0.3.x)
 

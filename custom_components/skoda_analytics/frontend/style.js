@@ -43,6 +43,9 @@ h2{font-size:16px;margin:0;font-weight:600}
 .period{font-weight:600;min-width:11em;text-align:center}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
 .tile .v{font-size:28px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}
+.tile .v small{font-size:14px;font-weight:400;color:var(--ink2)}
+.over{margin-bottom:-6px}main>.tags{margin-top:-8px}
+.row .e{display:block;color:var(--ink);font-size:14px}
 .tile .l,.tile .d{color:var(--ink2);font-size:13px}
 svg{display:block;width:100%;height:auto;overflow:visible}
 svg text{fill:var(--ink2);font-size:12px;font-variant-numeric:tabular-nums}

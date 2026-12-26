@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,7 @@ from custom_components.skoda_analytics.diagnostics import (
 from custom_components.skoda_analytics.energy_model import (
     ChargeEnergy,
     EnergyResult,
+    HubEnergy,
     PeriodEnergy,
     Quantity,
     TripEnergy,
@@ -383,9 +385,15 @@ async def test_days_and_quantities(hub: Any, client: Client) -> None:
 
 
 async def test_equal_to_the_sensors(
-    hass: HomeAssistant, hub: Any, client: Client
+    hass: HomeAssistant, hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Current and previous period of every granularity, as the sensors show."""
+    """Current and previous period of every granularity, as the sensors show.
+
+    T-LOG-13: LOG-11.1: there is energy exactly when the sensors show it.
+    """
+    runtime = hub.runtime_data
+    capacity: list[float | None] = [61.234]
+    monkeypatch.setattr(runtime, "capacity", lambda _vehicle: capacity[0])
     now = (datetime.now(UTC) - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(
         microseconds=1
     )
@@ -395,7 +403,7 @@ async def test_equal_to_the_sensors(
              source="own" if n % 3 else "ha_history")
         for n, d in enumerate(steps)
     ]  # fmt: skip
-    await publish(hub.runtime_data, rows)
+    run = await publish(runtime, rows)
     registry = er.async_get(hass)
 
     def state(key: str) -> Any:
@@ -417,6 +425,26 @@ async def test_equal_to_the_sensors(
             sum(d["distance"] or 0 for d in listed["days"])
             == view["current"]["known_distance"]
         )
+
+    driven = [PeriodEnergy(driving=Quantity(v, v - 1, v + 1)) for v in (41.25, 7.5)]
+    runtime.energy = EnergyResult(run, 1, {A: FakeVehicle(*driven)})
+    for usable, expected in ((61.234, ("41.25", 7.5)), (None, ("unknown", None))):
+        capacity[0] = usable
+        runtime.evaluator._set_view(runtime.evaluator.view)
+        for listener in list(runtime.evaluator.listeners):
+            listener()
+        await until(
+            hass,
+            lambda: state("driving_energy_month").state == expected[0],  # noqa: B023
+        )
+        view = await client.ok("overview", vehicle=A, granularity="month")
+        found = [
+            (view[n]["energy"] or {}).get("driving") for n in ("current", "previous")
+        ]
+        assert found == [
+            expected[1] and {"value": v} | bounds(v - 1, v + 1) for v in (41.25, 7.5)
+        ], usable
+        assert state("driving_energy_month").attributes.get("previous") == expected[1]
 
 
 async def test_quality(hass: HomeAssistant, hub: Any, client: Client) -> None:
@@ -630,6 +658,7 @@ async def test_nothing_sensitive(
 
 MARCH = {"vehicle": A, "granularity": "month", "date": "2025-03-14"}
 NO_COUNTS = {"conflicts": None, "source_conflicts": None, "assumed_share": None}
+NO_HUB = {"unassigned": None, "outside": None}
 
 
 async def march(runtime: Any) -> int:
@@ -714,7 +743,7 @@ def rows_of(answer: dict[str, Any]) -> list[dict[str, Any]]:
 
 def without_energy(value: Any) -> Any:
     if isinstance(value, dict):
-        skipped = ("energy", "revision")
+        skipped = ("energy", "energy_state", "revision")
         return {k: without_energy(v) for k, v in value.items() if k not in skipped}
     return [without_energy(v) for v in value] if isinstance(value, list) else value
 
@@ -722,13 +751,17 @@ def without_energy(value: Any) -> Any:
 async def test_energy_in_the_answers(
     hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """T-LOG-12: LOG-10.1 to 10.4; null and 0 stay apart, rounded like distances."""
+    """T-LOG-12, T-LOG-13: LOG-10.1 to 10.4, LOG-11.1 to 11.3.
+
+    Null and 0 stay apart, and everything is rounded like the distances.
+    """
     runtime = hub.runtime_data
     monkeypatch.setattr(runtime, "capacity", lambda v: 61.234 if v == A else None)
     run = await march(runtime)
     before = await energy_answers(client)
     fake = fake_march()
-    runtime.energy = EnergyResult(run, 1, {A: fake})
+    hub_energy = HubEnergy(Quantity(None, 12.34567, None), 1.23456)
+    runtime.energy = EnergyResult(run, 1, {A: fake}, hub_energy)
     after = await energy_answers(client)
 
     view = after["overview"]
@@ -752,9 +785,8 @@ async def test_energy_in_the_answers(
         "coverage": None, "charges_without_energy": 0,
         "reason": "charging_possible", "flags": [],
     }  # fmt: skip
-    assert "energy" not in view["last_trip"]
-
     estimate, shown = rows_of(after["trips"])
+    assert view["last_trip"] == estimate
     assert shown["energy"] == {
         "value": 1.235, "lo": 1.0, "hi": 1.5, "estimate": None,
         "consumption": 12.346, "method": "window", "reason": None,
@@ -778,8 +810,12 @@ async def test_energy_in_the_answers(
     }  # fmt: skip
     assert after["quality"]["energy"] == {
         "conflicts": 0, "source_conflicts": 2, "assumed_share": 0.667,
-        "capacity_missing": False,
+        "capacity_missing": False, "energy_state": "ready",
+        "unassigned": bounds(12.346), "outside": 1.235,
     }  # fmt: skip
+    assert {after[n]["energy_state"] for n in ("overview", "trips", "charges")} == {
+        "ready"
+    }
 
     # ENE-30: the windows of the period and whether they have a distance (ANA-07).
     current = (us(2025, 3, 1), us(2025, 4, 1), True)
@@ -795,46 +831,64 @@ async def test_energy_in_the_answers(
 async def test_no_energy_without_a_result_for_the_run(
     hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """LOG-10.2 and ANA-08.6: null instead of 0 or the energy of another run."""
+    """T-LOG-13: LOG-10.2, LOG-11.1, LOG-11.3 and ANA-08.6.
+
+    Null instead of 0 or the energy of another run; the wallbox needs no capacity.
+    """
     runtime = hub.runtime_data
     capacity: list[float | None] = [61.234]
     monkeypatch.setattr(runtime, "capacity", lambda _vehicle: capacity[0])
     run = await march(runtime)
     fake = fake_march()
+    box = HubEnergy(Quantity(None, None, None), None)  # unknown, not missing
+    known = {"unassigned": bounds(), "outside": None}
+    full = EnergyResult(run, 1, {A: fake}, box)
     cases = {
-        "no computation": (None, 61.234),
-        "the new run is still computed": (EnergyResult(run - 1, 1, {A: fake}), 61.234),
-        "rows older than the result": (EnergyResult(run + 1, 1, {A: fake}), 61.234),
-        "failed": (EnergyResult(run, 1, {A: fake}, error="ValueError"), 61.234),
-        "no capacity": (EnergyResult(run, 1, {B: fake}), None),
+        "no computation": (None, 61.234, NO_HUB),
+        "the new run is still computed": (replace(full, run_id=run - 1), 61.2, NO_HUB),
+        "rows older than the result": (replace(full, run_id=run + 1), 61.2, NO_HUB),
+        "failed": (replace(full, error="ValueError"), 61.2, NO_HUB),
+        "no capacity": (replace(full, vehicles={B: fake}), None, known),
+        "just entered": (replace(full, vehicles={}), 61.2, known),
+        "just removed": (full, None, known),
+        "no wallbox": (replace(full, hub=None), None, NO_HUB),
     }
-    for case, (result, usable) in cases.items():
+    for case, (result, usable, wallbox) in cases.items():
+        state = "capacity_missing" if usable is None else "unavailable"
         runtime.energy, capacity[0] = result, usable
         answers = await energy_answers(client)
         view = answers["overview"]
         rows = rows_of(answers["trips"]) + rows_of(answers["charges"])
         found = [view["current"]["energy"], view["previous"]["energy"]]
         assert [*found, *(r["energy"] for r in rows)] == [None] * 6, case
-        assert answers["quality"]["energy"] == NO_COUNTS | {
-            "capacity_missing": usable is None
-        }, case
+        assert view["last_trip"]["energy"] is None, case
+        assert [answers[n]["energy_state"] for n in ("overview", "trips", "charges")]\
+            == [state] * 3, case  # fmt: skip
+        assert answers["quality"]["energy"] == NO_COUNTS | wallbox | {
+            "capacity_missing": usable is None, "energy_state": state
+        }, case  # fmt: skip
     assert not fake.asked
 
 
 async def test_quality_without_the_database(
     hass: HomeAssistant, hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """LOG-10.1: whether a capacity is missing does not need the database."""
+    """LOG-10.1, LOG-11.1: a missing capacity is known without the database."""
     runtime = hub.runtime_data
-    monkeypatch.setattr(runtime, "capacity", lambda _vehicle: None)
+    capacity: list[float | None] = [61.234]
+    monkeypatch.setattr(runtime, "capacity", lambda _vehicle: capacity[0])
     runtime.energy = EnergyResult(await march(runtime), 1, {A: FakeVehicle()})
     data = await client.ok("quality", vehicle=A)
     assert data["energy"]["conflicts"] == 0 and data["energy"]["assumed_share"] is None
     assert "energy" not in data["database"]["data"]
     await backup.async_pre_backup(hass)
-    data = await client.ok("quality", vehicle=A)
+    for usable, state in ((61.234, "unavailable"), (None, "capacity_missing")):
+        capacity[0] = usable
+        data = await client.ok("quality", vehicle=A)
+        assert data["energy"] == NO_COUNTS | NO_HUB | {
+            "capacity_missing": usable is None, "energy_state": state
+        }  # fmt: skip
     await backup.async_post_backup(hass)
-    assert data["energy"] == NO_COUNTS | {"capacity_missing": True}
 
 
 async def test_a_new_capacity(
@@ -940,8 +994,11 @@ def _shape(value: Any, path: str = "") -> set[str]:
     return {path.removeprefix(".")}
 
 
-async def test_shapes_of_the_answers(hub: Any, client: Client) -> None:
+async def test_shapes_of_the_answers(
+    hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The test page simulates exactly these answers (format.test.mjs; T-LOG-12)."""
+    monkeypatch.setattr(hub.runtime_data, "capacity", lambda _vehicle: 61.234)
     start = us(2031, 5, 5, 8)
     counts = {f"vehicle_1.validation.{name}": 0.9 for name in views.RATES}
     run = await publish(
@@ -951,7 +1008,7 @@ async def test_shapes_of_the_answers(hub: Any, client: Client) -> None:
         counts,
     )
     fake = FakeVehicle(trips={1: TripEnergy()}, charges={1: ChargeEnergy()})
-    hub.runtime_data.energy = EnergyResult(run, 1, {A: fake})
+    hub.runtime_data.energy = EnergyResult(run, 1, {A: fake}, HubEnergy())
 
     def finding(db: Any, _session: int) -> None:
         (run,) = db.conn.execute("SELECT run_id FROM eval_run").fetchone()

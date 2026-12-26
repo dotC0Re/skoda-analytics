@@ -1801,7 +1801,13 @@
       "comparison": "Comparison with MyŠkoda",
       "last_import": "Import: {date}",
       "no_import": "No import",
-      "no_rates": "No comparison yet"
+      "no_rates": "No comparison yet",
+      "assumed": "No charging assumed, share of the distance with energy",
+      "conflicts": "Contradicting battery levels",
+      "source_conflicts": "Contradictions between battery and wallbox",
+      "unassigned": "Wallbox energy without vehicle",
+      "outside": "Wallbox energy between charges",
+      "all_data": "All data"
     },
     "finding": {
       "odometer_regression": "Odometer went back",
@@ -1833,6 +1839,73 @@
       "timeout": "Takes too long",
       "unauthorized": "Administrators only",
       "unknown": "No data received"
+    },
+    "range": {
+      "between": "between {lo} and {hi}",
+      "at_least": "at least {value}",
+      "at_most": "at most {value}"
+    },
+    "energy": {
+      "title": "Energy",
+      "consumption": "Consumption",
+      "driving": "Driving energy",
+      "charging": "Energy into battery",
+      "standby": "Standby consumption",
+      "before": "Before: {value}",
+      "of_distance": "for {share} of the distance",
+      "of_parking": "for {share} of the parked time",
+      "plus_estimated": "Other trips: approx. {value} estimated",
+      "plus_unexplained": "Unexplained: {value}",
+      "at_wallbox": "Wallbox in total: {value}",
+      "charges_without": {
+        "one": "{count} charge without a value",
+        "other": "{count} charges without a value"
+      },
+      "estimated": "approx. {value} estimated",
+      "unknown": "Energy unknown",
+      "possible": "Possible",
+      "origin": "Based on",
+      "notes": "Notes on energy",
+      "wallbox": "Energy from wallbox",
+      "efficiency": "Charging efficiency",
+      "where": "Vehicle settings of the integration",
+      "too_short": "Too little distance with energy"
+    },
+    "energy_state": {
+      "capacity_missing": "Battery capacity missing",
+      "unavailable": "No energy values at the moment"
+    },
+    "energy_method": {
+      "window": "Battery level before and after",
+      "allocated": "Share of several trips",
+      "estimate": "Other trips"
+    },
+    "energy_source": {
+      "soc": "Battery level",
+      "soc+wallbox": "Battery level and wallbox",
+      "wallbox": "Wallbox"
+    },
+    "energy_reason": {
+      "conflict": "Battery levels contradict each other",
+      "charging_possible": "Possibly charged in between",
+      "charge_bridged": "Charge not separable",
+      "below_resolution": "Battery level hardly changed",
+      "no_anchor": "Battery level missing",
+      "end_open": "End of charge uncertain",
+      "hidden": "Charge not observed",
+      "imported": "Only the gain is known"
+    },
+    "energy_flag": {
+      "provisional": "Energy provisional",
+      "assumed_uncharged": "Assumed: not charged in between",
+      "charge_bridged": "Contains a charge",
+      "start_unsettled": "Battery level uncertain at the start of charging",
+      "near_full": "Battery almost full",
+      "implausible": "Unusual consumption",
+      "wallbox_candidate": "Wallbox charge possible",
+      "source_conflict": "Battery and wallbox contradict each other",
+      "meter_conflict": "Wallbox counters contradict each other",
+      "power_conflict": "Charging power does not match"
     }
   }
 }
