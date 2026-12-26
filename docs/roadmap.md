@@ -15,7 +15,7 @@ where the project stands and what comes next; it repeats no requirements.
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
 | 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
 | 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed; 0.2.0 released and running on R since 2026-12-26 |
-| 0.2.x frontend | Read API and panel for trips, charging and data quality | **Next**: stage B of the plan below |
+| 0.2.x frontend | Read API and panel for trips, charging and data quality | **Next**: stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) written, waiting for the owner's approval |
 | 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Later |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Later |
 | 0.5 | Statistics (chapter 18), then its frontend | Later |
@@ -127,10 +127,13 @@ each new Home Assistant minor version T-SRC-08 runs first (R-10).
 
 ### B Frontend foundation and trips/charging views (after 0.2.0)
 
+Details in [`spec-0.2.x.md`](spec-0.2.x.md); usability and feasibility test done
+on 2026-12-26: a page of its own in the sidebar (F-33).
+
 1. Decisions before code: panel or card after a small usability and
    feasibility test (LOG-01); the technique for a frontend without external
-   assets and without a build on the user's side (a prebuilt bundle in the
-   integration); admin-only by default (SEC-05).
+   assets and without a build on the user's side (plain modules in the
+   integration, D-44); admin-only by default (SEC-05).
 2. Backend: a read API over the Home Assistant WebSocket, authorized per
    action and vehicle on the server, with paginated lists bound to the
    published evaluation run (`eval_run`): movement sections, charging
