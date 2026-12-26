@@ -345,6 +345,60 @@ async def test_energy_with_every_publication(
     assert notices and all(a in (0, b) for a, b in notices)
 
 
+async def test_energy_without_a_publication(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-ANA-05: ENE-31.3, 31.4, ANA-08.5, D-54: energy although the runs fail.
+
+    It needs published rows of the present algorithm version: older ones have
+    no evidence for the energy, and would give 0 instead of nothing.
+    """
+    car = add_skoda_vehicle(hass)
+    capacity = 77.0
+    monkeypatch.setattr(Runtime, "capacity", lambda self, _v: capacity)
+    monkeypatch.setattr(Evaluator, "_on_retry", lambda self, _now: None)
+    entry = await setup_hub(hass, [vehicle(car.device_id)])
+    await until(hass, lambda: entry.runtime_data.evaluator.view == "current")
+    await flushed(hass, entry)
+
+    def broken(*_args) -> None:
+        raise ValueError
+
+    def shown() -> tuple[str | None, list[float]]:
+        energy = entry.runtime_data.energy
+        return energy.error, [v.capacity for v in energy.vehicles.values()]
+
+    async def failed(times: int) -> None:
+        evaluator = entry.runtime_data.evaluator
+        await until(
+            hass, lambda: evaluator._failures == times and evaluator._task.done()
+        )
+        await flushed(hass, entry)
+        await until(hass, lambda: evaluator._task.done())
+
+    monkeypatch.setattr(evaluation, "compute", broken)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await failed(1)
+    assert shown() == (None, [77.0])
+    # A capacity that changes during a failing run.
+    entry.runtime_data.evaluator.async_schedule()
+    capacity = 60.0
+    entry.runtime_data.evaluator.async_capacity_changed()
+    await failed(2)
+    assert shown() == (None, [60.0])
+
+    monkeypatch.setattr(evaluation, "ALGORITHM_VERSION", 99)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await failed(1)
+    entry.runtime_data.evaluator.async_capacity_changed()
+    await until(hass, lambda: entry.runtime_data.evaluator._task.done())
+    assert entry.runtime_data.energy is None
+    monkeypatch.setattr(evaluation, "compute", compute)
+    entry.runtime_data.evaluator.async_schedule()
+    await until(hass, lambda: entry.runtime_data.energy is not None)
+    assert shown() == (None, [60.0])
+
+
 async def test_energy_of_a_simulated_recording(hass: HomeAssistant) -> None:
     """T-ANA-05: ANA-08.1, 08.5: from the recording to the energy, all modules.
 

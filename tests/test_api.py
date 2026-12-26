@@ -840,6 +840,7 @@ async def test_a_new_capacity(
     capacity: list[float | None] = [None]
     monkeypatch.setattr(runtime, "capacity", lambda _vehicle: capacity[0])
     await march(runtime)
+    await runtime.async_transaction(_same_bindings)
     revisions = [(await client.ok("overview", **MARCH))["revision"]]
     await client.ok("subscribe")
     await client.event()

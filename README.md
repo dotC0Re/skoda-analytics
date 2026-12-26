@@ -25,7 +25,7 @@ Trips and charging (since 0.2.0):
 - Sensors per vehicle: known and unexplained distance and the number of
   detected trips, in total and for today, this week, month and year, and the
   last trip. Distance that no trip explains is shown, not guessed.
-- Charging is evaluated and stored; it is shown on the page, not in sensors.
+- The charges are listed on the page. Sensors show their energy (since 0.3.0).
 - Hub → configure → "Rebuild evaluation" recalculates everything from the
   recorded and imported data.
 - With an Easee wallbox, add its "Online" entity under hub → configure →

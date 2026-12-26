@@ -165,6 +165,15 @@ def config_hash(bindings: Sequence[RoleBinding]) -> str:
     return hashlib.sha256(_canonical(payload).encode()).hexdigest()[:16]
 
 
+def _rows_are_current(db: Database) -> bool:
+    """Whether the published rows have the present configuration (ANA-05)."""
+    row = db.conn.execute(
+        "SELECT config_hash FROM eval_run WHERE run_id ="
+        " (SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'eval_published_run')"
+    ).fetchone()
+    return row is not None and row[0] == config_hash(read_bindings(db))
+
+
 def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
@@ -1156,42 +1165,43 @@ class Evaluator:
         )
 
     async def _async_recompute(self) -> None:
-        await self._async_energy()
+        await self._async_energy(published=False)
         self._set_view(self.view)  # the notice; the view stays as it is
         self._run_again()
 
-    async def _async_energy(self) -> None:
+    async def _async_energy(self, published: bool = True) -> None:
         """Compute the energy of the published run (ANA-08.5 to 08.7, D-54).
 
         It never fails a run: a failure leaves a result with its reason code.
+        Without a publication just now the rows can come from another algorithm
+        version, without evidence for the energy: then the next one computes.
         """
         runtime = self.runtime
-        done = False
-        while not done:
-            self._energy_stale = False
-            revision = 1 + (0 if runtime.energy is None else runtime.energy.revision)
-            run_id = 0
-            try:
-                rows = await balance.async_read_rows(runtime, ALGORITHM_VERSION)
-                run_id = rows.run_id
-                if run_id == 0:
-                    return  # nothing published yet
-                ids = [s.data[CONF_VEHICLE_ID] for s in runtime.vehicle_subentries()]
-                capacities = {v: c for v in ids if (c := runtime.capacity(v))}
-                runtime.energy = await self.hass.async_add_executor_job(
-                    balance.compute,
-                    rows,
-                    capacities,
-                    dt_util.get_default_time_zone(),
-                    revision,
-                    bool(runtime.entry.options.get(CONF_WALLBOX)),
-                )
-            except Exception as err:  # noqa: BLE001 - reason code only (D-43)
-                reason = type(err).__name__
-                _LOGGER.warning("Energy computation failed: %s", reason)
-                _LOGGER.debug("Energy computation failure", exc_info=True)
-                runtime.energy = EnergyResult(run_id, revision, error=reason)
-            done = not self._energy_stale
+        self._energy_stale = False
+        revision = 1 + (0 if runtime.energy is None else runtime.energy.revision)
+        run_id = 0
+        try:
+            if not published and not await runtime.async_query(_rows_are_current):
+                return
+            rows = await balance.async_read_rows(runtime, ALGORITHM_VERSION)
+            run_id = rows.run_id
+            if run_id == 0:
+                return  # nothing published yet
+            ids = [s.data[CONF_VEHICLE_ID] for s in runtime.vehicle_subentries()]
+            capacities = {v: c for v in ids if (c := runtime.capacity(v))}
+            runtime.energy = await self.hass.async_add_executor_job(
+                balance.compute,
+                rows,
+                capacities,
+                dt_util.get_default_time_zone(),
+                revision,
+                bool(runtime.entry.options.get(CONF_WALLBOX)),
+            )
+        except Exception as err:  # noqa: BLE001 - reason code only (D-43)
+            reason = type(err).__name__
+            _LOGGER.warning("Energy computation failed: %s", reason)
+            _LOGGER.debug("Energy computation failure", exc_info=True)
+            runtime.energy = EnergyResult(run_id, revision, error=reason)
 
     def _run_again(self) -> None:
         if self._again or self._energy_stale:
@@ -1257,7 +1267,7 @@ class Evaluator:
             self._retry = async_call_later(
                 self.hass, self.runtime.params.retry_backoff_max, self._on_retry
             )
-            if self._energy_stale:
+            if self._energy_stale or self.runtime.energy is None:  # D-54
                 self.hass.loop.call_soon(self.async_capacity_changed)
             return
         if run_id is None:
