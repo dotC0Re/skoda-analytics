@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +29,6 @@ from custom_components.skoda_analytics.const import (
     CONF_WALLBOX,
     DOMAIN,
 )
-from custom_components.skoda_analytics.db import now_us
 from custom_components.skoda_analytics.diagnostics import (
     async_get_config_entry_diagnostics,
 )
@@ -42,6 +41,7 @@ from custom_components.skoda_analytics.energy_model import (
 
 from .conftest import flushed, rows, setup_hub, until, vehicle
 from .synthetic import VIN_B, add_easee_charger, add_skoda_vehicle
+from .synthetic_energy import FakeVehicle
 from .test_config_flow import _ALL_OFF, _settings, _vehicle_flow
 
 VID = "vehicle-synthetic-a"
@@ -77,24 +77,7 @@ PREVIOUS = PeriodEnergy(
 )
 
 
-@dataclass
-class Fake:
-    """The `VehicleEnergy` of one vehicle with fixed sums."""
-
-    current: PeriodEnergy
-    previous: PeriodEnergy = field(default_factory=PeriodEnergy)
-    capacity: float = CAPACITY
-    broken: bool = False
-    calls: list = field(default_factory=list)
-
-    def period(self, start: int, end: int, has_evidence: bool) -> PeriodEnergy:
-        if self.broken:
-            raise ValueError(CAPACITY)
-        self.calls.append((has_evidence, threading.current_thread()))
-        return self.previous if end <= now_us() else self.current
-
-    def total(self) -> PeriodEnergy:
-        return self.current
+Fake = partial(FakeVehicle, capacity=CAPACITY)
 
 
 def _state(hass: HomeAssistant, key: str, owner: str = VID) -> Any:

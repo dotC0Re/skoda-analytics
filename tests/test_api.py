@@ -944,7 +944,7 @@ async def test_shapes_of_the_answers(hub: Any, client: Client) -> None:
         [charge(start + 2 * HOUR, start + 4 * HOUR)],
         counts,
     )
-    fake = FakeVehicle({1: TripEnergy()}, {1: ChargeEnergy()})
+    fake = FakeVehicle(trips={1: TripEnergy()}, charges={1: ChargeEnergy()})
     hub.runtime_data.energy = EnergyResult(run, 1, {A: fake})
 
     def finding(db: Any, _session: int) -> None:
