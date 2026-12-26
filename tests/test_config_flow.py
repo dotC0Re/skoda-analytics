@@ -133,7 +133,7 @@ async def test_wallbox_proposal_and_options(hass: HomeAssistant) -> None:
     )
     entry = result["result"]
     roles = {"wallbox_energy_total", "wallbox_session_energy", "wallbox_power"}
-    roles.add("wallbox_status")
+    roles |= {"wallbox_status", "wallbox_online"}
     assert set(entry.options[CONF_WALLBOX]) == roles
     await until(hass, lambda: entry.runtime_data.activated)
     assert {b.role for b in entry.runtime_data.bindings.values()} == roles

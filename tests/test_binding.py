@@ -115,18 +115,19 @@ async def test_context_sources(hass: HomeAssistant) -> None:
     temperature = add_temperature_sensor(hass)
     proposal = propose_easee(hass, charger.device_id)
     assert proposal == {
-        role: charger.entity_ids[("sensor", key)]
+        role: charger.entity_ids[key]
         for role, key in (
-            ("wallbox_energy_total", "lifetime_energy"),
-            ("wallbox_session_energy", "session_energy"),
-            ("wallbox_power", "power"),
-            ("wallbox_status", "status"),
+            ("wallbox_energy_total", ("sensor", "lifetime_energy")),
+            ("wallbox_session_energy", ("sensor", "session_energy")),
+            ("wallbox_power", ("sensor", "power")),
+            ("wallbox_status", ("sensor", "status")),
+            ("wallbox_online", ("binary_sensor", "online")),
         )
     }
 
     wallbox = {role: _reg(hass, e) for role, e in proposal.items()}
     inv = bind_context(hass, wallbox, [_reg(hass, temperature)])
-    assert len(inv.bindings) == 5 and not inv.unavailable
+    assert len(inv.bindings) == 6 and not inv.unavailable
     assert {(x.scope, x.vehicle_id, x.attributes) for x in inv.bindings} == {
         ("installation", None, frozenset())
     }

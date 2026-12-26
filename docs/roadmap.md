@@ -14,7 +14,7 @@ where the project stands and what comes next; it repeats no requirements.
 | Own operation | At least `pilot_observation` (PAR-22); T-QAS-02 | Running since 2026-12-12 |
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
 | 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
-| 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed on 2026-12-26 with one open decision; release 0.2.0 **next** |
+| 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed on 2026-12-26; release 0.2.0 **next** |
 | 0.2.x frontend | Read API and panel for trips, charging and data quality | Later, see the plan below |
 | 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Later |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Later |
@@ -77,13 +77,14 @@ Home Assistant history through the UI is up to the owner.
    and a DC session at the own recording remain unobserved. The data ended
    some hours before the full `pilot_observation`; the diagnostics part of
    T-TRP-09 follows after the installation.
-   **Open decision:** the wallbox never reports `unavailable`. The entities
+   Owner decision F-32: the wallbox never reports `unavailable`. The entities
    of Easee 2026.11.0 are always available by design; an outage shows only in
-   its `online` binary sensor, which is not a bound role. Silence of the
-   wallbox during an outage therefore counts as an unchanged state, and a
-   home charge in that time could get `site = elsewhere`. No sensor of 0.2
-   shows `site`. Proposal: release 0.2.0 with this limit and add the
-   `online` role before a view shows the charging place (stage B).
+   its `online` binary sensor. This is now the optional hub role
+   `wallbox_online`: a charge counts as `elsewhere` only while the wallbox
+   was provably online, otherwise its place is `unknown`, and an outage
+   raises the wallbox repair issue. After the update on R the owner adds the
+   role in the options (the selection is the consent, SRC-10); it does not
+   act retroactively.
 3. Release 0.2.0, then the update on R with the owner's approval after a
    current backup (QAS-06), then the read-only checks of step 13 of the
    specification.

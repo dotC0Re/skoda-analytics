@@ -99,6 +99,10 @@ def _vehicle(
         at = YEAR_START_US + poll * POLL_US
         local = poll * POLL_US
         day, hour = divmod(local // 3_600_000_000, 24)
+        if wallbox:
+            if at - POLL_US < w.skip_before <= at:  # snapshot of a new session
+                w.last.pop(wallbox["wallbox_online"], None)
+            w.change(wallbox["wallbox_online"], at, "off" if hour == 12 else "on")
         # while driving, the mileage changes every other poll
         if poll in trips and not connected and poll % 2 == 0:
             mileage += 4

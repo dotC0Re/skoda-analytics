@@ -311,6 +311,7 @@ def compute(
             status=samples(None, "wallbox_status"),
             power=samples(None, "wallbox_power"),
             session_energy=samples(None, "wallbox_session_energy"),
+            online=samples(None, "wallbox_online"),
         )
         if installation
         else None

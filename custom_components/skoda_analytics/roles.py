@@ -194,6 +194,12 @@ WALLBOX_ROLES: Final = {
         frozenset({None, "enum"}),
         frozenset({None}),
     ),
+    "wallbox_online": ContextRole(
+        "wallbox_online",
+        frozenset({"binary_sensor"}),
+        frozenset({"connectivity"}),
+        frozenset({None}),
+    ),
 }
 
 TEMPERATURE_ROLE: Final = ContextRole(
@@ -209,6 +215,7 @@ EASEE_PROFILE: Final = {
     "wallbox_session_energy": "session_energy",
     "wallbox_power": "power",
     "wallbox_status": "status",
+    "wallbox_online": "online",
 }
 
 

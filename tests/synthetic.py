@@ -180,6 +180,7 @@ EASEE_ENTITIES: tuple[EntitySpec, ...] = (
     EntitySpec("sensor", "power", "power", "power", "kW", "measurement", "0.0"),
     EntitySpec("sensor", "status", "easee_status", None, None, None, "disconnected"),
     EntitySpec("sensor", "voltage", "voltage", "voltage", "V", "measurement", "230"),
+    EntitySpec("binary_sensor", "online", "online", "connectivity", state="on"),
 )
 
 # Attributes of the Easee integration are never stored (SRC-07); invented.

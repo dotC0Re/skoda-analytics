@@ -33,7 +33,8 @@
           "wallbox_energy_total": "Energy counter",
           "wallbox_session_energy": "Session energy",
           "wallbox_power": "Charging power",
-          "wallbox_status": "Status"
+          "wallbox_status": "Status",
+          "wallbox_online": "Online (connection)"
         }
       }
     },
@@ -63,7 +64,8 @@
           "wallbox_energy_total": "Energy counter",
           "wallbox_session_energy": "Session energy",
           "wallbox_power": "Charging power",
-          "wallbox_status": "Status"
+          "wallbox_status": "Status",
+          "wallbox_online": "Online (connection)"
         }
       },
       "init": {
@@ -774,8 +776,8 @@
       "description": "The wallbox energy counter decreased. The raw value is stored; evaluations treat it as a new meter epoch."
     },
     "wallbox_unavailable": {
-      "title": "Wallbox counter unavailable",
-      "description": "The wallbox energy counter has been missing or unavailable for a while. Vehicle roles are not affected."
+      "title": "Wallbox unavailable",
+      "description": "The wallbox has been offline, or its energy counter missing or unavailable, for a while. Vehicle roles are not affected."
     },
     "context_unavailable": {
       "title": "Context source unavailable",

@@ -38,14 +38,15 @@ async def test_rebuild_of_a_year(
     charger = add_easee_charger(hass)
     registry = er.async_get(hass)
 
-    def reg_id(key: str) -> str:
-        return registry.async_get(charger.entity_ids[("sensor", key)]).id
+    def reg_id(key: str, domain: str = "sensor") -> str:
+        return registry.async_get(charger.entity_ids[(domain, key)]).id
 
     wallbox = {
         "wallbox_energy_total": reg_id("lifetime_energy"),
         "wallbox_session_energy": reg_id("session_energy"),
         "wallbox_power": reg_id("power"),
         "wallbox_status": reg_id("status"),
+        "wallbox_online": reg_id("online", "binary_sensor"),
     }
     entry = await setup_hub(
         hass,

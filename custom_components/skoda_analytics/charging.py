@@ -116,6 +116,7 @@ class ChargingParams:
     charge_merge_gap: int = 30 * MINUTE_US  # PAR-42
     link_tolerance: int = 10 * MINUTE_US  # PAR-43
     boundary_lag: int = 10 * MINUTE_US  # PAR-36: mileage reported after parking
+    outage_lag: int = 20 * MINUTE_US  # PAR-49: a wallbox outage is reported late
 
 
 # ----------------------------------------------------------------- input
@@ -172,11 +173,16 @@ class VehicleInput:
 
 @dataclass(frozen=True, slots=True)
 class WallboxInput:
-    """Evidence of the wallbox (hub roles); `status` holds raw text."""
+    """Evidence of the wallbox (hub roles); `status` holds raw text.
+
+    `online` has the states `on`/`off`: the source may keep the last values
+    during an outage, so only `on` proves an observed wallbox (TRP-07).
+    """
 
     status: tuple[Sample, ...] = ()
     power: tuple[Sample, ...] = ()
     session_energy: tuple[Sample, ...] = ()
+    online: tuple[Sample, ...] = ()
 
 
 # ---------------------------------------------------------------- output
@@ -637,12 +643,104 @@ def _vehicle_segments(
 # ------------------------------------------------------- wallbox sessions
 
 
-def _wallbox_polls(w: WallboxInput) -> list[_Poll]:
-    return _polls(
+def _wallbox_polls(w: WallboxInput, p: ChargingParams) -> list[_Poll]:
+    """Polls of status and power; an outage counts as an unknown poll.
+
+    Only if a report arrived during it or up to `outage_lag` after its end:
+    that report may describe an earlier change. Later reports are live again.
+    """
+    polls = _polls(
         [(s, map_wallbox_status(s.text)) for s in w.status]
         + [(s, _power_activity(s)) for s in w.power],
         changes=True,
     )
+    outages = [
+        _Poll(off.t, off.t, Activity.UNKNOWN, off.seq, off.session, False, True)
+        for off, on in _outages(w.online)
+        if any(
+            off.t <= x.t and (on is None or x.t <= on.t + p.outage_lag) for x in polls
+        )
+    ]
+    return sorted(polls + outages, key=lambda x: (x.t, x.seq))
+
+
+def _outages(online: Sequence[Sample]) -> list[tuple[Sample, Sample | None]]:
+    """(first report not `on`, next `on` or None) of the own recording."""
+    result: list[tuple[Sample, Sample | None]] = []
+    off: Sample | None = None
+    for s in online:
+        if s.imported:
+            continue
+        if s.text != "on":
+            off = off or s
+        elif off is not None:
+            result.append((off, s))
+            off = None
+    if off is not None:
+        result.append((off, None))
+    return result
+
+
+def _spans(
+    marks: Iterable[tuple[int, int, bool]],
+) -> list[tuple[int, int, int | None]]:
+    """(session, start, end) of the good marks (t, session, good).
+
+    The end is the first mark that is not good, None if the session has none.
+    """
+    spans: list[tuple[int, int, int | None]] = []
+    current: tuple[int, int] | None = None  # session, start
+    for t, session, good in marks:
+        if current is not None and (current[0] != session or not good):
+            spans.append((*current, t if current[0] == session else None))
+            current = None
+        if good and current is None:
+            current = (session, t)
+    if current is not None:
+        spans.append((*current, None))
+    return spans
+
+
+def _observed(
+    w: WallboxInput, vehicles: Iterable[VehicleInput], p: ChargingParams
+) -> list[tuple[int, int]]:
+    """Intervals in which the wallbox was provably observed (TRP-07, F-32).
+
+    Known values and `online` = on within one recording session. The values
+    are reported on change only, so silence is an unchanged state up to the
+    last evidence of the session. An outage shows late: the last `outage_lag`
+    before it, or before the end of the session, prove nothing.
+    """
+    last: dict[int, int] = {}
+    for series in (
+        *(w.status, w.power, w.online),
+        *(s for v in vehicles for s in (v.charging_state, v.charging_power, v.soc)),
+    ):
+        for s in series:
+            if not s.imported:
+                last[s.session] = max(last.get(s.session, s.t), s.t)
+    known = _spans(
+        (x.t, x.session, x.act != Activity.UNKNOWN)
+        for x in _polls(
+            [(s, map_wallbox_status(s.text)) for s in w.status if not s.imported]
+            + [(s, _power_activity(s)) for s in w.power if not s.imported]
+        )
+    )
+    online = _spans(
+        (s.t, s.session, s.text == "on") for s in w.online if not s.imported
+    )
+    result = []
+    for session, lo, hi in known:
+        for other, on, off in online:
+            if other != session:
+                continue
+            start = max(lo, on)
+            end = (last[session] if off is None else off) - p.outage_lag
+            if hi is not None:
+                end = min(end, hi)
+            if start <= end:
+                result.append((start, end))
+    return result
 
 
 def _connected_at(
@@ -690,14 +788,14 @@ def _disconnected_at(polls: list[_Poll], i1: int, p: ChargingParams) -> int | No
 
 def _wallbox_sessions(
     w: WallboxInput, as_of: int, p: ChargingParams
-) -> tuple[list[WallboxSession], list[tuple[int, int]]]:
-    """Sessions (TRP-12) and the continuously observed wallbox intervals.
+) -> list[WallboxSession]:
+    """Wallbox sessions (TRP-12).
 
     Sessions use the same merge rule as vehicle charging so that both sides of
     an interruption stay one-to-one (interpretation of TRP-12: "maximal
     interval").
     """
-    polls = _wallbox_polls(w)
+    polls = _wallbox_polls(w, p)
     sessions = []
     for i0, i1, flags in _groups(polls, p):
         slo, shi, _, elo, ehi, _ = _bounds(polls, i0, i1, p)
@@ -720,14 +818,7 @@ def _wallbox_sessions(
                 evidence={"first_seq": polls[i0].seq, "last_seq": polls[i1].seq},
             )
         )
-    covered: list[list[int]] = []
-    for a, b in zip(polls, polls[1:], strict=False):
-        if _continuous(a, b, p):
-            if covered and covered[-1][1] == a.t_end:
-                covered[-1][1] = b.t_end
-            else:
-                covered.append([a.t, b.t_end])
-    return sessions, [(lo, hi) for lo, hi in covered]
+    return sessions
 
 
 # ------------------------------------------------------------------ link
@@ -763,7 +854,8 @@ def evaluate_charging(
         segments += segs
         findings += found
         soc[v.vehicle_id] = valid
-    sessions, covered = _wallbox_sessions(wallbox, as_of, p) if wallbox else ([], [])
+    sessions = _wallbox_sessions(wallbox, as_of, p) if wallbox else []
+    observed = _observed(wallbox, vehicles, p) if wallbox else []
 
     def overlaps(seg: ChargingSegment, sess: WallboxSession) -> bool:
         return (
@@ -821,11 +913,11 @@ def evaluate_charging(
     for i, seg in enumerate(segments):
         if seg.kind != "reported":
             continue
-        # No session overlaps: elsewhere, if the wallbox was observed
-        # continuously over the whole segment (TRP-11).
+        # No session overlaps: elsewhere, if the wallbox was provably
+        # observed over the whole segment (TRP-11, F-32).
         if not any(i in c for c in cands.values()) and any(
             lo <= seg.start_hi and seg.end_lo <= hi  # type: ignore[operator]
-            for lo, hi in covered
+            for lo, hi in observed
         ):
             seg = replace(seg, site="elsewhere")
         # TRP-11: the last increase of a trip is reported on the first poll

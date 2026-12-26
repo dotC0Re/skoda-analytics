@@ -12,7 +12,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -429,6 +429,11 @@ class Monitor:
                 b for b in rt.bindings.values() if b.role == "wallbox_energy_total"
             ]
             bad = not counter or _bad_state(self.hass, counter[0].entity_id)
+            # A source may keep its last values during an outage (SRC-11).
+            for b in rt.bindings.values():
+                if b.role == "wallbox_online":
+                    state = self.hass.states.get(b.entity_id)
+                    bad = bad or state is None or state.state != STATE_ON
         else:
             bad = False
         bad_for = self._held("wallbox", bad, now)

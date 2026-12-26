@@ -33,7 +33,12 @@ VEHICLE_ROLES = (
     "sensor.charging_power",
     "sensor.charge_type",
 )
-INSTALLATION_ROLES = ("wallbox_power", "wallbox_status", "wallbox_session_energy")
+INSTALLATION_ROLES = (
+    "wallbox_power",
+    "wallbox_status",
+    "wallbox_session_energy",
+    "wallbox_online",
+)
 _NO_VALUE = frozenset({"unavailable", "unknown", ""})
 
 

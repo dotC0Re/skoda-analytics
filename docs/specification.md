@@ -277,6 +277,7 @@ Always excluded: licence plates, tokens, render or picture URLs, private API pay
 | `wallbox_session_energy` | `sensor`, device class `energy` (no state class required) | No | Session reference vendor-specific; reset per session |
 | `wallbox_power` | `sensor`, device class `power`, unit W/kW | No | Instantaneous value; sampling vendor-specific |
 | `wallbox_status` | status `sensor` or `binary_sensor` | No | Vendor-specific state values; raw text stored |
+| `wallbox_online` | `binary_sensor`, device class `connectivity` | No | Connection of the wallbox; from 0.2 the proof that the wallbox was observed (F-32). An additive role: `roles_version` and existing bindings stay |
 
 - Selection through entity selectors filtered by domain, device class and unit; the flow rejects unsuitable entities. No vendor-specific logic in the recorder, no wallbox control, no service calls (GRD-03).
 - Allowlist: none (SRC-07). The unit, device class and state class are stored once in the binding.
@@ -291,6 +292,7 @@ Always excluded: licence plates, tokens, render or picture URLs, private API pay
 | `wallbox_session_energy` | `session_energy` (kWh, no state class) | Preferred source for the energy per charging session; resets to 0 at plug-in, before charging starts, keeps its value after the end and rises in steps of about 5–6 minutes, so its end value can miss the last minutes (lower bound) |
 | `wallbox_power` | `power` (kW, `measurement`) | Basis for start and end of wallbox charging sessions; reported only on change, every 5–15 minutes while charging |
 | `wallbox_status` | `status` (no device class) | 24 possible values in version 2026.11.0, among them `disconnected`, `awaiting_start`, `charging`, `completed`, `ready_to_charge`, `offline`, `error` and several `awaiting_*` and `error_*` values; during start-up also the raw text `unknown 0`, which is not one of them |
+| `wallbox_online` | `online` (`connectivity`) | The other entities never become `unavailable`: they keep their last values during an outage. `online` turns `off` only after about 17 minutes without contact, checked once a minute; after a restart it is `off` for some seconds |
 
 - If the user selects a device of the `easee` platform in the hub flow, the flow proposes these entities (matched by source key as in SRC-02). The user confirms or selects manually.
 - An outage of the Easee cloud affects only the wallbox roles (OPS-02). The Easee integration is a community project whose keys, units and attributes may change (R-04).
@@ -592,7 +594,7 @@ Value representation as DBS-04; `value_num` is set like in `observation`. `PRAGM
 | Conspicuous value (e.g. SoC outside 0–100, negative odometer jump) | On detection | Repair issue; store the raw value unchanged, never invent a value |
 | Storage low | < `PAR-16 disk_min_free` | Repair issue with action needed |
 | Untested Home Assistant minor version | At start | Single repair issue (SRC-09) |
-| Wallbox counter missing or `unavailable`/`unknown` | > `source_grace` | Source repair issue for the installation; vehicle roles unaffected |
+| Wallbox counter missing or `unavailable`/`unknown`, or `wallbox_online` bound and not `on` | > `source_grace` | Source repair issue for the installation; vehicle roles unaffected |
 | Wallbox counter falls | On detection | Repair issue "Counter reset"; raw value stored |
 
 No warning only because a value is constant. The prototype confirmed that the Škoda integration writes every vehicle entity on every 5-minute poll (23.1), so `silence_regular` applies to the core roles; `silence_default` remains the deadline for core roles without demonstrated regular reports. Wallbox roles are not monitored for silence: they are legitimately silent for days while idle. A consented 24-hour report profile in the parked state calibrates the deadlines but does not block the release.

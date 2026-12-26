@@ -33,7 +33,8 @@
           "wallbox_energy_total": "Energiezähler",
           "wallbox_session_energy": "Ladesitzungsenergie",
           "wallbox_power": "Ladeleistung",
-          "wallbox_status": "Status"
+          "wallbox_status": "Status",
+          "wallbox_online": "Online (Verbindung)"
         }
       }
     },
@@ -63,7 +64,8 @@
           "wallbox_energy_total": "Energiezähler",
           "wallbox_session_energy": "Ladesitzungsenergie",
           "wallbox_power": "Ladeleistung",
-          "wallbox_status": "Status"
+          "wallbox_status": "Status",
+          "wallbox_online": "Online (Verbindung)"
         }
       },
       "init": {
@@ -774,8 +776,8 @@
       "description": "Der Energiezähler der Wallbox ist gesunken. Der Rohwert ist gespeichert; Auswertungen behandeln das als neue Zählerepoche."
     },
     "wallbox_unavailable": {
-      "title": "Wallbox-Zähler nicht verfügbar",
-      "description": "Der Energiezähler der Wallbox fehlt oder ist seit einer Weile nicht verfügbar. Fahrzeugrollen sind nicht betroffen."
+      "title": "Wallbox nicht verfügbar",
+      "description": "Die Wallbox ist seit einer Weile offline oder ihr Energiezähler fehlt oder ist nicht verfügbar. Fahrzeugrollen sind nicht betroffen."
     },
     "context_unavailable": {
       "title": "Kontextquelle nicht verfügbar",

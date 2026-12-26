@@ -110,16 +110,26 @@ async def test_wallbox_and_values(
     car = add_skoda_vehicle(hass)
     charger = add_easee_charger(hass)
     counter = charger.entity_ids[("sensor", "lifetime_energy")]
-    reg = er.async_get(hass).async_get(counter).id
+    online = charger.entity_ids[("binary_sensor", "online")]
+    wallbox = {
+        role: er.async_get(hass).async_get(entity_id).id
+        for role, entity_id in (
+            ("wallbox_energy_total", counter),
+            ("wallbox_online", online),
+        )
+    }
     entry = await setup_hub(
-        hass,
-        [vehicle(car.device_id)],
-        options={CONF_WALLBOX: {"wallbox_energy_total": reg}},
+        hass, [vehicle(car.device_id)], options={CONF_WALLBOX: wallbox}
     )
     attrs = dict(hass.states.get(counter).attributes)
     hass.states.async_set(counter, "unavailable", attrs)
     await _settle(hass, entry, lambda: _has(issue_registry, "wallbox_unavailable"))
     hass.states.async_set(counter, "1234.5", attrs)
+    await _settle(hass, entry, lambda: not _has(issue_registry, "wallbox_unavailable"))
+    # Easee keeps its last values during an outage; only `online` shows it
+    hass.states.async_set(online, "off", {"device_class": "connectivity"})
+    await _settle(hass, entry, lambda: _has(issue_registry, "wallbox_unavailable"))
+    hass.states.async_set(online, "on", {"device_class": "connectivity"})
     await _settle(hass, entry, lambda: not _has(issue_registry, "wallbox_unavailable"))
     hass.states.async_set(counter, "1000.0", attrs)
     await _settle(hass, entry, lambda: _has(issue_registry, "counter_reset"))

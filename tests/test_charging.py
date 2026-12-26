@@ -124,24 +124,56 @@ def test_ac_segment_linked_to_wallbox_narrows_boundaries():
     assert done.segments[0].state == "consolidated"
 
 
-def test_dc_elsewhere_needs_continuous_wallbox_observation():
-    v = vehicle(states=AC, types=["dc", "dc", "dc"], power=[0, 50, 50, 50, 0])
-    covered = WallboxInput(
-        status=series(["disconnected"] * 5), power=series([0] * 5, num=True)
-    )
-    (seg,) = run([v], covered).segments
-    assert (seg.charge_type, seg.site) == ("dc", "elsewhere")
+def test_elsewhere_needs_a_provably_observed_wallbox():
+    """TRP-11, F-32: `elsewhere` only with the wallbox online throughout."""
+    states = [*AC, *["charging_interrupted"] * 10]
+    v = vehicle(states=states, types=["dc", "dc", "dc"], power=[0, 50, 50, 50, 0])
+
+    def site(online, status=("disconnected",), **kw):
+        wb = WallboxInput(status=series(status), online=series(online), **kw)
+        (seg,) = run([v], wb).segments
+        assert seg.charge_type == "dc"
+        return seg.site
+
     # Reported on change only: silence within a recording session is an
-    # unchanged state (review N2); a restart or `unavailable` is a gap.
-    silent = WallboxInput(status=series(["disconnected", *[None] * 4, "disconnected"]))
-    assert run([v], silent).segments[0].site == "elsewhere"
+    # unchanged state up to its last evidence (review N2).
+    assert site(["on"]) == "elsewhere"
+    assert site(["on"], power=series([0] * 5, num=True)) == "elsewhere"
+    # Nothing proves an observation: no `online`, offline, unknown values.
+    assert site([]) == "unknown"
+    assert site(["off"]) == "unknown"
+    assert site(["on"], ["disconnected", None, "unavailable"]) == "unknown"
+    # An outage is reported up to `outage_lag` late (4 polls).
+    assert site(["on", *[None] * 5, "off", "on"]) == "unknown"
+    assert site(["on", *[None] * 7, "off", "on"]) == "elsewhere"
+    assert site(["off", None, "on"]) == "unknown"
+    # The outage may not be reported yet at the end of the evidence.
+    early = vehicle(states=AC, types=["dc", "dc", "dc"])
+    wb = WallboxInput(status=series(["disconnected"]), online=series(["on"]))
+    assert run([early], wb).segments[0].site == "unknown"
+    # A restart in between is a gap.
     restart = WallboxInput(
-        status=series(["disconnected"]) + series(["disconnected"], start=5, session=2)
+        status=series(["disconnected"]) + series(["disconnected"], start=2, session=2),
+        online=series(["on"]) + series(["on"], start=2, session=2),
     )
-    assert run([v], restart).segments[0].site == "unknown"
-    outage = WallboxInput(status=series(["disconnected", None, "unavailable"]))
-    assert run([v], outage).segments[0].site == "unknown"
-    assert run([v], None).segments[0].site == "unknown"
+    both = VehicleInput(
+        "a", series(states[:2]) + series(states[2:], start=2, session=2)
+    )
+    assert run([both], restart).segments[0].site == "unknown"
+
+
+def test_outage_hides_plug_times():
+    """TRP-12: a change reported right after an outage has no known time."""
+    status = ["disconnected", *[None] * 8, "awaiting_start", "charging", "completed"]
+
+    def connected_at(online):
+        wb = WallboxInput(status=series(status), online=series(online))
+        return run([], wb).sessions[0].connected_at
+
+    assert connected_at(["on"]) == at(9)
+    assert connected_at(["on", *[None] * 6, "off", "on"]) is None
+    # reports are live again some time after the outage
+    assert connected_at(["on", None, "off", "on"]) == at(9)
 
 
 def test_wallbox_session_survives_silence_while_charging():
