@@ -1470,9 +1470,10 @@ def test_standby_until_the_first_increase() -> None:
         before.value * after.hi / (after.hi + 0.02 * 160 / 60), 0.01
     )
     assert after.lo <= after.value <= after.hi
-    # Off before the report: the parking ends with the report.
-    before, after = days(DAY - 11)
-    assert after == Quantity() and before.value > 0
+    # Off with the report or up to 1 s before: it can still explain the change.
+    for off, longer in ((DAY - 10, True), (DAY - 10 - 1 / 60, False)):
+        before, after = days(off)
+        assert (after != Quantity()) is longer and before.value > 0, off
 
 
 def test_time_of_a_parking() -> None:
