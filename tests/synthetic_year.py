@@ -5,11 +5,13 @@ unloads the hub first). Deterministic: the same seed gives the same rows.
 Vehicle A drives twice a day and charges at the wallbox every third night;
 vehicle B drives once a day and charges elsewhere (DC) once a week. The
 vehicles poll every 301 s and every vehicle role is observed on every poll
-(report policy `all`, SRC-12); the wallbox roles only on change.
+(report policy `all`, SRC-12); the wallbox roles only on change. With
+`climate`, climate control runs before every trip.
 """
 
 from __future__ import annotations
 
+import math
 import random
 import sqlite3
 import uuid
@@ -73,6 +75,7 @@ def _vehicle(
     trips_per_day: int,
     charge: str,
     wallbox: dict[str, int] | None,
+    climate: bool,
 ) -> Generator[None, None, float]:
     """Simulate one vehicle poll by poll; return the driven distance in km.
 
@@ -86,7 +89,9 @@ def _vehicle(
         "sensor.charging_power": 0.0,
         "sensor.charge_type": charge,
         "climate.air_conditioning": "off",
+        "number.charge_limit": 80.0,
     }
+    total = 1000.0
     trips: set[int] = set()
     for day in range(days):
         for n in range(trips_per_day):
@@ -104,6 +109,11 @@ def _vehicle(
             if at - POLL_US < w.skip_before <= at:  # snapshot of a new session
                 w.last.pop(wallbox["wallbox_online"], None)
             w.change(wallbox["wallbox_online"], at, "off" if hour == 12 else "on")
+            celsius = 10 - 12 * math.cos(day / 58) - 4 * math.cos(hour / 3.82)
+            context = {"wallbox_energy_total": total, "outdoor_temperature": celsius}
+            for role, value in context.items():
+                if role in wallbox:
+                    w.change(wallbox[role], at, round(value, 1))
         # while driving, the mileage changes every other poll
         if poll in trips and not connected and poll % 2 == 0:
             mileage += 4
@@ -134,6 +144,7 @@ def _vehicle(
             soc = min(soc + 1, 80)
             if wallbox and charge == "ac":
                 session_energy += 0.8
+                total += 0.8
                 w.observe(wallbox["wallbox_power"], at, 11.0)
                 w.change(wallbox["wallbox_session_energy"], at, session_energy)
         elif wallbox and charge == "ac" and poll % 12 == 0:
@@ -141,6 +152,8 @@ def _vehicle(
         state["sensor.battery_percentage"] = soc
         state["sensor.remaining_electric_range"] = soc * 4
         state["sensor.mileage"] = mileage
+        ahead = climate and poll + 2 in trips and poll not in trips
+        state["climate.air_conditioning"] = "heat_cool" if ahead else "off"
         for role, value in state.items():  # policy `all`: every role every poll
             if role in roles:
                 w.observe(roles[role], at, value)
@@ -149,7 +162,11 @@ def _vehicle(
 
 
 def fill_year(
-    path: Path, days: int = 365, seed: int = 1, start_day: int = 0
+    path: Path,
+    days: int = 365,
+    seed: int = 1,
+    start_day: int = 0,
+    climate: bool = False,
 ) -> dict[str, float]:
     """Add days `start_day` to `days` of recording for every bound vehicle.
 
@@ -194,6 +211,7 @@ def fill_year(
                 trips_per_day=2 - number,
                 charge="ac" if number == 0 else "dc",
                 wallbox=roles.get(None) if number == 0 else None,
+                climate=climate,
             )
             for number, vehicle_id in enumerate(vehicles)
         }

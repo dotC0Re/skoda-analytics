@@ -9,6 +9,7 @@ Not part of the default run (marker `load`); run it with
 from __future__ import annotations
 
 import asyncio
+import functools
 import resource
 import threading
 import time
@@ -21,11 +22,21 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.skoda_analytics import api, backup, balance, evaluation, evidence
-from custom_components.skoda_analytics.const import CONF_CAPACITY, CONF_WALLBOX, DOMAIN
+from custom_components.skoda_analytics.const import (
+    CONF_CAPACITY,
+    CONF_TEMPERATURE,
+    CONF_WALLBOX,
+    DOMAIN,
+)
 from custom_components.skoda_analytics.runtime import db_path
 
 from .conftest import flushed, rows, setup_hub, until, vehicle
-from .synthetic import VIN_B, add_easee_charger, add_skoda_vehicle
+from .synthetic import (
+    VIN_B,
+    add_easee_charger,
+    add_skoda_vehicle,
+    add_temperature_sensor,
+)
 from .synthetic_year import DAY_US, YEAR_START_US, fill_year
 
 pytestmark = pytest.mark.load
@@ -41,6 +52,7 @@ async def test_rebuild_of_a_year(
     b = add_skoda_vehicle(hass, VIN_B, "synthetic_b")
     charger = add_easee_charger(hass)
     registry = er.async_get(hass)
+    outside = registry.async_get(add_temperature_sensor(hass)).id
 
     def reg_id(key: str, domain: str = "sensor") -> str:
         return registry.async_get(charger.entity_ids[(domain, key)]).id
@@ -55,11 +67,17 @@ async def test_rebuild_of_a_year(
     vehicles = [vehicle(a.device_id), vehicle(b.device_id, "Synthetic B")]
     for v in vehicles:
         v["data"][CONF_CAPACITY] = 77.0
-    entry = await setup_hub(hass, vehicles, options={CONF_WALLBOX: wallbox})
+    entry = await setup_hub(
+        hass,
+        vehicles,
+        options={CONF_WALLBOX: wallbox, CONF_TEMPERATURE: [outside]},
+    )
     await flushed(hass, entry)
     assert await hass.config_entries.async_unload(entry.entry_id)
     started = time.monotonic()
-    driven = await hass.async_add_executor_job(fill_year, db_path(hass))
+    driven = await hass.async_add_executor_job(
+        functools.partial(fill_year, db_path(hass), climate=True)
+    )
     filled = time.monotonic() - started
     rss_before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 

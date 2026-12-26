@@ -73,10 +73,10 @@ def trip(
     first: int, last: int, at: int | None = None, end: int | None = None
 ) -> Segment:
     """A trip with increases from `first` to `last` and a departure at `at`."""
-    end = last if end is None else end
+    end, at_hi = last if end is None else end, at or first
     return Segment(
         CAR, "candidate_trip", "consolidated", "own", "km", 1000.0, 1020.0,
-        (at or first) - 10 * MIN, at or first, "open", end - 10 * MIN, end, "first_poll",
+        at_hi - 10 * MIN, at_hi, "open", end - 10 * MIN, end, "first_poll",
         0, first, last, at, {},
     )  # fmt: skip
 

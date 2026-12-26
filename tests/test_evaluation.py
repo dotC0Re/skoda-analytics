@@ -18,11 +18,13 @@ from pytest_homeassistant.common import async_capture_events
 from custom_components.skoda_analytics import (
     balance,
     charging,
+    energy_evidence,
     evaluation,
     segments,
 )
 from custom_components.skoda_analytics.const import (
     CONF_CAPACITY,
+    CONF_TEMPERATURE,
     CONF_WALLBOX,
     DOMAIN,
 )
@@ -45,7 +47,12 @@ from custom_components.skoda_analytics.runtime import Runtime, db_path
 from custom_components.skoda_analytics.validation import Trip
 
 from .conftest import flushed, rows, setup_hub, until, vehicle
-from .synthetic import VIN_B, add_easee_charger, add_skoda_vehicle
+from .synthetic import (
+    VIN_B,
+    add_easee_charger,
+    add_skoda_vehicle,
+    add_temperature_sensor,
+)
 from .synthetic_year import DAY_US, YEAR_START_US, fill_year
 
 MIN = 60_000_000
@@ -131,6 +138,53 @@ def test_config_hash_covers_parameters_and_mappings(
     monkeypatch.undo()
     monkeypatch.setattr(charging, "WALLBOX_STATUS_MAPPING_VERSION", 2)
     assert config_hash([MILEAGE, SOC]) != base
+    monkeypatch.undo()
+    assert config_hash([MILEAGE, SOC]) == base
+    evidence = energy_evidence.EvidenceParams  # PAR-59, 65, 82 and 84
+    for name, value in dataclasses.asdict(evidence()).items():
+        changed = evidence(**{name: value + 1})
+        monkeypatch.setattr(energy_evidence, "EvidenceParams", lambda p=changed: p)
+        assert config_hash([MILEAGE, SOC]) != base, name
+        monkeypatch.undo()
+
+
+async def test_context_alone_triggers_no_run(hass: HomeAssistant) -> None:
+    """T-ANA-07: ANA-08.1, no run for a temperature, the counter, the climate
+    control or the charge limit; the next run for another reason reads them."""
+    car = add_skoda_vehicle(hass)
+    box = add_easee_charger(hass).entity_ids[("sensor", "lifetime_energy")]
+    outside = add_temperature_sensor(hass)
+    registry = er.async_get(hass)
+    entry = await setup_hub(
+        hass,
+        [vehicle(car.device_id)],
+        options={
+            CONF_WALLBOX: {"wallbox_energy_total": registry.async_get(box).id},
+            CONF_TEMPERATURE: [registry.async_get(outside).id],
+        },
+    )
+    evaluator = entry.runtime_data.evaluator
+    await flushed(hass, entry)
+    await until(hass, lambda: evaluator.view == "current")
+    evaluator._pending_since, timer = None, evaluator._debounce
+    context = {
+        outside: "3.5",
+        box: "1240.0",
+        car.entity_ids[("climate", "air_conditioning")]: "heat_cool",
+        car.entity_ids[("number", "charge_limit")]: "90",
+    }
+    bound = {b.entity_id for b in entry.runtime_data.bindings.values()}
+    assert context.keys() <= bound
+    for entity_id, value in context.items():
+        old = hass.states.get(entity_id)
+        assert old.state != value
+        hass.states.async_set(entity_id, value, old.attributes)
+    await hass.async_block_till_done()
+    assert evaluator._pending_since is None and evaluator._debounce is timer
+    soc = car.entity_ids[("sensor", "battery_percentage")]
+    hass.states.async_set(soc, "51", hass.states.get(soc).attributes)
+    await hass.async_block_till_done()
+    assert evaluator._pending_since is not None and evaluator._debounce is not timer
 
 
 async def test_runs_publish_and_discard(hass: HomeAssistant) -> None:

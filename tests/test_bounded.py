@@ -27,6 +27,8 @@ from custom_components.skoda_analytics.evaluation import (
     read_scope,
 )
 from custom_components.skoda_analytics.evidence import (
+    ENERGY_INSTALLATION_ROLES,
+    ENERGY_VEHICLE_ROLES,
     INSTALLATION_ROLES,
     VEHICLE_ROLES,
     async_read_trips,
@@ -69,7 +71,7 @@ def _data_set(path: Path) -> Database:
     binding_id = 0
     for vehicle_id in VEHICLES:
         db.conn.execute("INSERT INTO vehicle VALUES (?, ?, 0)", (vehicle_id, "x"))
-        for role in VEHICLE_ROLES:
+        for role in (*VEHICLE_ROLES, *ENERGY_VEHICLE_ROLES):
             binding_id += 1
             db.conn.execute(
                 "INSERT INTO binding (binding_id, scope, vehicle_id, role,"
@@ -85,7 +87,7 @@ def _data_set(path: Path) -> Database:
                     "km" if role == "sensor.mileage" else None,
                 ),
             )
-    for role in INSTALLATION_ROLES:
+    for role in (*INSTALLATION_ROLES, *ENERGY_INSTALLATION_ROLES):
         binding_id += 1
         db.conn.execute(
             "INSERT INTO binding (binding_id, scope, role, roles_version,"
@@ -146,11 +148,11 @@ async def test_bounded_runs_equal_a_rebuild(tmp_path: Path) -> None:
     path = tmp_path / "observations.db"
     db = _data_set(path)
     rt = _Runtime(db)
-    fill_year(path, days=4)
+    fill_year(path, days=4, climate=True)
     assert await _run(rt) is None  # nothing published: a full rebuild
     full_rows = rt.rows_read
     for day in range(4, 12):
-        fill_year(path, days=day + 1, start_day=day)
+        fill_year(path, days=day + 1, start_day=day, climate=True)
         rt.rows_read = 0
         assert await _run(rt) is not None
         # about two days of rows, never the whole history
