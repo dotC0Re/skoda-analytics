@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 0.6 (draft, revised after two independent reviews and two decisions of the owner on allocation) |
+| **Version** | 0.7 (draft, revised after two independent reviews and two decisions of the owner on allocation) |
 | **Date** | 2026-12-26 |
 | **Refines** | Stage C of `roadmap.md`: ENE-01 to ENE-06, ENE-08 to ENE-13, ENE-18 and ENE-22 of chapter 16, ANA-04 for the energy sensors, and T-ENE-01, T-ENE-02, T-ENE-05 to T-ENE-09, T-ENE-12 and T-ENE-16 of `specification.md` 3.3 |
 | **Release** | 0.3.0: first energy values; no schema change |
@@ -47,7 +47,7 @@ is small and comes from one vehicle.
 | F-40 | To what does the energy belong that the vehicle shows only after parking? | To the trip before it. Standby loss is counted separately only as far as the data prove it. **Consequence:** after plugging in at once the display is not yet settled; the value of that trip then rests on the reported charging power, and it is marked | ENE-23, ENE-27 |
 | F-41 | Trips from the MyŠkoda export and before gaps in the recording: charging in between cannot be excluded | A value is shown if the SoC did not rise in between, marked as an assumption. Otherwise only a lower bound. **Consequence:** all values from the MyŠkoda export are only assumed. **Alternative:** no values for them | ENE-25 |
 | F-42 | How strict are the tests? | The rules of T-QAS-04: a test for every rule, cases at every limit, and a sample of injected faults before each release. If approved, they go into `AGENTS.md` for all later stages. No target for line coverage | T-QAS-04 |
-| F-43 | Does a trip have a fixed share of energy besides the one per km? | **Yes, as agreed with the owner:** energy = a + b · distance, and a grows in the cold. The start value of a is 0.2 kWh plus 0.02 kWh per degree below 15 °C; it follows the vehicle's own trips month by month. b always comes from the energy to be distributed. The temperature comes from the sensors chosen in the hub options. **Consequence:** short trips get more and long ones less than by distance alone, more so in winter; the sum stays the same. **Alternative:** by distance alone until stage E; trips under 5 km then look too cheap | ENE-27.2, ENE-32, ENE-33 |
+| F-43 | Does a trip have a fixed share of energy besides the one per km? | **Yes, as agreed with the owner:** energy = a + b · distance, and a grows in the cold. The start value of a is 0.2 kWh plus 0.02 kWh per degree below 15 °C; it follows the vehicle's own trips month by month. b always comes from the energy to be distributed. The temperature comes from the sensors chosen in the hub options. **Consequence:** short trips get more and long ones less than by distance alone, more so in winter; the sum of a run stays the same, a day can shift if midnight lies inside a run. **Alternative:** by distance alone until stage E; trips under 5 km then look too cheap | ENE-27.2, ENE-32, ENE-33 |
 
 ## 3 Developer decisions
 
@@ -188,7 +188,7 @@ The basic band of a displayed SoC q is [q − 0.5, q + 0.5], cut to [0, 100].
 2. **ENE-33.2 Basis:** the intervals with exactly one `candidate_trip` between departure and parked anchor that end before the month begins, at most PAR-79 `start_window` before. Left out are intervals with a charge, a possible charge or a conflict, with a departure from PAR-53 `soc_full` on, and those whose displayed drop ± 1 point lies entirely outside PAR-63 `plausible_band`.
 3. **ENE-33.3 Fit:** a, g and b minimize Σ (e − expected energy)² / v + ((a − a₀) / s_a)² + ((g − g₀) / s_g)² + ((b − b₀) / s_b)² with e the displayed drop in kWh and v = (0.4 points in kWh)² + 0.05 kWh · (a₀ + b₀ · distance). The start values and their spreads are PAR-76 `start_energy`, PAR-80 `start_cold` and PAR-77 `rate_prior`. It is solved in closed form.
 4. **ENE-33.4** Without a basis the start values apply, also if b is not positive. a, g and b are no result: they appear in no value, sensor or answer.
-5. **ENE-33.5 Temperature of a trip:** the last value of an outdoor temperature sensor of the hub received at most PAR-82 `temperature_max_age` before the upper start bound of the trip, in °C. Of several sensors the lowest value counts. Values outside of −40 to 50 °C do not count. Without a value the trip counts as PAR-83 `temperature_default`, also in the basis.
+5. **ENE-33.5 Temperature of a trip:** the value of an outdoor temperature sensor of the hub valid at the upper start bound of the trip, in °C. Silence within one recording session is an unchanged value (TRP-07), for at most PAR-84 `temperature_silence`; across a gap in the recording the value may be at most PAR-82 `temperature_max_age` old. The sensor at home also stands for trips that start elsewhere. Of several sensors the lowest value counts. Values outside of −40 to 50 °C do not count. Without a value the trip counts as PAR-83 `temperature_default`, also in the basis.
 6. **ENE-33.6 Choice of sensors:** the sensors are those of the hub options (SRC-10), none, one or several. A change applies from then on; earlier trips keep the temperature of the sensors bound at their time. The description of the field and the README ask for a sensor of the outside air, in the shade, and advise against the internal temperature of a device.
 
 **Why:** Heating up and getting going cost energy that does not depend on the distance, and more in the cold. By distance alone, short trips look too cheap and long ones too expensive. Sun and waste heat only ever raise a reading, so the lowest of several sensors is the most credible one. As only earlier months count, a new trip does not change the values of past months; a later import can.
@@ -201,7 +201,7 @@ The basic band of a displayed SoC q is [q − 0.5, q + 0.5], cut to [0, 100].
    - charge: q₀, q₁, q₂ and the last SoC received while charging with their times, the highest power, the bounds of start and end, the charge limit, and the same evidence for the parking after it;
    - session: start value and highest value of the session energy with their times, highest power, missing step, and the values of the total counter at the start and `meter_lag` after the end.
 
-   For this the evaluation also reads `climate.air_conditioning`, `number.charge_limit` and `wallbox_energy_total`; all three are already recorded, and a missing one costs only what depends on it.
+   For this the evaluation also reads `climate.air_conditioning`, `number.charge_limit`, `wallbox_energy_total` and `outdoor_temperature`; all four are already recorded, and a missing one costs only what depends on it.
 2. **ANA-08.2** The evidence of a parking is a list of intervals. It keeps growing after its trip or charge is settled: a bounded run keeps the part before its cutoff and recomputes the part after it. What a session needs from the session before, a bounded run takes from the stored evidence of that session.
 3. **ANA-08.3** A bounded run and a rebuild give the same `energy` evidence for the same input state.
 4. **ANA-08.4** No other consumer of `evidence` uses the key `energy`; findings contain no SoC or energy value.
@@ -281,16 +281,17 @@ Names, for periods with the same endings as the distance sensors:
 | PAR-75 | `estimate_window` | 30 days | Assumed: similar season and use |
 | PAR-76 | `start_energy` | 0.2 ± 0.05 kWh | Tried (D-57) |
 | PAR-77 | `rate_prior` | 0.2 ± 0.05 kWh/km | Same rate as PAR-60 uses; weak |
-| PAR-78 | `start_distance_max` | 5 km | Assumed: about the start values at −10 °C; more would hide a fault in the data |
+| PAR-78 | `start_distance_max` | 5 km | Assumed: the start values give 3.5 km at −10 °C; more would hide a fault in the data |
 | PAR-79 | `start_window` | 180 days | Tried together with the start value (D-57) |
 | PAR-80 | `start_cold` | 0.02 ± 0.01 kWh per °C | Tried (D-57); close to the preliminary analysis (`specification.md`) |
 | PAR-81 | `cold_limit` | 15 °C | Preliminary analysis; 10 and 20 °C fit about as well |
 | PAR-82 | `temperature_max_age` | 3 h | Assumed: the outside air changes slowly |
 | PAR-83 | `temperature_default` | 10 °C | Assumed: yearly mean in Central Europe |
+| PAR-84 | `temperature_silence` | 24 h | Assumed: after that the source is taken as failed |
 
-"At least", "at most" and "from … on" include the limit itself. PAR-59 and
-PAR-65 decide on stored evidence and join the configuration hash, like
-`soc_lag` today; the others only affect the computation in memory. The
+"At least", "at most" and "from … on" include the limit itself. PAR-59,
+PAR-65, PAR-82 and PAR-84 decide on stored evidence and join the configuration
+hash, like `soc_lag` today; the others only affect the computation in memory. The
 algorithm version becomes 4, so the first start evaluates everything again.
 
 ## 6 Tests
@@ -327,7 +328,7 @@ implementation that the test must reject.
 | T-ENE-17 | ENE-26.3, ENE-27.1, 27.2 | Random chains with integer limits against the enumeration of all solutions; random chains with bands and limits against random feasible exchanges; simulated vehicles with a known energy per trip, rounding, late display, charges that start at once, and climate control | The same ranges and the same chains without a solution; no exchange improves the point values; the true energy always inside the range | Any error of the passes |
 | T-ENE-19 | ENE-29.1 to 29.5 | One display value wrong by 25 points, with trips of at most 20 km, inside a run, at a departure, after parking, at the end and at the start of a charge | Every wrong trip and charge is unknown (a smaller error can stay within the limits and is not found); everything beyond the neighbours has exactly the values it has without the wrong part; the diagnostics count one conflict | Cut at the edge of the conflict; only trips as neighbours; band widened |
 | T-ENE-20 | ENE-32.1 to 32.4 | Simulated vehicle with trips of 3 to 40 km and known energy: trips below the resolution, with `charge_bridged`, with a possible charge and in a conflict; neighbours of together 99, 100 and 101 km, on one side only, 30 days away and one minute more, one run over several days, two runs equally far away; estimate outside of the range; downhill trip | Mean error below that of the changed display; estimate inside the range and only in its own field; every value and sum the same with and without estimates; none if the neighbours do not suffice | Estimate in the sum; estimate based on estimates; only earlier trips used |
-| T-ENE-21 | ENE-33.1 to 33.6, ENE-27.2 | Simulated vehicles with a = 0, 0.2 and 0.6 kWh, whose true energy per trip is known; no, one and many intervals; an interval 180 days and 181 days before the month and one at its first minute; trip at the turn of the month in local time; charge, conflict, departure at 98 % and an implausible trip in the basis; b ≤ 0; a start distance above 5 km; trips at 14, 15 and 16 °C and at −10 °C; no sensor, one, two with different values, one in °F; a sensor replaced between two trips; value 3 h old and one minute more; values of −41 and 51 °C | Start distance as numbers against an independent solution of the fit; error for trips under 5 km smaller than by distance alone for 0.2 and 0.6 kWh; sums of runs the same for every start distance; past months unchanged after new trips; two equal trips differ only by the cold share; the trip before the replacement keeps its temperature | a added on top of the balance; fit with trips of the same month; several trips counted as one start; mean instead of the lowest sensor; missing temperature as 0 °C |
+| T-ENE-21 | ENE-33.1 to 33.6, ENE-27.2 | Simulated vehicles with a = 0, 0.2 and 0.6 kWh, whose true energy per trip is known; no, one and many intervals; an interval 180 days and 181 days before the month and one at its first minute; trip at the turn of the month in local time; charge, conflict, departure at 98 % and an implausible trip in the basis; b ≤ 0; a start distance above 5 km; trips at 14, 15 and 16 °C and at −10 °C; no sensor, one, two with different values, one in °F; a sensor replaced between two trips; a sensor silent for 24 h and one minute more in a session; a value 3 h old and one minute more across a gap; values of −41 and 51 °C | Start distance as numbers against an independent solution of the fit; error for trips under 5 km smaller than by distance alone for 0.2 and 0.6 kWh; sums of runs the same for every start distance; past months unchanged after new trips; two equal trips differ only by the cold share; the trip before the replacement keeps its temperature | a added on top of the balance; fit with trips of the same month; several trips counted as one start; mean instead of the lowest sensor; missing temperature as 0 °C |
 | T-ENE-18 | Section 1, section 5 | R, read-only: before the release on a copy of a backup, after the installation through the read API | Every conflict explained here in one sentence, otherwise no release; each "not observed" line of section 1 updated; parameters confirmed or changed with a note; share of `start_unsettled` trips and their mean difference to the end SoC of the app, told to the owner before the release | – |
 | T-ANA-05 | ANA-08.5 to 08.7, ANA-09.1 to 09.5, ENE-31.1 to 31.4 | Request and rollover between publication and end of the computation; failing computation; every attribute with and without its input; capacity missing, 9.9, 10, 150, 150.1 and changed; hub without a capacity and without a wallbox; update from 0.2.x and back; restart; midnight; new installation | Energy and distance always of the same run; one issue per vehicle; no reload, no new session and no evaluation run after a new capacity, but a new revision; sensors without a state instead of 0; every number with its unit | Notice before the energy; capacity in the hash |
 | T-ANA-06 | ANA-08.4, 08.8 | Synthetic year of T-TRP-08; all texts of findings, logs, diagnostics and issues | Each read job within PAR-51; computation for the year under 1 s in the executor; no value of energy, SoC or capacity | An SoC value of `energy` in the text of a finding |
@@ -374,6 +375,8 @@ Each step ends with all checks, a commit and a push.
 | Capacity (ANA-02) | Versioned with business validity | One value for the whole data set | F-37; validity comes with the vehicle profile (stage E) |
 | Trips mixed with a charge (ENE-08, ENE-10) | "Unknown", never a negative value | No point value, but the lower bound, which can be negative | Net recovery downhill is possible; the bound claims nothing else |
 | Settled rows (ANA-05 of `spec-0.2.md`) | A row that ends before the cutoff stays | The `energy` evidence of its parking still grows | ANA-08.2 |
+| Outdoor temperature (section 3) | Not assumed for the place of the trip | The sensor at home counts for every trip | Only the weight of a trip depends on it; the vehicle reports none |
+| Unit of learning (ENE-15) | SoC percent | kWh | The start values are energies; only the ratio enters (D-57) |
 | Reference estimate (ENE-04 B2) | Optional, distance · reference consumption | From the vehicle's own trips around it, cut to the range | F-39; no reference value is needed |
 | Model-weighted allocation (ENE-14 to ENE-16) | Active only after validation on pseudo windows; until then by distance | The start allowance alone already applies, with its dependence on the temperature, with cautious start values and without validation on R | F-43, D-57; the full model of stage E needs the validation as before |
 | Sensors (ANA-04) | Energy coverage and unexplained energy as sensors | Attributes; unassigned wallbox energy as a sensor | Fewer entities |
@@ -419,4 +422,5 @@ values. The numerical findings were recomputed independently. Changed:
 The last check of draft 0.5 also covered the estimate (ENE-32) and led to the
 present wording of ENE-30.8 and ENE-32.2. After it the owner recalled the
 agreement on a + b · distance with a depending on the temperature of a sensor
-that can be chosen; F-43, ENE-33 and T-ENE-21 follow from it.
+that can be chosen; F-43, ENE-33 and T-ENE-21 follow from it. The same reviewer
+checked them: silent sensor, evidence and hash (ENE-33.5, ANA-08.1, section 5).
