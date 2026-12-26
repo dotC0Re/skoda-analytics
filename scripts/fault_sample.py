@@ -51,6 +51,10 @@ _FACTOR = "every factor there gives the same values of the items"
 _UNREAD = "no code reads this field"
 _SLICE = "a wider slice; the nearest start is one of the two anyway"
 _MOVES = "the loop of _bounds moves on to the period of the instant"
+_FAR = "it only has to lie beyond any time"
+_ASSERT = "it only states what every caller guarantees"
+_EMPTY = "a part without duration is dropped afterwards"
+_DIGITS = "less than any sensor resolves"
 _PASSED = "every column is passed (evidence.read_trips_page)"
 _ORDER = "only own before ha_history matters here"
 EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
@@ -284,6 +288,65 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "change.at > prev_at -> change.at >= prev_at": (
                 "no parking is proven at the instant of the increase"
             )
+        },
+    },
+    "energy_evidence": {
+        "FAR: Final = 2**62": {"2 ** 62 -> 3 ** 62": _FAR, "2 ** 62 -> 2 ** 63": _FAR},
+        "assert lo is not None and hi is not None": {
+            "lo is not None and hi is not None -> lo is not None or hi is not None": (
+                _ASSERT
+            )
+        },
+        "assert c.start_hi is not None and c.end_lo is not None": {
+            "c.start_hi is not None and c.end_lo is not None"
+            " -> c.start_hi is not None or c.end_lo is not None": _ASSERT
+        },
+        "elif tail is not None and cutoff is not None:": {
+            "tail is not None and cutoff is not None"
+            " -> tail is not None or cutoff is not None": "both or none is passed"
+        },
+        "known: int = -FAR  # climate: the first state other than `off`": {
+            "-FAR -> +FAR": "only climate control uses it and always passes it"
+        },
+        "while i < len(pieces) and pieces[i].lo < hi:": {
+            "pieces[i].lo < hi -> pieces[i].lo <= hi": _EMPTY
+        },
+        'climate = [(a, min(b, seam)) for a, b in stored["climate"] if a < seam]': {
+            "a < seam -> a <= seam": _EMPTY
+        },
+        "_Piece(a, b) for a, b in pairwise(times) if b - a > self.p.charge_gap_max": {
+            "b - a > self.p.charge_gap_max -> b - a >= self.p.charge_gap_max": (
+                "`watch` drops a part of exactly this length"
+            )
+        },
+        "settled = crossing.hi < cutoff": {
+            "crossing.hi < cutoff -> crossing.hi <= cutoff": (
+                "the run before saw a day beyond the cutoff, so it decided the same"
+            )
+        },
+        "if x.t >= since:": {
+            "x.t >= since -> x.t > since": "any known state serves as the seam"
+        },
+        "return (start_hi, 1, 0.0, evidence_key)": {
+            "(start_hi, 1, 0.0, evidence_key) -> (start_hi, 2, 0.0, evidence_key)": (
+                "still after a trip"
+            ),
+            "(start_hi, 1, 0.0, evidence_key) -> (start_hi, 1, 1.0, evidence_key)": (
+                "two charges do not begin at the same time"
+            ),
+        },
+        "lo = max(seg.start_lo or -FAR, seg.start_hi - WINDOW_MARGIN) if app"
+        " else None": {"-FAR -> +FAR": "an imported trip always has the bound"},
+        "rest = parked(valid, seg, own[i + 1 : i + 2], near, cp)": {
+            "i + 2 -> i + 3": "the trip after the next one is no earlier limit"
+        },
+        "items.sort(key=lambda x: x[0])": {
+            "x[0] -> x[1]": "a trip or charge ends before the next one begins"
+        },
+        "return round(s.peak * max(s.end - s.high[0], 0) / HOUR_US, 6)": {
+            "max(s.end - s.high[0], 0) -> max(s.end - s.high[0], 1)": _DIGITS,
+            "round(s.peak * max(s.end - s.high[0], 0) / HOUR_US, 6)"
+            " -> round(s.peak * max(s.end - s.high[0], 0) / HOUR_US, 7)": _DIGITS,
         },
     },
 }

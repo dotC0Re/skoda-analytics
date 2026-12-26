@@ -443,6 +443,7 @@ def test_soc_after_a_gap() -> None:
 
     assert after((us(200, -SEC), 61)) == 61
     assert after((us(200, -SEC - 1), 61), (us(210), 62)) == 62
+    assert after((us(200, -SEC // 2), 61), (us(210), 62)) == 61
     assert after((us(200 + 22 * HOUR), 61)) == 61
     assert after((us(200 + 22 * HOUR, 1), 61)) is None
     # History holds changes only: the last value still holds.
@@ -755,7 +756,7 @@ def _busy() -> Story:
     for k in range(85):
         at = 200 + 50 * k
         story.at(at, climate="cool" if k % 4 else None)
-        story.at(at + (20 if k % 4 else 40), climate="off")
+        story.at(at + (20 if k % 4 else 40 + k % 8 // 4 * 10), climate="off")
         if k % 3 == 0:
             story.at(at + 10, **lost).at(at + 30, soc=70 - k // 6)
             story.at(at + 60, state=seen[0], power=seen[1], cable="off")
@@ -812,6 +813,18 @@ async def test_bounded_runs_give_the_evidence_of_a_rebuild(
         assert any(p["gaps"] and p["climate" if climate else "blind"] for p in parks)
     db.close()
     full.close()
+
+
+def test_parking_that_begins_where_a_gap_ends() -> None:
+    """T-ANA-07: ANA-08.2: the gap before decides nothing about the next one."""
+    states = series(*((us(m), "connect_cable") for m in (10, 100, 180)))
+    v = VehicleInput(CAR, charging_state=tuple(states))
+    found = Track(v, [], series((0, 60)), us(400), since=us(50))
+    new = found.watch(us(100), us(400))
+    # The run before knew the states up to minute 150.
+    stored = new | {"gaps": [[us(100), us(150), False, None, 60, None]]}
+    assert found.grown(stored, new, us(100), us(170))["gaps"] == new["gaps"]
+    assert new["gaps"][0][:2] == [us(100), us(180)]
 
 
 async def test_new_history_reaches_the_evidence(tmp_path: Path) -> None:
