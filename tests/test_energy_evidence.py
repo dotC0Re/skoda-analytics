@@ -44,7 +44,16 @@ from custom_components.skoda_analytics.evaluation import (
 from custom_components.skoda_analytics.segments import Segment
 from custom_components.skoda_analytics.validation import Trip
 
-from .synthetic_polls import CAR, MIN, ROLES, WALLBOX, Story, bindings, evaluate, store
+from .synthetic_polls import (
+    CAR,
+    MIN,
+    ROLES,
+    WALLBOX,
+    Story,
+    data_set,
+    evaluate,
+    store,
+)
 from .test_bounded import _run, _Runtime
 
 SEC = 1_000_000
@@ -689,21 +698,6 @@ def test_outdoor_temperature() -> None:
 # ----------------------------------------------------------- bounded runs
 
 
-def _data_set(path: Path, units: dict | None = None) -> Database:
-    db, _ = Database.open(path, create=True, busy_timeout=5.0, version="test")
-    db.conn.execute("PRAGMA synchronous=OFF")
-    db.conn.execute("INSERT INTO vehicle VALUES (?, 'x', 0)", (CAR,))
-    for b in bindings(ROLES, units):
-        db.conn.execute(
-            "INSERT INTO binding (binding_id, scope, vehicle_id, role, roles_version,"
-            " entity_reg_id, entity_id, unit, semantics, consent, report_policy,"
-            " valid_from) VALUES (?, ?, ?, ?, 1, ?, ?, ?, '{}', 'standard', 'all', ?)",
-            (b.binding_id, b.scope, b.vehicle_id, b.role, f"r{b.binding_id}",
-             f"sensor.x{b.binding_id}", b.unit, b.valid_from),
-        )  # fmt: skip
-    return db
-
-
 def _evidence(db: Database) -> dict[str, list]:
     """The published `energy` of every row, by table and begin."""
     return {
@@ -778,8 +772,8 @@ async def test_bounded_runs_give_the_evidence_of_a_rebuild(
     tmp_path: Path, story: Story
 ) -> None:
     """T-ANA-07: ANA-08.2, 08.3 and 08.4, runs through the whole recording."""
-    db = _data_set(tmp_path / "bounded.db")
-    full = _data_set(tmp_path / "full.db")
+    db = data_set(tmp_path / "bounded.db")
+    full = data_set(tmp_path / "full.db")
     bounded, rebuilt = _Runtime(db), _Runtime(full)
     rows = story.observations()
     kept = done = 0
@@ -834,7 +828,7 @@ def test_parking_continued_exactly_at_the_seam() -> None:
 
 async def test_new_history_reaches_the_evidence(tmp_path: Path) -> None:
     """T-ANA-07: ANA-08.3 after an import into a settled parking."""
-    db = _data_set(tmp_path / "o.db")
+    db = data_set(tmp_path / "o.db")
     rt = _Runtime(db)
     story = Story(5 * 24 * HOUR, step=10).drive(60, 70).down(600, 1200)
     rows = story.observations()

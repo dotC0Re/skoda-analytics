@@ -10,8 +10,10 @@ is reported; afterwards a new recording session starts with all states.
 from __future__ import annotations
 
 import sqlite3
+from pathlib import Path
 from typing import Any
 
+from custom_components.skoda_analytics.db import Database
 from custom_components.skoda_analytics.evaluation import Outcome, compute
 from custom_components.skoda_analytics.evidence import Evidence, RoleBinding
 from custom_components.skoda_analytics.validation import Trip
@@ -186,6 +188,22 @@ def evaluate(story: Story, *extra: tuple[str, int, Any]) -> Outcome:
             Evidence(bid, at, number, text, "own", f"s:{seq}", session)
         )
     return compute(known, evidence, {CAR: story.trips})
+
+
+def data_set(path: Path, units: dict | None = None) -> Database:
+    """An empty data set with every role bound."""
+    db, _ = Database.open(path, create=True, busy_timeout=5.0, version="test")
+    db.conn.execute("PRAGMA synchronous=OFF")
+    db.conn.execute("INSERT INTO vehicle VALUES (?, 'x', 0)", (CAR,))
+    for b in bindings(ROLES, units):
+        db.conn.execute(
+            "INSERT INTO binding (binding_id, scope, vehicle_id, role, roles_version,"
+            " entity_reg_id, entity_id, unit, semantics, consent, report_policy,"
+            " valid_from) VALUES (?, ?, ?, ?, 1, ?, ?, ?, '{}', 'standard', 'all', ?)",
+            (b.binding_id, b.scope, b.vehicle_id, b.role, f"r{b.binding_id}",
+             f"sensor.x{b.binding_id}", b.unit, b.valid_from),
+        )  # fmt: skip
+    return db
 
 
 def store(conn: sqlite3.Connection, rows: list[tuple[str, int, Any, int]]) -> None:

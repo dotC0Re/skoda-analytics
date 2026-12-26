@@ -14,6 +14,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from custom_components.skoda_analytics import segments
 from custom_components.skoda_analytics.const import Params
 from custom_components.skoda_analytics.db import Database
@@ -37,6 +39,7 @@ from custom_components.skoda_analytics.evidence import (
     read_input_state,
 )
 
+from .synthetic_polls import MIN, WALLBOX, Story, data_set, store
 from .synthetic_year import DAY_US, YEAR_START_US, fill_year
 
 VEHICLES = ("vehicle-synthetic-a", "vehicle-synthetic-b")
@@ -233,4 +236,57 @@ async def test_import_after_publication_and_same_input(tmp_path: Path) -> None:
     chash = config_hash(read_bindings(db))
     assert read_scope(db, state, chash, 0) is not None
     assert read_scope(db, state, chash + "x", 0) is None  # a full rebuild
+    db.close()
+
+
+END = 5 * 24 * 60
+
+
+def _driven(**odometer: float) -> Story:
+    """Two trips to km 1120, a new odometer value at 900 min, one on day 4."""
+    story = Story(END, step=10).drive(60, 75, 60, 60).drive(600, 70, 60, 60)
+    if odometer:
+        story.at(900, km=odometer["km"]).at(910, km=odometer.get("back", 1120.0))
+    return story.drive(4 * 24 * 60, 65)
+
+
+def _plugged(hours: float) -> Story:
+    """A charge that ends at 260 min and is unplugged `hours` later."""
+    story = Story(END, step=10, **WALLBOX)
+    story.at(200, box="charging", box_power=11.0)
+    story.at(260, box="completed", box_power=0.0)
+    return story.at(260 + hours * 60, box="disconnected")
+
+
+@pytest.mark.parametrize(
+    ("story", "first", "chains", "unplugged"),
+    [
+        (_driven(), 2190, 1, None),  # a settled trip is under way
+        (_driven(km=900.0), 2470, 1, None),  # at an outlier
+        (_driven(km=9000.0), 2470, 1, None),
+        (_driven(km=500.0, back=500.0), 2500, 2, None),  # after a regression
+        (_plugged(24), 1770, 0, 260 + 24 * 60),
+        (_plugged(24.5), 1770, 0, None),  # known only once it is settled
+    ],
+)
+async def test_window_that_begins_anywhere(
+    tmp_path: Path, story: Story, first: int, chains: int, unplugged: int | None
+) -> None:
+    """T-TRP-08: TRP-08, ANA-05; a second run whose window begins at a value
+    that says nothing by itself, and an unplugging long after the charge."""
+    db = data_set(tmp_path / "o.db")
+    rt, rows = _Runtime(db), story.observations()
+    n = sum(at <= first * MIN for _, at, *_ in rows)
+    store(db.conn, rows[:n])
+    await _run(rt)
+    store(db.conn, rows[n:])
+    assert await _run(rt) is not None
+    bounded = _rows(db)
+    assert len({row[5] for row in bounded["segment"]}) == chains
+    expected = None if unplugged is None else unplugged * MIN
+    assert all(row[3] == expected for row in bounded["session"])
+    assert len(bounded["session"]) == (chains == 0)
+    await rt.async_transaction(lambda d, _s: invalidate(d))
+    assert await _run(rt) is None
+    assert _rows(db) == bounded
     db.close()

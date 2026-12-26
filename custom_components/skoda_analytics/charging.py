@@ -793,13 +793,20 @@ def _connected_at(
     return None
 
 
-def _disconnected_at(polls: list[_Poll], i1: int, p: ChargingParams) -> int | None:
-    """Unplugging, only if observed without a gap after the last charging poll."""
+def _disconnected_at(
+    polls: list[_Poll], i1: int, ehi: int | None, p: ChargingParams
+) -> int | None:
+    """Unplugging, only if observed without a gap after the last charging poll.
+
+    At most `consolidate_after` after the end: then the session is settled,
+    and a bounded run would not change it any more (ANA-05).
+    """
+    limit = _FAR_FUTURE if ehi is None else ehi + p.consolidate_after
     k = i1
     while k + 1 < len(polls) and continuous(polls[k], polls[k + 1], p):
         k += 1
         if polls[k].act == Activity.DISCONNECTED:
-            return polls[k].t
+            return polls[k].t if polls[k].t <= limit else None
         if polls[k].act == Activity.CHARGING:
             return None
     return None
@@ -832,7 +839,7 @@ def _wallbox_sessions(
                 elo,
                 ehi,
                 connected_at=_connected_at(polls, i0, w, p),
-                disconnected_at=_disconnected_at(polls, i1, p),
+                disconnected_at=_disconnected_at(polls, i1, ehi, p),
                 flags=flags,
                 evidence={"first_seq": polls[i0].seq, "last_seq": polls[i1].seq},
             )

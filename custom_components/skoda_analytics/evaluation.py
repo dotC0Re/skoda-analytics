@@ -41,6 +41,7 @@ from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
+from itertools import dropwhile
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
@@ -126,7 +127,9 @@ class Scope:
 
     `sections` are the settled movement sections of sources `own` and
     `ha_history` per vehicle, as `segments.evaluate` produced them (raw
-    bounds and flags); `first` is the earliest odometer value per vehicle.
+    bounds and flags); `first` is the earliest odometer value per vehicle,
+    `restarts` time and key of the last settled one that began a new chain,
+    `outliers` the keys of the settled odometer outliers.
     `tails` are the last kept trip or charge per vehicle and `session` the
     last kept wallbox session: the energy evidence continues from them.
     """
@@ -134,6 +137,8 @@ class Scope:
     cutoff: int
     sections: dict[str, list[segments.Segment]] = field(default_factory=dict)
     first: dict[str, Evidence] = field(default_factory=dict)
+    restarts: dict[str, tuple[int, str]] = field(default_factory=dict)
+    outliers: set[str] = field(default_factory=set)
     tails: dict[str, energy_evidence.Tail] = field(default_factory=dict)
     session: energy_evidence.PreviousSession | None = None
 
@@ -211,23 +216,35 @@ def _start(
     frozen: Sequence[segments.Segment],
     readings: Sequence[segments.Reading],
     first: Evidence | None,
+    restart: tuple[int, str] | None = None,
 ) -> segments.StartContext | None:
     """The chain at the start of the window (D-39, F-29).
 
-    The last settled section that ends at the level of the first value in
-    the window continues; without one, the earliest value of the vehicle.
+    The settled section that is under way at the first value in the window
+    or ended at its level continues; without one since then, the last settled
+    regression that began a chain, or the earliest value of the vehicle.
     """
     head = next((r for r in readings if r.value is not None), None)
     if head is None:
         return None
+    if restart is not None and restart[0] > head.at:
+        restart = None
     for seg in sorted(frozen, key=lambda s: s.last_increase_at, reverse=True):
-        if seg.last_increase_at > head.at:
+        if seg.first_increase_at > head.at:
             continue
-        if seg.unit == head.unit and seg.odo_end == head.value:
-            return segments.StartContext(
-                seg.odo_end, seg.unit, seg.chain, seg.last_increase_at
-            )
+        if restart is not None and restart[0] > seg.last_increase_at:
+            break
+        under_way = seg.last_increase_at > head.at
+        if seg.unit == head.unit and (
+            seg.odo_start <= head.value <= seg.odo_end
+            if under_way
+            else seg.odo_end == head.value
+        ):
+            since = seg.first_increase_at if under_way else seg.last_increase_at
+            return segments.StartContext(head.value, seg.unit, seg.chain, since)
         break
+    if restart is not None:
+        return segments.StartContext(head.value, head.unit, restart[1], restart[0])
     if first is not None and first.value == head.value:
         return segments.StartContext(first.value, head.unit, first.key, first.at)
     return None
@@ -293,8 +310,16 @@ def compute(
         frozen = [] if scope is None else scope.sections.get(vid, [])
         start = None
         if scope is not None:
-            ordered = sorted(readings, key=lambda r: (r.at, r.key))
-            start = _start(frozen, ordered, scope.first.get(vid))
+            # A settled outlier does not start the window.
+            readings = list(
+                dropwhile(
+                    lambda r: r.value is None or r.key in scope.outliers,
+                    sorted(readings, key=lambda r: (r.at, r.key)),
+                )
+            )
+            start = _start(
+                frozen, readings, scope.first.get(vid), scope.restarts.get(vid)
+            )
         results[vid] = segments.evaluate(
             vid, readings, departures, parking, now=as_of, start=start
         )
@@ -629,6 +654,17 @@ def read_scope(
                 chain,
             )  # fmt: skip
         )
+    kinds = (segments.ODOMETER_REGRESSION, segments.ODOMETER_JUMP)
+    for vid, kind, found, at, evidence in db.conn.execute(
+        "SELECT vehicle_id, kind, state, at_lo, evidence FROM finding"
+        " WHERE kind IN (?, ?) AND at_lo < ? ORDER BY at_lo",
+        (*kinds, cutoff),
+    ).fetchall():
+        keys = json.loads(evidence)["keys"]
+        if found == segments.RESOLVED:
+            scope.outliers.update(keys)
+        elif kind == segments.ODOMETER_REGRESSION:
+            scope.restarts[vid] = at, keys[0]
     _read_tails(db, scope)
     return scope
 
