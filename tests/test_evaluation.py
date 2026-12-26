@@ -15,7 +15,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant.common import async_capture_events
 
-from custom_components.skoda_analytics import charging, evaluation, segments
+from custom_components.skoda_analytics import (
+    balance,
+    charging,
+    evaluation,
+    segments,
+)
 from custom_components.skoda_analytics.const import DOMAIN
 from custom_components.skoda_analytics.evaluation import (
     FAILURES_FOR_ISSUE,
@@ -31,7 +36,7 @@ from custom_components.skoda_analytics.evidence import (
     RoleBinding,
     read_input_state,
 )
-from custom_components.skoda_analytics.runtime import db_path
+from custom_components.skoda_analytics.runtime import Runtime, db_path
 from custom_components.skoda_analytics.validation import Trip
 
 from .conftest import flushed, rows, setup_hub, until, vehicle
@@ -224,6 +229,59 @@ async def test_domain_sensors(
     assert await hass.config_entries.async_reload(entry.entry_id)
     await until(hass, lambda: state("known_distance").state == "2.0")
     assert entry.runtime_data.evaluator.published_run == 0
+
+
+async def test_energy_with_every_publication(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, caplog
+) -> None:
+    """T-ANA-05: ANA-08.5 to 08.7, ENE-31.3: one result per published run."""
+    car = add_skoda_vehicle(hass)
+    capacity: list[float | None] = [None]
+    monkeypatch.setattr(Runtime, "capacity", lambda self, _v: capacity[0])
+    entry = await setup_hub(hass, [vehicle(car.device_id)])
+    runtime, evaluator = entry.runtime_data, entry.runtime_data.evaluator
+    notices: list[tuple] = []
+    evaluator.listeners.append(
+        lambda: notices.append(
+            (evaluator.published_run, runtime.energy and runtime.energy.run_id)
+        )
+    )
+    await until(hass, lambda: evaluator.published_run)
+    assert runtime.energy.run_id == evaluator.published_run
+    assert runtime.energy.algorithm_version == evaluation.ALGORITHM_VERSION
+    assert (runtime.energy.vehicles, runtime.energy.hub) == ({}, None)
+
+    # A new capacity: a new result of the same run, and a notice.
+    await until(hass, lambda: evaluator._task.done())
+    before, run = runtime.energy, evaluator.published_run
+    capacity[0] = 77.0
+    count = len(notices)
+    evaluator.async_capacity_changed()
+    evaluator.async_capacity_changed()  # meanwhile: computed again at the end
+    await until(hass, lambda: evaluator._task.done() and len(notices) > count)
+    assert [v.capacity for v in runtime.energy.vehicles.values()] == [77.0]
+    assert runtime.energy.revision == before.revision + 2
+    assert (runtime.energy.run_id, evaluator.published_run) == (run, run)
+    assert await rows(hass, entry, "SELECT count(*), max(run_id) FROM eval_run") == [
+        (1, run)
+    ]
+
+    # A failure keeps the publication; the reason is a code without values.
+    def fail(*_args) -> None:
+        raise ValueError("77.0 kWh")
+
+    monkeypatch.setattr(balance, "compute", fail)
+    evaluator.async_schedule()
+    await until(hass, lambda: evaluator.published_run > run and evaluator._task.done())
+    assert (runtime.energy.run_id, runtime.energy.error) == (
+        evaluator.published_run,
+        "ValueError",
+    )
+    assert not runtime.energy.vehicles and evaluator.view == "current"
+    assert "Energy computation failed: ValueError" in caplog.text
+    assert not [r for r in caplog.records if "77.0" in r.getMessage()]
+    # No notice ever named a run without its energy.
+    assert notices and all(a in (0, b) for a, b in notices)
 
 
 async def test_failing_runs_raise_an_issue(

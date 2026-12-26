@@ -47,10 +47,12 @@ from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
 )
+from homeassistant.util import dt as dt_util
 
-from . import charging, segments, validation
-from .const import DOMAIN
+from . import balance, charging, segments, validation
+from .const import CONF_VEHICLE_ID, CONF_WALLBOX, DOMAIN
 from .db import now_us
+from .energy_model import EnergyResult
 from .evidence import (
     Evidence,
     InputState,
@@ -811,6 +813,7 @@ class Evaluator:
         self._retry: CALLBACK_TYPE | None = None
         self._pending_since: float | None = None  # first unpublished change
         self._failures = 0  # consecutive failed runs (F-30)
+        self._energy_stale = False  # a capacity changed (ENE-31.3)
 
     @callback
     def async_start(self, entity_ids: Sequence[str]) -> None:
@@ -939,9 +942,62 @@ class Evaluator:
 
     @callback
     def async_capacity_changed(self) -> None:
-        """ENE-31.3: compute the energy again, without an evaluation run."""
-        for listener in self.listeners:
-            listener()
+        """ENE-31.3: compute the energy again, without an evaluation run.
+
+        A task that is running does it before it ends.
+        """
+        self._energy_stale = True
+        if self.runtime.stopping or (self._task is not None and not self._task.done()):
+            return
+        self._task = self.hass.async_create_background_task(
+            self._async_recompute(), "skoda_analytics energy"
+        )
+
+    async def _async_recompute(self) -> None:
+        await self._async_energy()
+        self._set_view(self.view)  # the notice; the view stays as it is
+        self._run_again()
+
+    async def _async_energy(self) -> None:
+        """Compute the energy of the published run (ANA-08.5 to 08.7, D-54).
+
+        It never fails a run: a failure leaves a result with its reason code.
+        """
+        runtime = self.runtime
+        done = False
+        while not done:
+            self._energy_stale = False
+            revision = 1 + (0 if runtime.energy is None else runtime.energy.revision)
+            run_id = 0
+            try:
+                rows = await balance.async_read_rows(runtime, ALGORITHM_VERSION)
+                run_id = rows.run_id
+                if run_id == 0:
+                    return  # nothing published yet
+                ids = [s.data[CONF_VEHICLE_ID] for s in runtime.vehicle_subentries()]
+                capacities = {v: c for v in ids if (c := runtime.capacity(v))}
+                runtime.energy = await self.hass.async_add_executor_job(
+                    balance.compute,
+                    rows,
+                    capacities,
+                    dt_util.get_default_time_zone(),
+                    revision,
+                    bool(runtime.entry.options.get(CONF_WALLBOX)),
+                )
+            except Exception as err:  # noqa: BLE001 - reason code only (D-43)
+                reason = type(err).__name__
+                _LOGGER.warning("Energy computation failed: %s", reason)
+                _LOGGER.debug("Energy computation failure", exc_info=True)
+                runtime.energy = EnergyResult(run_id, revision, error=reason)
+            done = not self._energy_stale
+
+    def _run_again(self) -> None:
+        if self._again or self._energy_stale:
+            recompute = not self._again
+            self._again = False
+            self.hass.loop.call_soon(
+                self.async_capacity_changed if recompute else self.async_schedule
+            )
 
     async def async_rebuild(self) -> None:
         """Hub option "Rebuild evaluation": raise the generation (D-35)."""
@@ -999,11 +1055,14 @@ class Evaluator:
             self._retry = async_call_later(
                 self.hass, self.runtime.params.retry_backoff_max, self._on_retry
             )
+            if self._energy_stale:
+                self.hass.loop.call_soon(self.async_capacity_changed)
             return
         if run_id is None:
             self._again = True  # inputs changed meanwhile: discard, run again
             self._restore_pending(pending)
         else:
+            await self._async_energy()  # before the notice (ANA-08.6)
             self.published_run = run_id
             if self._retry is not None:  # a retry of an earlier failure
                 self._retry()
@@ -1012,9 +1071,7 @@ class Evaluator:
                 self._failures = 0
                 ir.async_delete_issue(self.hass, DOMAIN, ISSUE_FAILED)
             self._set_view(CURRENT)
-        if self._again:
-            self._again = False
-            self.hass.loop.call_soon(self.async_schedule)
+        self._run_again()
 
     async def _async_read(
         self,

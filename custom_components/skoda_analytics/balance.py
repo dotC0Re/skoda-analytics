@@ -195,8 +195,8 @@ def _published(db: Database) -> int:
     return run
 
 
-async def async_read_rows(runtime: Runtime, algorithm_version: int) -> Rows | None:
-    """The rows of the published run, or None if it changed meanwhile."""
+async def async_read_rows(runtime: Runtime, algorithm_version: int) -> Rows:
+    """The rows of the published run; only the caller publishes runs."""
     run_id = await runtime.async_query(_published)
     rows = Rows(run_id, algorithm_version)
     limit = runtime.params.eval_page_rows
@@ -212,7 +212,7 @@ async def async_read_rows(runtime: Runtime, algorithm_version: int) -> Rows | No
                                 or {}) for r in page]  # fmt: skip
             if len(page) < limit:
                 break
-    return rows if await runtime.async_query(_published) == run_id else None
+    return rows
 
 
 # ---------------------------------------------------------------- wallbox
