@@ -316,6 +316,7 @@ class _Node:
     limits: Band = (-INF, INF)  # points taken from the battery
     wallbox: Band | None = None
     extra: list[Item] = field(default_factory=list)  # charges inside a trip
+    reported: float = 0.0  # points that public charges inside can have added
     possible: bool = False  # ENE-25.3 inside the trip
     assumed: bool = False
     no_value: str | None = None  # reason why a charge has no point value
@@ -405,8 +406,13 @@ class _Builder:
         standby = self.p.standby_max * _hours(lo, hi)
         return (standby + self._climate(watch)) / self.point
 
-    def _gaps(self, watch: Mapping[str, Any] | None) -> tuple[bool, bool]:
-        """Whether a charge is possible, or only assumed absent (25.2, 25.3)."""
+    def _gaps(
+        self, watch: Mapping[str, Any] | None, reported: float = 0.0
+    ) -> tuple[bool, bool]:
+        """Whether a charge is possible, or only assumed absent (25.2, 25.3).
+
+        `reported` is the rise that a public charge explains (25.5).
+        """
         possible = assumed = False
         for lo, hi, before, after, soc_before, soc_after in (watch or {}).get(
             "gaps", ()
@@ -416,13 +422,18 @@ class _Builder:
                 and after is not True
                 and soc_before is not None
                 and soc_after is not None
-                and soc_after <= soc_before
+                and soc_after <= soc_before + reported
             ):
                 assumed = True
             else:
                 possible = True
                 self.gaps.append((lo, hi))
         return possible, assumed
+
+    def watch_trip(self, node: _Node) -> None:
+        """Possible charges inside a trip, once its public charges are known."""
+        possible, node.assumed = self._gaps(node.row.energy.get("trip"), node.reported)
+        node.possible |= possible
 
     def watch_tail(self, node: _Node) -> None:
         """Possible charges after the newest trip or charge, for ENE-30.7."""
@@ -439,7 +450,6 @@ class _Builder:
             hi += self._standing(row.start_lo, row.end_hi, e.get("trip"))
         node = _Node(kind, row, row.start_lo, row.start_hi, row.end_lo, row.end_hi, km)
         node.limits = (-p.trip_recovery_max * km / self.point, hi)
-        node.possible, node.assumed = self._gaps(e.get("trip"))
         departure = e.get("departure") or {}
         if (soc := departure.get("soc")) is not None:
             at, q = soc
@@ -561,6 +571,7 @@ class _Builder:
             trips[0].extra.append(
                 Item(CHARGE, -float(gain + stops), -max(0.0, gain - stops))
             )
+            trips[0].reported += gain + stops
             return True
         for n in trips:
             n.possible = True
@@ -748,6 +759,8 @@ class Vehicle:
             (c, builder.public(c, [*trips, *charges]))
             for c in mine if c.kind == "imported_public"
         ]  # fmt: skip
+        for n in trips:
+            builder.watch_trip(n)
         for before, n in zip(self._nodes, self._nodes[1:], strict=False):
             if n.kind == CHARGE:
                 builder.charge_start(n, before)

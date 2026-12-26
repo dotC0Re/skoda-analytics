@@ -1021,6 +1021,30 @@ def test_public_charge(gain, stops, own, lo, hi, reason, charges) -> None:
     assert left == charges and (own is None or v.total().charging.value is not None)
 
 
+@pytest.mark.parametrize(
+    ("after", "stops", "reason"),
+    [
+        (55, None, "charge_bridged"),
+        (71, None, "charge_bridged"),
+        (72, None, "charging_possible"),
+        (72, 2, "charge_bridged"),
+        (73, 2, "charging_possible"),
+    ],
+)
+def test_public_charge_explains_the_rise(after, stops, reason) -> None:
+    """T-ENE-07: ENE-25.3, 25.5: a trip that ends with a higher SoC than it
+    began, up to the reported 30 points and one per stop."""
+    log = Log()
+    log.trip(0, 300, 200, 40, after, kind="app", source="myskoda", chain="myskoda",
+             trip={"gaps": [[us(0), us(300), None, None, 40, after]]})  # fmt: skip
+    assert log.vehicle().trips[1].reason == "charging_possible"
+    log.charge(300, 300, None, None, None, kind="imported_public", gain=30,
+               stops=stops, start_lo=0.0, peak=None)  # fmt: skip
+    trip = log.vehicle().trips[1]
+    assert trip.reason == reason and trip.value is None
+    assert (trip.hi is None) == (reason == "charging_possible")
+
+
 def test_two_public_stops_one_recorded() -> None:
     """T-ENE-07: ENE-25.5: a recorded stop does not hide the other one."""
     log = Log()
