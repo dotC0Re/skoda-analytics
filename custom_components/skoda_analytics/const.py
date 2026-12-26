@@ -33,7 +33,7 @@ CONF_HISTORY_LOCATION: Final = "history_location"  # HIS-07, needs location
 
 @dataclass(frozen=True, slots=True)
 class Params:
-    """Operation parameters PAR-01 to PAR-47 in seconds, items or bytes.
+    """Operation parameters PAR-01 to PAR-50 in seconds, items or bytes.
 
     PAR-30 to PAR-43 are the rule parameters of `segments.py` and `charging.py`.
     """
@@ -69,6 +69,7 @@ class Params:
     eval_debounce: float = 60.0  # PAR-44
     eval_page_rows: int = 5_000  # PAR-45
     eval_interval: float = 900.0  # PAR-47
+    api_page_days: int = 31  # PAR-50
 
 
 DEFAULT_PARAMS: Final = Params()

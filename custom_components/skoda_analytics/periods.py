@@ -141,6 +141,34 @@ def compute_periods(
     return PeriodResult(tz.key, periods, _utc(next_rollover))
 
 
+def split_period(
+    granularity: str, start: int, end: int, tz: ZoneInfo
+) -> list[tuple[int, int]]:
+    """The periods of a finer granularity inside [start, end), ascending."""
+    parts = []
+    while start < end:
+        parts.append(period_bounds(granularity, start, tz))
+        start = parts[-1][1]
+    return parts
+
+
+def compute_windows(
+    segments: Sequence[PublishedSegment],
+    evidence_us: Sequence[int],
+    windows: Sequence[tuple[int, int]],
+) -> list[PeriodValue]:
+    """The values of any windows, by the same rules as :func:`compute_periods`."""
+    values = []
+    for window in windows:
+        acc = _Acc()
+        for seg in segments:
+            acc.add(seg, *window)
+        values.append(
+            acc.value(window, acc.allocated > 0 or _any_between(evidence_us, *window))
+        )
+    return values
+
+
 class _Acc:
     """Sums of one period; allocation by the upper start bound (STA-01, F-28)."""
 

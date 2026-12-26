@@ -1,0 +1,491 @@
+"""Read functions of the interface (LOG-05): published rows as plain values.
+
+Every function runs as one read job in the writer thread (D-33) and returns
+JSON-ready values: times in µs UTC, distances in the unit of the newest
+segment, `None` for a missing value, never 0. Periods, allocation and evidence
+follow ANA-07 (`periods.py`), so the numbers equal those of the sensors.
+Evidence, row and binding IDs never leave this module (LOG-04).
+"""
+
+from __future__ import annotations
+
+import json
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from hashlib import blake2b
+from typing import TYPE_CHECKING, Any, Final
+
+from . import segments
+from .charging import ChargeFlag
+from .evaluation import config_hash
+from .evidence import mileage_evidence, read_bindings
+from .periods import (
+    PeriodValue,
+    PublishedSegment,
+    compute_windows,
+    period_bounds,
+    split_period,
+)
+
+if TYPE_CHECKING:
+    from zoneinfo import ZoneInfo
+
+    from .db import Database
+
+GRANULARITIES: Final = ("week", "month", "year")
+MOVEMENT: Final = (segments.CANDIDATE_TRIP, segments.COMBINED_SEGMENT)
+
+TRIP_MARKS: Final = {
+    "coverage_gap": segments.COVERAGE_GAP,
+    "reconstructed": segments.RECONSTRUCTED,
+    "contains_stops": segments.CONTAINS_STOPS,
+    "charging_conflict": segments.CHARGING_CONFLICT,
+}
+CHARGE_MARKS: Final = {
+    "coverage_gap": ChargeFlag.COVERAGE_GAP,
+    "reconstructed": ChargeFlag.RECONSTRUCTED,
+    "interrupted": ChargeFlag.INTERRUPTED,
+    "mixed_type": ChargeFlag.MIXED_TYPE,
+    "charging_conflict": ChargeFlag.CHARGING_CONFLICT,
+}
+
+# Begin (allocation) and end of an item, which decide its days (LOG-05).
+_TRIP_END: Final = "max(start_hi, coalesce(end_lo, end_hi, start_hi))"
+_CHARGE_BEGIN: Final = "coalesce(start_hi, start_lo, end_lo, end_hi)"
+_CHARGE_END: Final = f"max({_CHARGE_BEGIN}, coalesce(end_lo, end_hi, {_CHARGE_BEGIN}))"
+
+
+class ReadError(Exception):
+    """A request that cannot be answered; `code` is an error code of LOG-04."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True, slots=True)
+class Context:
+    """What every read job needs besides the database."""
+
+    token: bytes  # random per runtime start (D-47)
+    tz: ZoneInfo
+    now: int
+
+    def digest(self, *parts: Any) -> str:
+        """An opaque, keyed hash: revisions and row keys."""
+        text = "\x1f".join(repr(p) for p in parts).encode()
+        return blake2b(text, key=self.token, digest_size=12).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class Request:
+    """A checked request for one period of one vehicle."""
+
+    vehicle: str
+    granularity: str
+    day: date
+    revision: str | None = None
+    cursor: date | None = None
+
+    def bounds(self, tz: ZoneInfo) -> tuple[int, int]:
+        """The period [start, end) that contains the requested day."""
+        noon = datetime(self.day.year, self.day.month, self.day.day, 12, tzinfo=tz)
+        return period_bounds(self.granularity, _us(noon), tz)
+
+
+def _us(at: datetime) -> int:
+    return (at - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)
+
+
+def _date(at_us: int, tz: ZoneInfo) -> str:
+    at = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=at_us)
+    return at.astimezone(tz).date().isoformat()
+
+
+def _dicts(db: Database, sql: str, args: dict[str, Any]) -> list[dict[str, Any]]:
+    cursor = db.conn.execute(sql, args)
+    names = [c[0] for c in cursor.description]
+    return [dict(zip(names, row, strict=True)) for row in cursor]
+
+
+# ----------------------------------------------------------- published state
+
+
+def _head(db: Database, ctx: Context) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Revision and time of publication, and the published run."""
+    row = db.conn.execute(
+        "SELECT run_id, published_at, config_hash, counts FROM eval_run WHERE run_id"
+        " = (SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'eval_published_run')"
+    ).fetchone()
+    run_id, published_at, chash, counts = row or (0, None, None, "{}")
+    head = {
+        "revision": ctx.digest("revision", run_id, ctx.tz.key),
+        "published_at": published_at,
+    }
+    return head, {"config_hash": chash, "counts": json.loads(counts)}
+
+
+def read_head(db: Database, ctx: Context) -> dict[str, Any]:
+    """The database part of `info`."""
+    return _head(db, ctx)[0]
+
+
+def _unit(db: Database, vehicle: str) -> str | None:
+    """The unit of the newest segment, as the sensors use it (ANA-06)."""
+    row = db.conn.execute(
+        "SELECT unit FROM segment WHERE vehicle_id = ?"
+        " ORDER BY start_hi DESC, segment_id DESC LIMIT 1",
+        (vehicle,),
+    ).fetchone()
+    return row[0] if row else None
+
+
+# --------------------------------------------------------------------- rows
+
+
+def _trips(
+    db: Database, ctx: Context, vehicle: str, where: str, **args: Any
+) -> list[dict[str, Any]]:
+    rows = _dicts(
+        db,
+        "SELECT unit, chain, odo_start, odo_end, class, state, source, start_lo,"
+        " start_hi, start_basis, end_lo, end_hi, end_basis, soc_start, soc_end,"
+        f" flags, {_TRIP_END} AS until FROM segment"
+        f" WHERE vehicle_id = :vehicle AND {where} ORDER BY start_hi, odo_start",
+        {"vehicle": vehicle, **args},
+    )
+    for r in rows:
+        r["key"] = ctx.digest(
+            "trip", vehicle, r["unit"], r.pop("chain"), r["odo_start"]
+        )
+        r["distance"] = round(r.pop("odo_end") - r.pop("odo_start"), 3)
+        r["begin"] = r["start_hi"]
+        _finish(r, TRIP_MARKS)
+    return rows
+
+
+def _charges(
+    db: Database, ctx: Context, vehicle: str, where: str, **args: Any
+) -> list[dict[str, Any]]:
+    rows = _dicts(
+        db,
+        "SELECT evidence_key, kind, state, site, charge_type, start_lo, start_hi,"
+        " start_basis, end_lo, end_hi, end_basis, soc_start, soc_end, soc_gain,"
+        f" stop_count, peak_power_kw, flags, {_CHARGE_BEGIN} AS begin,"
+        f" {_CHARGE_END} AS until FROM charging_segment"
+        f" WHERE vehicle_id = :vehicle AND {where} ORDER BY begin, evidence_key",
+        {"vehicle": vehicle, **args},
+    )
+    for r in rows:
+        r["key"] = ctx.digest("charge", vehicle, r.pop("evidence_key"))
+        _finish(r, CHARGE_MARKS)
+    return rows
+
+
+def _finish(row: dict[str, Any], marks: dict[str, int]) -> None:
+    flags = row.pop("flags")
+    row["marks"] = [name for name, bit in marks.items() if flags & bit]
+    for side in ("start", "end"):
+        row[side] = {k: row.pop(f"{side}_{k}") for k in ("lo", "hi", "basis")}
+
+
+def _public(row: dict[str, Any]) -> dict[str, Any]:
+    """A row without the helper fields for its days."""
+    return {k: v for k, v in row.items() if k not in ("begin", "until", "unit")}
+
+
+def _strip(row: dict[str, Any]) -> dict[str, Any]:
+    """The part of a row that the day strip draws."""
+    kept = {k: row[k] for k in ("key", "state", "start", "end")}
+    if "class" in row:
+        return {"type": "trip", "class": row["class"], **kept}
+    return {"type": "charge", **kept}
+
+
+# ------------------------------------------------------------------ periods
+
+
+def _values(
+    db: Database,
+    vehicle: str,
+    trips: list[dict[str, Any]],
+    windows: list[tuple[int, int]],
+    now: int,
+) -> list[PeriodValue]:
+    """The quantities of ANA-07 for any windows; evidence only where needed."""
+    begins = sorted(t["begin"] for t in trips)
+    empty = [
+        (start, end)
+        for start, end in windows
+        if start <= now and bisect_left(begins, start) == bisect_left(begins, end)
+    ]
+    _ever, evidence = mileage_evidence(db, vehicle, empty) if empty else (False, [])
+    published = [
+        PublishedSegment(
+            t["class"], t["source"], t["distance"], t["start"]["lo"], t["begin"]
+        )
+        for t in trips
+    ]
+    return compute_windows(published, evidence, windows)
+
+
+def _quantities(value: PeriodValue) -> dict[str, Any]:
+    return {
+        "known_distance": _round(value.known_distance),
+        "unexplained_distance": _round(value.unexplained_distance),
+        "detected_sections": value.detected_sections,
+        "uncertain_distance": _round(value.uncertain_distance),
+        "uncertain_sections": value.uncertain_sections,
+        "imported_distance": _round(value.imported_distance),
+    }
+
+
+def _round(value: float | None) -> float | None:
+    return None if value is None else round(value, 3)
+
+
+def _period(
+    db: Database, ctx: Context, req: Request, unit: str | None
+) -> dict[str, Any]:
+    """The period itself, its neighbours with data and rows in another unit."""
+    start, end = req.bounds(ctx.tz)
+    first, last = db.conn.execute(
+        "SELECT min(at), max(at) FROM ("
+        "SELECT min(start_hi) AS at FROM segment WHERE vehicle_id = :v UNION ALL"
+        " SELECT max(start_hi) FROM segment WHERE vehicle_id = :v UNION ALL"
+        f" SELECT min({_CHARGE_BEGIN}) FROM charging_segment WHERE vehicle_id = :v"
+        " UNION ALL"
+        f" SELECT max({_CHARGE_BEGIN}) FROM charging_segment WHERE vehicle_id = :v)",
+        {"v": req.vehicle},
+    ).fetchone()
+    (other,) = db.conn.execute(
+        "SELECT count(*) FROM segment WHERE vehicle_id = ? AND start_hi >= ?"
+        " AND start_hi < ? AND unit IS NOT ?",
+        (req.vehicle, start, end, unit),
+    ).fetchone()
+    return {
+        "granularity": req.granularity,
+        "start": start,
+        "end": end,
+        "earlier": _date(start - 1, ctx.tz)
+        if first is not None and first < start
+        else None,
+        "later": _date(end, ctx.tz) if end <= max(ctx.now, last or 0) else None,
+        "unit": unit,
+        "other_unit": other,
+    }
+
+
+def read_overview(db: Database, ctx: Context, req: Request) -> dict[str, Any]:
+    """`overview`: quantities, bars, charges and the last trip of a period."""
+    head, _run = _head(db, ctx)
+    unit = _unit(db, req.vehicle)
+    period = _period(db, ctx, req, unit)
+    start, end = period["start"], period["end"]
+    previous = period_bounds(req.granularity, start - 1, ctx.tz)
+    bars = split_period(
+        "month" if req.granularity == "year" else "day", start, end, ctx.tz
+    )
+    trips = _trips(
+        db,
+        ctx,
+        req.vehicle,
+        "unit = :unit AND start_hi >= :a AND start_hi < :b",
+        unit=unit,
+        a=previous[0],
+        b=end,
+    )
+    now, before, *parts = _values(
+        db, req.vehicle, trips, [(start, end), previous, *bars], ctx.now
+    )
+    charges, wallbox = db.conn.execute(
+        "SELECT count(*), coalesce(sum(site = 'wallbox'), 0) FROM charging_segment"
+        f" WHERE vehicle_id = ? AND {_CHARGE_BEGIN} >= ? AND {_CHARGE_BEGIN} < ?",
+        (req.vehicle, start, end),
+    ).fetchone()
+    last = _trips(
+        db,
+        ctx,
+        req.vehicle,
+        "segment_id = (SELECT segment_id FROM segment WHERE vehicle_id = :vehicle"
+        " AND unit = :unit AND class IN (:c1, :c2) AND state != 'open'"
+        " ORDER BY coalesce(end_hi, 0) DESC, segment_id LIMIT 1)",
+        unit=unit,
+        c1=MOVEMENT[0],
+        c2=MOVEMENT[1],
+    )
+    return {
+        **head,
+        "period": period,
+        "current": _quantities(now),
+        "previous": _quantities(before),
+        "bars": [
+            {"date": _date(w[0], ctx.tz), "distance": _round(v.known_distance)}
+            for w, v in zip(bars, parts, strict=True)
+        ],
+        "charges": charges,
+        "charges_wallbox": wallbox,
+        "last_trip": _public(last[0]) if last else None,
+    }
+
+
+class _Days:
+    """The items of one period by the days they belong to (LOG-05)."""
+
+    def __init__(self, windows: list[tuple[int, int]]) -> None:
+        self.windows = windows
+        self.starts = [w[0] for w in windows]
+        self.rows: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        self.items: dict[int, list[dict[str, Any]]] = defaultdict(list)
+
+    def add(self, row: dict[str, Any], as_row: bool) -> None:
+        """Add an item to its days, and as a row to the day it begins on."""
+        begin, until = row["begin"], row["until"]
+        first = bisect_right(self.starts, begin) - 1
+        # The end is exclusive: midnight itself does not reach the next day.
+        last = bisect_right(self.starts, max(begin, until - 1)) - 1
+        for day in range(max(first, 0), last + 1):
+            self.items[day].append(row)
+        if as_row and first >= 0 and begin < self.windows[-1][1]:
+            self.rows[first].append(row)
+
+
+def _page(
+    ctx: Context, req: Request, head: dict[str, Any], days: _Days, limit: int
+) -> tuple[list[tuple[int, str]], str | None]:
+    """The listed days of one page, newest first, and the next cursor."""
+    if req.cursor is not None and req.revision != head["revision"]:
+        raise ReadError("revision_changed")
+    listed = [
+        (i, _date(days.windows[i][0], ctx.tz)) for i in sorted(days.items, reverse=True)
+    ]
+    if req.cursor is not None:
+        listed = [d for d in listed if d[1] < req.cursor.isoformat()]
+    page = listed[:limit]
+    return page, page[-1][1] if len(listed) > limit else None
+
+
+def read_trips(db: Database, ctx: Context, req: Request, limit: int) -> dict[str, Any]:
+    """`trips`: whole days with their distance, rows and strip."""
+    head, _run = _head(db, ctx)
+    unit = _unit(db, req.vehicle)
+    period = _period(db, ctx, req, unit)
+    start, end = period["start"], period["end"]
+    trips = _trips(
+        db,
+        ctx,
+        req.vehicle,
+        f"unit = :unit AND start_hi < :b AND {_TRIP_END} >= :a",
+        unit=unit,
+        a=start,
+        b=end,
+    )
+    charges = _charges(
+        db,
+        ctx,
+        req.vehicle,
+        f"{_CHARGE_BEGIN} < :b AND {_CHARGE_END} >= :a",
+        a=start,
+        b=end,
+    )
+    days = _Days(split_period("day", start, end, ctx.tz))
+    for row in trips:
+        days.add(row, True)
+    for row in charges:
+        days.add(row, False)
+    page, cursor = _page(ctx, req, head, days, limit)
+    values = _values(
+        db, req.vehicle, trips, [days.windows[i] for i, _ in page], ctx.now
+    )
+    return {
+        **head,
+        "period": period,
+        "days": [
+            {
+                "date": day,
+                "start": days.windows[i][0],
+                "end": days.windows[i][1],
+                "distance": _round(value.known_distance),
+                "rows": [_public(r) for r in reversed(days.rows[i])],
+                "strip": [_strip(r) for r in days.items[i]],
+            }
+            for (i, day), value in zip(page, values, strict=True)
+        ],
+        "cursor": cursor,
+    }
+
+
+def read_charges(
+    db: Database, ctx: Context, req: Request, limit: int
+) -> dict[str, Any]:
+    """`charges`: whole days with the charges that begin on them."""
+    head, _run = _head(db, ctx)
+    period = _period(db, ctx, req, _unit(db, req.vehicle))
+    start, end = period["start"], period["end"]
+    days = _Days(split_period("day", start, end, ctx.tz))
+    for row in _charges(
+        db,
+        ctx,
+        req.vehicle,
+        f"{_CHARGE_BEGIN} >= :a AND {_CHARGE_BEGIN} < :b",
+        a=start,
+        b=end,
+    ):
+        days.add({**row, "until": row["begin"]}, True)
+    page, cursor = _page(ctx, req, head, days, limit)
+    return {
+        **head,
+        "period": period,
+        "days": [
+            {"date": day, "rows": [_public(r) for r in reversed(days.rows[i])]}
+            for i, day in page
+        ],
+        "cursor": cursor,
+    }
+
+
+# ------------------------------------------------------------- data quality
+
+RATES: Final = ("recall", "precision", "start_inside", "end_inside")
+
+
+def read_quality(db: Database, ctx: Context, vehicle: str) -> dict[str, Any]:
+    """The database part of `quality`."""
+    head, run = _head(db, ctx)
+    findings = _dicts(
+        db,
+        "SELECT kind, state, vehicle_id IS NULL AS installation, count(*) AS count,"
+        " max(coalesce(at_hi, at_lo)) AS newest FROM finding"
+        " WHERE vehicle_id = :vehicle OR vehicle_id IS NULL"
+        " GROUP BY 3, 1, 2 ORDER BY 3, 1, 2",
+        {"vehicle": vehicle},
+    )
+    for f in findings:
+        f["installation"] = bool(f["installation"])
+    (sessions,) = db.conn.execute(
+        "SELECT count(*) FROM wallbox_session WHERE link != 'linked'"
+    ).fetchone()
+    (imported,) = db.conn.execute(
+        "SELECT max(finished_at) FROM import_run WHERE kind = 'myskoda_trips'"
+        " AND vehicle_id = ? AND status IN ('done', 'partial')",
+        (vehicle,),
+    ).fetchone()
+    return {
+        **head,
+        "findings": findings,
+        "unassigned_sessions": sessions,
+        "rates": _rates(read_bindings(db), run, vehicle),
+        "last_import": imported,
+    }
+
+
+def _rates(bindings: Any, run: dict[str, Any], vehicle: str) -> dict[str, Any] | None:
+    """TRP-14 rates; the run numbers the vehicles by their sorted IDs (D-43)."""
+    vehicles = sorted({b.vehicle_id for b in bindings if b.vehicle_id})
+    if vehicle not in vehicles or run["config_hash"] != config_hash(bindings):
+        return None
+    prefix = f"vehicle_{vehicles.index(vehicle) + 1}.validation."
+    rates = {name: run["counts"].get(prefix + name) for name in RATES}
+    return rates if any(v is not None for v in rates.values()) else None

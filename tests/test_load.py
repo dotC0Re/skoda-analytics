@@ -1,4 +1,4 @@
-"""Load test T-TRP-08: a full rebuild of a synthetic year (ANA-05, QAS-03).
+"""Load tests T-TRP-08 and T-LOG-08 on a synthetic year (ANA-05, QAS-03, LOG-05).
 
 Not part of the default run (marker `load`); run it with
 `scripts/check.ps1 -m load -s` before a release.
@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import resource
 import time
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -16,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.skoda_analytics import backup, evaluation, evidence
+from custom_components.skoda_analytics import api, backup, evaluation, evidence
 from custom_components.skoda_analytics.const import CONF_WALLBOX, DOMAIN
 from custom_components.skoda_analytics.runtime import db_path
 
@@ -136,6 +137,46 @@ async def test_rebuild_of_a_year(
         f" publication {max(publications):.1f} s, segments {segments},"
         f" charging {charges}"
     )
+    await _measure_api(hass, runtime, mileage)
     for vehicle_id, distance, _count in segments:
         # the burst adds one implausible jump to vehicle A, nothing else
         assert distance >= driven[vehicle_id]
+
+
+async def _measure_api(hass: HomeAssistant, runtime: Any, mileage: str) -> None:
+    """T-LOG-08: every read job within PAR-51 while observations are written."""
+    hub = hass.data[api._HUB]
+    (newest,) = await runtime.async_query(
+        lambda db: db.conn.execute("SELECT max(start_hi) FROM segment").fetchone()
+    )
+    day = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=newest, days=-40)
+    jobs: list[float] = []
+    query = runtime.async_query
+
+    async def timed(fn: Any, **kwargs: Any) -> Any:
+        def job(db: Any) -> Any:
+            begin = time.monotonic()
+            result = fn(db)
+            jobs.append(time.monotonic() - begin)
+            return result
+
+        return await query(job, **kwargs)
+
+    runtime.async_query = timed
+    results = {}
+    lists = ("overview", "trips", "charges")
+    requests = [(n, g) for n in lists for g in ("month", "year")]
+    for name, granularity in [("info", ""), ("quality", ""), *requests]:
+        for value in range(20):
+            hass.states.async_set(mileage, str(30_000 + value))
+        message = {"vehicle": "vehicle-synthetic-a"}
+        if granularity:
+            message |= {"granularity": granularity, "date": day.date().isoformat()}
+        answer = await api.COMMANDS[name][0](hass, hub, message)
+        results[f"{name} {granularity}".strip()] = round(jobs[-1] * 1000)
+        if name == "trips":
+            assert answer["days"]
+    del runtime.async_query
+    print(f"\nT-LOG-08: read jobs in ms {results}")  # noqa: T201
+    assert max(jobs) <= 0.25, results  # PAR-51
+    assert runtime.writer.status.lost == 0 and runtime.monitor.error_reason is None

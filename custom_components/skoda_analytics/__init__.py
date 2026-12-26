@@ -1,4 +1,4 @@
-"""Škoda Analytics: passive recorder for Škoda vehicles (Recorder 0.1).
+"""Škoda Analytics: passive recorder and analytics for Škoda vehicles.
 
 The hub config entry owns the data set, the writer and the runtime object;
 vehicles are config subentries (ARC-02, ARC-03).
@@ -10,13 +10,16 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from . import const
+from . import api, const, panel
 from .const import CONF_HISTORY_LOCATION, DOMAIN
 from .runtime import Runtime, self_check
 
 PLATFORMS = [Platform.SENSOR]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 type SkodaAnalyticsConfigEntry = ConfigEntry[Runtime]
 
@@ -46,6 +49,12 @@ def _signature(entry: ConfigEntry) -> tuple:
     )
 
 
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the read API once; it answers `not_loaded` without a hub."""
+    api.async_setup(hass)
+    return True
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: SkodaAnalyticsConfigEntry
 ) -> bool:
@@ -63,6 +72,8 @@ async def async_setup_entry(
     await runtime.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    entry.async_on_unload(api.async_attach(hass, runtime))
+    await panel.async_register(hass, runtime.version)
     return True
 
 
@@ -80,4 +91,13 @@ async def async_unload_entry(
     """Unload the hub: stop accepting, flush, close the session (WRT-06)."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     await entry.runtime_data.async_stop()
+    if entry.disabled_by:  # a reload keeps the page open (LOG-06)
+        panel.async_remove(hass)
     return unloaded
+
+
+async def async_remove_entry(
+    hass: HomeAssistant, entry: SkodaAnalyticsConfigEntry
+) -> None:
+    """Remove the page with the hub; the data set stays (SEC-04)."""
+    panel.async_remove(hass)

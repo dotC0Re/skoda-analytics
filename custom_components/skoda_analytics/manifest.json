@@ -1,7 +1,15 @@
 {
   "domain": "skoda_analytics",
   "name": "Škoda Analytics",
-  "after_dependencies": ["file_upload", "recorder", "skoda"],
+  "after_dependencies": [
+    "file_upload",
+    "frontend",
+    "http",
+    "panel_custom",
+    "recorder",
+    "skoda",
+    "websocket_api"
+  ],
   "categories": ["vehicles_transport.cars_evs"],
   "codeowners": ["@dotC0Re"],
   "config_flow": true,

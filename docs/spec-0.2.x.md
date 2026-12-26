@@ -6,7 +6,7 @@
 | **Date** | 2026-12-26 |
 | **Refines** | LOG-01 (areas overview, trips, charging, data quality), SEC-05 (read part), T-LOG-03 and the read part of T-LOG-04 of `specification.md` 3.3 |
 | **Release** | 0.2.1: first interface; no schema change |
-| **Status** | Draft, waiting for the owner's approval. Binding for stage B of the roadmap once approved. Where this document and `specification.md` differ, this document wins for 0.2.x, and the difference is listed in section 9. |
+| **Status** | Approved by the owner on 2026-12-26 with the decisions F-33 to F-36. Binding for stage B of the roadmap. Where this document and `specification.md` differ, this document wins for 0.2.x, and the difference is listed in section 9. |
 
 Stage B shows what release 0.2.0 has evaluated: trips, charging and data
 quality on one page of the Home Assistant sidebar. It reads only published
@@ -30,7 +30,7 @@ continue the LOG numbering; tests continue the T-LOG numbering.
 | ID | Question | Decision (2026-12-26) | Affects |
 |---|---|---|---|
 | F-33 | Panel or card (LOG-01)? | A page of its own in the sidebar, built after the draft | LOG-06 |
-| F-34 | Who sees it? | Administrators only for now; other users with the permissions of 0.4 (to be confirmed with this document) | LOG-04, LOG-06 |
+| F-34 | Who sees it? | Administrators only for now; other users with the permissions of 0.4 | LOG-04, LOG-06 |
 | F-35 | Languages | Code and base language English, localized to German; every text exists in both languages | LOG-07 |
 | F-36 | Style of the texts | Simple and compact: labels instead of sentences, without a second meaning | LOG-07 |
 
@@ -68,11 +68,11 @@ continue the LOG numbering; tests continue the T-LOG numbering.
 | `quality` | vehicle | Live state; source status and age of the newest report of the core roles; wallbox connection; active repair issues; findings; unassigned wallbox sessions; TRP-14 rates; last MyŠkoda import |
 | `subscribe` | – | The live state at once and after every real change, and a notice of every publication |
 
-- **Live state** comes from memory, never from the database: hub loaded or not, recording status, pause (a field of its own, because `degraded` hides it), view state. `info`, `quality` and `subscribe` therefore answer during a pause and after a writer error; their database part is then `null` with the reason `paused`, `no_writer` or `timeout`.
+- **Live state** comes from memory, never from the database: hub loaded or not, recording status, pause (a field of its own, because `degraded` hides it), view state, time zone. `info`, `quality` and `subscribe` therefore answer during a pause and after a writer error; their database part is then `null` with the reason `paused`, `no_writer` or `timeout`.
 - **Subscription:** held per connection at the level of the integration, not of the hub, so that it survives a reload of the hub; while the hub is not set up the state is "not loaded". Events contain neither rows nor a revision. Equal states are not sent twice.
 - **Same numbers as the sensors:** periods, allocation, uncertainty and evidence follow ANA-07 and use `periods.py`. Only segments in the unit of the newest segment count, as in the sensors; every response names this `unit`, and the number of segments of the period in another unit is given as `other_unit`. The sum of the day distances equals the known distance of the period.
 - **Allocation:** a trip belongs to the local day of `start_hi`; a charge to the day of the first known bound of `start_hi`, `start_lo`, `end_lo`, `end_hi` (as in the evaluation).
-- **Day record:** `date`, `distance` (known distance; `null` without evidence, 0 with evidence and no movement), `rows` (what begins on this day) and in `trips` also `strip`: the segments and charges whose days include this one.
+- **Day record:** `date`, `rows` (what begins on this day) and in `trips` also the bounds of the day, `distance` (known distance; `null` without evidence, 0 with evidence and no movement) and `strip`: the segments and charges whose days include this one.
 - **Days of an item:** from the day it is allocated to until the day of its end, that is `end_lo`, or `end_hi` if `end_lo` is unknown; never before the first day. An earlier `start_lo` or a later `end_hi` adds no day: parked days before a trip without a departure report, and the days after a charge without a known end, are not listed because of it. A day is listed if it has rows or strip items.
 - **Pages** hold at most `PAR-50 api_page_days` listed days and never split a day. The cursor is the date of the last day of the page.
 - **Row of a trip:** `key`, `class`, `state`, `source`, `distance`, start and end (each `lo`, `hi`, `basis`), `soc_start`, `soc_end`, and the marks `coverage_gap`, `reconstructed`, `contains_stops`, `charging_conflict`.
@@ -142,7 +142,7 @@ continue the LOG numbering; tests continue the T-LOG numbering.
 | ID | Name | Value | Reason |
 |---|---|---|---|
 | PAR-50 | `api_page_days` | 31 days | A week and a month fit on one page; a year loads in at most twelve |
-| PAR-51 | `api_job_max` | 250 ms | Provisional: longest time one read job may occupy the writer with the synthetic year of T-TRP-08; measured in T-LOG-08 |
+| PAR-51 | `api_job_max` | 250 ms | Longest time one read job may occupy the writer; measured on 2026-12-26 with the synthetic year of T-TRP-08: at most 11 ms (T-LOG-08) |
 
 ## 6 Tests
 

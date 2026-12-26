@@ -81,6 +81,14 @@ def tested_version(version: str = HA_VERSION) -> bool:
     return ".".join(version.split(".")[:2]) in TESTED_MINOR_VERSIONS
 
 
+class NoWriter(RuntimeError):
+    """The writer is not active; nothing can be read."""
+
+
+class WriterPaused(RuntimeError):
+    """A confirmed backup pause, for a caller that does not wait for its end."""
+
+
 class Runtime:
     """Created with the setup of the hub, ends with its unload (ARC-03)."""
 
@@ -410,16 +418,22 @@ class Runtime:
             self.writer.submit(AddGap(cause, binding_id, start_at, end_at, None))
 
     # -- queries -----------------------------------------------------------
-    async def async_query(self, fn: Callable[[Database], Any], wait: float = 30) -> Any:
+    async def async_query(
+        self,
+        fn: Callable[[Database], Any],
+        wait: float = 30,
+        patient: bool = True,
+    ) -> Any:
         """Run a read-only query in the writer thread (DBS-09).
 
         `wait` counts only while the writer is not paused: jobs wait during a
         confirmed backup pause (BAK-02, ANA-05), which `backup_pause_max`
-        bounds. A job that timed out before it started never runs.
+        bounds. A job that timed out before it started never runs. A caller
+        that is not `patient` gets `WriterPaused` instead of waiting (LOG-04).
         """
         writer = self.writer
         if writer is None or not writer.is_alive() or self.fatal:
-            raise RuntimeError("no active writer")
+            raise NoWriter("no active writer")
         loop = self.hass.loop
         future: asyncio.Future = loop.create_future()
         expired = threading.Event()
@@ -438,9 +452,19 @@ class Runtime:
 
         writer.query(run, done)
         deadline = loop.time() + wait
+        stopped = False
         while not future.done():
             if writer.paused.is_set():
+                if not patient:
+                    expired.set()
+                    future.cancel()
+                    raise WriterPaused
                 deadline = loop.time() + wait
+            if stopped and not future.done():
+                future.cancel()
+                raise NoWriter("the writer stopped")
+            # One more round: the writer may have answered before it stopped.
+            stopped = not writer.is_alive()
             remaining = deadline - loop.time()
             if remaining <= 0:
                 expired.set()
