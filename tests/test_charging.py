@@ -3,6 +3,7 @@ T-TRP-04 SoC part; TRP-10 to TRP-12). Pure module, synthetic data only."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from itertools import count
 
 from custom_components.skoda_analytics.charging import (
@@ -189,9 +190,16 @@ def test_wallbox_session_survives_silence_while_charging():
 
 
 def test_interruption_merge_rule():
-    short = ["charging", "charging_interrupted", "charging"]
+    # A failed poll before the first run is no gap between the runs.
+    short = ["unavailable", "charging", "charging_interrupted", "charging"]
     (seg,) = run([vehicle(states=short)]).segments
-    assert seg.flags & ChargeFlag.INTERRUPTED
+    assert (
+        seg.flags & ChargeFlag.INTERRUPTED and not seg.flags & ChargeFlag.COVERAGE_GAP
+    )
+    # The cable alone: on is connected, off is disconnected.
+    for cable, n in (("on", 1), ("off", 2)):
+        v = vehicle(states=["charging", None, "charging"], cable=[None, cable])
+        assert len(run([v]).segments) == n
     # Longer than charge_merge_gap: two segments.
     long = ["charging"] + ["charging_interrupted"] * 7 + ["charging"]
     assert len(run([vehicle(states=long)]).segments) == 2
@@ -259,6 +267,12 @@ def test_unplugging_inside_restart_stays_unknown():
     (sess,) = run([], WallboxInput(status=series(status))).sessions
     assert sess.disconnected_at is None and sess.end_hi == at(5)
     assert sess.connected_at == at(1)
+    # The first value after a restart: unplugged some time before it.
+    restart = series(["charging", "charging"]) + series(
+        ["disconnected"], start=2, session=2
+    )
+    (sess,) = run([], WallboxInput(status=restart)).sessions
+    assert sess.disconnected_at is None and sess.end_hi == at(2)
 
 
 def test_idle_power_report_is_no_plug_in():
@@ -279,6 +293,12 @@ def test_session_energy_reset_marks_plug_in():
     )
     (sess,) = run([], wb).sessions
     assert sess.connected_at == at(1)
+    # The reset is timed only if the values are at most 20 min apart (TRP-07).
+    for early, connected in ((0, at(1)), (1, None)):
+        old, *rest = wb.session_energy
+        old = replace(old, t=at(1) - 20 * MINUTE_US - early)
+        late = replace(wb, session_energy=(old, *rest))
+        assert run([], late).sessions[0].connected_at == connected
 
 
 def test_two_vehicles_ambiguous_and_guest_unlinked():

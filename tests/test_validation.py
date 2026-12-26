@@ -5,6 +5,10 @@ All data is synthetic: hand-made sections and app trips in km.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
+import pytest
+
 from custom_components.skoda_analytics.charging import PublicStop
 from custom_components.skoda_analytics.segments import (
     CANDIDATE_TRIP,
@@ -111,7 +115,7 @@ def test_ambiguous_and_conservative_links() -> None:
         trip(4, 300, 310, at(20) - 5 * MINUTE, at(21) - 3 * MINUTE),
         trip(5, 310, 320, at(22) - 5 * MINUTE, at(23) - 3 * MINUTE),
         trip(6, 400, 410, at(30) - 5 * MINUTE, at(31) - 3 * MINUTE, inconsistent=1),
-        trip(7, 500, 510, at(40) + MINUTE // 2, at(41) - 3 * MINUTE),
+        trip(7, 500, 510, at(40) + MINUTE // 2, at(41) - 11 * MINUTE),
     ]
     result = link(V, [combined, late, f, g, k, near], trips, now=at(100))
     c2, late2, f2, g2, k2, near2 = result.segments
@@ -122,6 +126,8 @@ def test_ambiguous_and_conservative_links() -> None:
     assert c2 == combined
     # App start after the own start interval: finding, start kept, end narrowed.
     assert (outside.kind, outside.keys) == (AMBIGUOUS_LINK, ("i:3",))
+    app = at(10) + 5 * MINUTE
+    assert (outside.at_lo, outside.at_hi) == (app, app + MINUTE)
     assert bounds(late2)[:3] == bounds(late)[:3] and late2.end_basis == MYSKODA
     # A 1 km overlap is quantization: no ambiguity, both trips narrow.
     assert Link((V, "km", "", 300.0), 5, 1.0) in result.links
@@ -131,6 +137,8 @@ def test_ambiguous_and_conservative_links() -> None:
     # A start less than a minute after the own interval is a clock offset
     # (F-31): narrowed to the tolerated part, no finding.
     assert bounds(near2)[:3] == (at(40) - MINUTE // 2, at(40), MYSKODA)
+    # The app minute ends where the own end interval begins: no common time.
+    assert bounds(near2)[3:] == (at(41) - 10 * MINUTE, at(41) - 9 * MINUTE)
     assert result.imported == ()
 
 
@@ -140,6 +148,11 @@ def test_partial_coverage_and_time_flags() -> None:
     result = link(V, [own], [t], now=at(2))
     [(seg, soc)] = result.imported
     assert (seg.odo_start, seg.odo_end, seg.state) == (990, 1000, "provisional")
+    assert seg.flags == 0  # travel time equal to the driving time: no stops
+    # Consolidated from `consolidate_after` after the end on (TRP-09).
+    settled = seg.end_hi + 24 * HOUR
+    for now, state in ((settled - 1, "provisional"), (settled, CONSOLIDATED)):
+        assert link(V, [own], [t], now=now).imported[0][0].state == state
     # Ambiguous local start time: open over the hour; the end is not reached.
     assert bounds(seg) == (at(0), at(2) + MINUTE, OPEN, at(1), at(2) + MINUTE)
     assert soc == {"soc_start": 60, "soc_end": None, "soc_after": None}
@@ -164,6 +177,8 @@ def test_validation_rates_equal_the_known_ones() -> None:
         trip(4, 40, 50, at(16) - 5 * m, at(16.5)),
         trip(5, 50, 60, at(16.6), at(17) - 3 * m),
         trip(6, 70, 80, at(24) + 2 * m, at(25) - 3 * m),
+        # No odometer range (inconsistent row): nothing to compare.
+        replace(trip(7, 45, 45, at(16.2), at(16.3)), distance_km=1),
     ]
     rates = link(V, sections, trips, now=at(100)).rates
     assert rates == {
@@ -185,3 +200,20 @@ def test_validation_rates_equal_the_known_ones() -> None:
         "validation.end_median_min": 0.0,
         "validation.end_p90_min": 0.0,
     }
+
+
+@pytest.mark.parametrize(("odo_end", "recall"), [(10, 1.0), (9, 0.5)])
+def test_validation_matches_by_half_of_the_section(odo_end, recall) -> None:
+    """TRP-14: an overlap of at least half, by distance."""
+    sections = [section(0, 20, at(0), at(1)), section(30, 40, at(4), at(5))]
+    trips = [trip(1, 0, odo_end, at(0), at(0.5)), trip(2, 30, 40, at(4), at(5))]
+    rates = link(V, sections, trips, now=at(100)).rates
+    assert rates["validation.app_journeys"] == 2
+    assert rates["validation.recall"] == recall
+
+
+def test_no_rates_without_a_comparable_trip() -> None:
+    # The only app trip reaches far beyond the own sections.
+    sections = [section(0, 10, at(0), at(1)), section(10, 12, at(4), at(5))]
+    rates = link(V, sections, [trip(1, 8, 100, at(0.5), at(9))], now=at(100)).rates
+    assert rates == {"validation.app_journeys": 0, "validation.own_journeys": 1}

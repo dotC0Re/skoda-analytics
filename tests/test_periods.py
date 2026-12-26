@@ -73,6 +73,11 @@ def test_midnight_that_does_not_exist_or_is_ambiguous():
     cu = ZoneInfo("America/Havana")
     start, _ = period_bounds("day", us(2020, 11, 1, 12, tz=cu), cu)
     assert utc(start) == datetime(2020, 11, 1, 4, tzinfo=UTC)
+    # Samoa 2011: 30 December does not exist; the day before is the 29th.
+    apia = ZoneInfo("Pacific/Apia")
+    day = run([], us(2011, 12, 31, 12, tz=apia), tz=apia)["day"]
+    assert day.previous.start == utc(us(2011, 12, 29, tz=apia))
+    assert day.previous.end == day.current.start == utc(us(2011, 12, 31, tz=apia))
     # The previous period ends exactly where the next starts.
     prev = run([], us(2020, 11, 1, 12, tz=cu), tz=cu)["day"]
     assert prev.previous.end == prev.current.start == utc(start)
@@ -106,6 +111,9 @@ def test_start_interval_crossing_midnight_is_uncertain_per_granularity():
     assert (today.uncertain_distance, today.uncertain_sections) == (5.0, 1)
     assert today.imported_distance == 5.0
     assert yesterday.known_distance is None and yesterday.uncertain_distance == 0
+    # A start interval from midnight on lies in one day.
+    p_exact = run([seg(us(2026, 6, 10), us(2026, 6, 10, 0, 10))], now)
+    assert p_exact["day"].current.uncertain_distance == 0.0
     # Inside one week, month and year: allocated there and not uncertain.
     for g in ("week", "month", "year"):
         assert p[g].current.known_distance == 5.0
@@ -165,6 +173,8 @@ def test_quantities_and_zero_with_evidence():
     day = run([], now, [us(2026, 6, 9, 23, 59)])["day"]
     assert day.current.known_distance is None
     assert day.previous.known_distance == 0.0  # evidence in yesterday only
+    day = run([], now, [us(2026, 6, 10)])["day"]  # midnight belongs to today
+    assert (day.previous.known_distance, day.current.known_distance) == (None, 0.0)
     assert run([], now, [us(2026, 6, 9, 23, 59)])["week"].current.known_distance == 0.0
 
 

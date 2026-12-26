@@ -154,13 +154,25 @@ def test_restart_and_failed_poll_while_driving() -> None:
     (segment,) = car.run().segments
     assert (segment.cls, segment.distance) == (CANDIDATE_TRIP, 12)
     assert segment.flags & COVERAGE_GAP
+    # Polls at most `obs_max_interval` apart are no gap (TRP-07).
+    for interval, gap in ((20 * MINUTE, 0), (20 * MINUTE + 1, COVERAGE_GAP)):
+        car = Car().park(12).drive(2)
+        car.at += interval - POLL
+        (segment,) = car.drive(2).park(12).run().segments
+        assert segment.flags & COVERAGE_GAP == gap
 
 
 @pytest.mark.parametrize(
-    ("gap", "cls"), [(40 * MINUTE, COMBINED_SEGMENT), (25 * HOUR, UNALLOCATED)]
+    ("gap", "cls"),
+    [  # up to the first poll after it; PAR-33 and PAR-34 belong to the longer class
+        (30 * MINUTE - 1, CANDIDATE_TRIP),
+        (30 * MINUTE, COMBINED_SEGMENT),
+        (24 * HOUR - 1, COMBINED_SEGMENT),
+        (24 * HOUR, UNALLOCATED),
+    ],
 )
 def test_coverage_gap_during_movement(gap: int, cls: str) -> None:
-    car = Car().park(12).drive(3).missing(gap).drive(3).park(12)
+    car = Car().park(12).drive(3).missing(gap - POLL).drive(3).park(12)
     assert _classes(car.run()) == [(cls, 12)]
 
 
@@ -253,13 +265,18 @@ def test_implausible_jump() -> None:
     car.drive(2).park(12)
     result = car.run()
     assert _classes(result) == [(UNALLOCATED, 500), (CANDIDATE_TRIP, 4)]
-    assert result.findings[0].state == CONFLICT
+    jump = result.findings[0]
+    assert (jump.state, jump.at_lo, jump.at_hi) == (CONFLICT, *[car.readings[3].at] * 2)
+    assert jump.keys == (car.readings[3].key,)
     assert result.segments[0].start_lo is None
     # A jump that only persists is accepted after `quarantine_confirm`.
     still = Car().park(3)
     still.odo = 1500
-    still.park(300)
-    assert _classes(still.run()) == [(UNALLOCATED, 500)]
+    still.park(2)
+    still.at = still.readings[3].at + 24 * HOUR - POLL - 1
+    assert _classes(still.park(1).run()) == []
+    still.at += 1 - POLL
+    assert _classes(still.park(1).run()) == [(UNALLOCATED, 500)]
 
 
 def test_imported_history_and_source_change() -> None:
