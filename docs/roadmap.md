@@ -15,7 +15,7 @@ where the project stands and what comes next; it repeats no requirements.
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
 | 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
 | 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed; 0.2.0 released and running on R since 2026-12-26 |
-| 0.2.x frontend | Read API and panel for trips, charging and data quality | Stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) independently reviewed and approved on 2026-12-26; 0.2.1 released on 2026-12-26, open: update and T-LOG-04 on R |
+| 0.2.x frontend | Read API and panel for trips, charging and data quality | Stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) independently reviewed and approved on 2026-12-26; 0.2.1 and 0.2.2 (corrections) released on 2026-12-26, open: update and T-LOG-04 on R |
 | 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | In preparation: stage C of the plan below; R-09 decided, [`spec-0.3.md`](spec-0.3.md) drafted and independently reviewed on 2026-12-26, open: approval by the owner. No implementation before it |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Later |
 | 0.5 | Statistics (chapter 18), then its frontend | Later |
@@ -148,7 +148,7 @@ on 2026-12-26: a page of its own in the sidebar (F-33).
 4. Setup, unload and frontend lifecycle tested; the R part of T-LOG-04 (read
    only) with the owner's approval.
 
-* 2026-12-26, corrections after 0.2.1 (on `main`, not released):
+* 2026-12-26, corrections after 0.2.1, released as 0.2.2:
   * `soc_after` (TRP-10) ignored its limit and could take the SoC of a later
     trip or charge. Now it ends at the next departure or charging start; the
     algorithm version is 3, so the first start evaluates everything again.
