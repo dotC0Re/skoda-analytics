@@ -39,6 +39,16 @@ INSTALLATION_ROLES = (
     "wallbox_session_energy",
     "wallbox_online",
 )
+# ANA-08.1: read for the evidence of the energy balance only. A run reads them,
+# but their reports trigger none: they change no trip, charge or session.
+ENERGY_VEHICLE_ROLES = ("climate.air_conditioning", "number.charge_limit")
+ENERGY_INSTALLATION_ROLES = ("wallbox_energy_total", "outdoor_temperature")
+READ_ROLES = (
+    *VEHICLE_ROLES,
+    *INSTALLATION_ROLES,
+    *ENERGY_VEHICLE_ROLES,
+    *ENERGY_INSTALLATION_ROLES,
+)
 _NO_VALUE = frozenset({"unavailable", "unknown", ""})
 
 
@@ -123,7 +133,7 @@ def read_input_state(db: Database) -> InputState | None:
 
 def read_bindings(db: Database) -> list[RoleBinding]:
     """All bindings of the read roles, by vehicle, role and `valid_from`."""
-    roles = (*VEHICLE_ROLES, *INSTALLATION_ROLES)
+    roles = READ_ROLES
     rows = db.conn.execute(
         "SELECT binding_id, scope, vehicle_id, role, unit, valid_from, valid_to"
         f" FROM binding WHERE role IN ({','.join('?' * len(roles))})"

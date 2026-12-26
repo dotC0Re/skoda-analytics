@@ -24,19 +24,23 @@ Segment::
     For an imported trip `departure.kind` is "app" and `departure.soc` and
     `parked` hold the start and end SoC of the export.
 
-Charge::
+Charge (only `reported` and `hidden`; a hidden one has neither `q1`, `q2`
+nor `last`)::
 
-    {"q0": Point, "q1": Point, "q2": Point,   # ENE-23.4 and 23.5
+    {"q0": Point, "q1": Point, "q2": Point,   # ENE-23.4 and 23.5; `q2` only
+                                             # if `q1` came before `soc_lag`
      "last": Point,                           # last SoC while charging (23.6)
      "start": [lo, hi], "end": [lo, hi],      # of the vehicle, before the link
      "peak": kW, "limit": percent, "park": Watch}
 
 Session::
 
-    {"reset": bool, "first": Point,    # start value (ENE-28.2)
+    {"reset": bool, "first": Point,    # start value (ENE-28.2), 0 after a
+                                       # reset, null if unknown
      "high": Point,                    # first report of the highest value
      "peak": kW,
-     "missing": kWh | null,            # missing step of the session before
+     "missing": kWh | null,            # missing step of the session before,
+                                       # 0 after a reset, null if unknown
      "counter": [start, end]}          # ENE-28.4 and 28.6: the counter at the
                                        # lower bound of the start and
                                        # `meter_lag` after the end, null if the
@@ -52,7 +56,11 @@ intervals in time order (ANA-08.2)::
                soc_before, soc_after], ...]}
 
 `gaps` holds the parts in which charging is not excluded by ENE-25.1; the two
-flags are true, false or null (unknown).
+flags are true, false or null (unknown). A gap is cut to the watch. If it goes
+on beyond the end, `charging_after` is null and `soc_after` the SoC there; if
+it began earlier, `charging_before` stays the last known state and `soc_before`
+is the SoC at the begin of the watch. For an imported trip these are its start
+and end SoC, so they contain the gain of a public charge (ENE-25.5).
 """
 
 from __future__ import annotations

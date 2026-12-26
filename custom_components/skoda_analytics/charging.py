@@ -12,7 +12,8 @@ session's `evidence_key`). The table `segment_link` (odometer segment to
 MyŠkoda trip) belongs to TRP-13; the link of this module is `link` of the
 session plus `session_key` of the charging segment.
 
-Times are µs UTC. Everything energy-related is 0.3 and not computed here.
+Times are µs UTC. The evidence for the energy balance (0.3) is added by
+`energy_evidence.py`.
 Parameter defaults are the initial values of section 6.
 
 Observations of one role that arrive within `POLL_CLUSTER_US` of each other
@@ -232,6 +233,8 @@ class ChargingSegment:
     soc_gain: int | None = None
     stop_count: int | None = None
     peak_power_kw: float | None = None
+    # start and end [lo, hi] as the vehicle reported them, before the link
+    vehicle_bounds: tuple[int | None, ...] | None = None
     flags: int = 0
     evidence: dict[str, Any] = field(default_factory=dict)
 
@@ -259,13 +262,15 @@ class ChargingResult:
     """Everything one evaluation produces, in deterministic order.
 
     `soc` is the prepared (spike-free) SoC series per vehicle for
-    `soc_at` / `soc_after` (movement sections, TRP-10).
+    `soc_at` / `soc_after` (movement sections, TRP-10). `observed` are the
+    intervals in which the wallbox was provably observed (ENE-28.4).
     """
 
     segments: tuple[ChargingSegment, ...]
     sessions: tuple[WallboxSession, ...]
     findings: tuple[Finding, ...]
     soc: dict[str, tuple[Sample, ...]]
+    observed: tuple[tuple[int, int], ...] = ()
 
 
 # ------------------------------------------------------------------ polls
@@ -311,7 +316,7 @@ def _polls(
     return polls
 
 
-def _continuous(a: _Poll, b: _Poll, p: ChargingParams) -> bool:
+def continuous(a: _Poll, b: _Poll, p: ChargingParams) -> bool:
     """Continuous observation of two adjacent polls (TRP-07).
 
     Roles reported on change only (`changes_heartbeat`, the wallbox) are
@@ -340,6 +345,18 @@ def _cable_activity(s: Sample) -> Activity:
     return Activity.DISCONNECTED if s.text == "off" else Activity.UNKNOWN
 
 
+def charging_polls(v: VehicleInput) -> list[_Poll]:
+    """What the vehicle says about charging, per poll (ENE-25.1).
+
+    A connected cable alone says nothing about it, so it is left out.
+    """
+    return _polls(
+        [(s, map_charging_state(s.text)) for s in v.charging_state]
+        + [(s, _power_activity(s)) for s in v.charging_power]
+        + [(s, _cable_activity(s)) for s in v.charging_cable if s.text != "on"]
+    )
+
+
 def _groups(polls: list[_Poll], p: ChargingParams) -> list[tuple[int, int, int]]:
     """Runs of charging polls as (first index, last index, flags).
 
@@ -358,14 +375,14 @@ def _groups(polls: list[_Poll], p: ChargingParams) -> list[tuple[int, int, int]]
         if groups:
             j = groups[-1][1]
             between = polls[j + 1 : i]
-            silent = not between and _continuous(polls[j], poll, p)
+            silent = not between and continuous(polls[j], poll, p)
             if (silent or poll.t - polls[j].t < p.charge_merge_gap) and all(
                 b.act in (Activity.CONNECTED, Activity.UNKNOWN) for b in between
             ):
                 if any(b.act == Activity.CONNECTED for b in between):
                     groups[-1][2] |= ChargeFlag.INTERRUPTED
                 if any(
-                    not _continuous(polls[k], polls[k + 1], p)
+                    not continuous(polls[k], polls[k + 1], p)
                     and not (polls[k].imported or polls[k + 1].imported)
                     for k in range(j, i)
                 ):
@@ -394,7 +411,7 @@ def _bounds(
     else:
         start_lo = polls[k].t_end
         start_basis = (
-            "poll" if k == i0 - 1 and _continuous(polls[k], polls[i0], p) else "open"
+            "poll" if k == i0 - 1 and continuous(polls[k], polls[i0], p) else "open"
         )
     q = i1 + 1
     while q < len(polls) and polls[q].act == Activity.UNKNOWN:
@@ -404,7 +421,7 @@ def _bounds(
     else:
         end_hi = polls[q].t
         end_basis = (
-            "poll" if q == i1 + 1 and _continuous(polls[i1], polls[q], p) else "open"
+            "poll" if q == i1 + 1 and continuous(polls[i1], polls[q], p) else "open"
         )
     return start_lo, polls[i0].t, start_basis, polls[i1].t_end, end_hi, end_basis
 
@@ -633,6 +650,7 @@ def _vehicle_segments(
                 if soc_start is None or soc_end is None
                 else soc_end - soc_start,
                 peak_power_kw=max(powers, default=None),
+                vehicle_bounds=(slo, shi, elo, ehi),
                 flags=flags,
                 evidence={"first_seq": polls[i0].seq, "last_seq": polls[i1].seq},
             )
@@ -754,7 +772,7 @@ def _connected_at(
     """
     k = i0
     plug_in = polls[i0].t
-    while k > 0 and _continuous(polls[k - 1], polls[k], p):
+    while k > 0 and continuous(polls[k - 1], polls[k], p):
         k -= 1
         if polls[k].act == Activity.CHARGING:
             return None
@@ -778,7 +796,7 @@ def _connected_at(
 def _disconnected_at(polls: list[_Poll], i1: int, p: ChargingParams) -> int | None:
     """Unplugging, only if observed without a gap after the last charging poll."""
     k = i1
-    while k + 1 < len(polls) and _continuous(polls[k], polls[k + 1], p):
+    while k + 1 < len(polls) and continuous(polls[k], polls[k + 1], p):
         k += 1
         if polls[k].act == Activity.DISCONNECTED:
             return polls[k].t
@@ -949,4 +967,6 @@ def evaluate_charging(
     )
     sessions.sort(key=lambda s: (s.start_hi, s.evidence_key))
     findings.sort(key=lambda f: (f.kind, f.vehicle_id or "", f.at_lo or 0))
-    return ChargingResult(tuple(segments), tuple(sessions), tuple(findings), soc)
+    return ChargingResult(
+        tuple(segments), tuple(sessions), tuple(findings), soc, tuple(observed)
+    )

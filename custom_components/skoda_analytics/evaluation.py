@@ -22,6 +22,9 @@ Interpretations, each with its reason:
 * `as_of` (the horizon for `open`, `provisional` and `consolidated`) is the
   newest evidence time of the input state, never the wall clock (ANA-05:
   the same input state gives identical rows). Heartbeat reports advance it.
+* The energy evidence (ANA-08) of kept rows is final, except for the parking
+  after the last trip or charge before `C`: it grows with every run, and its
+  row is updated in place (`energy_evidence.py`).
 * `revised` (ANA-01) compares with the published rows by their D-38 keys,
   so it depends on what was published before, unlike every other column.
 """
@@ -49,7 +52,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import balance, charging, segments, validation
+from . import balance, charging, energy_evidence, segments, validation
 from .const import CONF_VEHICLE_ID, CONF_WALLBOX, DOMAIN
 from .db import now_us
 from .energy_model import EnergyResult
@@ -71,11 +74,11 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-ALGORITHM_VERSION: Final = 3
+ALGORITHM_VERSION: Final = 4
 # Raw evidence read before the cutoff: covers the departure window and a
 # parking proof (TRP-09), the charging merge gap (TRP-11) and the SoC spike
 # span (TRP-10) with room to spare.
-WINDOW_MARGIN: Final = 2 * segments.HOUR
+WINDOW_MARGIN: Final = energy_evidence.WINDOW_MARGIN
 # Flags of `segments.py` (the others are added by the evaluation).
 _RAW_FLAGS: Final = segments.COVERAGE_GAP | segments.RECONSTRUCTED
 _SETTLED: Final = ("consolidated", "revised")
@@ -111,6 +114,8 @@ class Outcome:
     counts: dict[str, Any] = field(default_factory=dict)
     links: list[validation.Link] = field(default_factory=list)
     raw_bounds: dict[tuple, list] = field(default_factory=dict)
+    # Kept rows whose parking has grown: table, row ID, evidence (ANA-08.2)
+    grown: list[tuple[str, int, dict[str, Any]]] = field(default_factory=list)
     as_of: int = 0
     cutoff: int | None = None  # None: all rows (a rebuild)
 
@@ -122,11 +127,15 @@ class Scope:
     `sections` are the settled movement sections of sources `own` and
     `ha_history` per vehicle, as `segments.evaluate` produced them (raw
     bounds and flags); `first` is the earliest odometer value per vehicle.
+    `tails` are the last kept trip or charge per vehicle and `session` the
+    last kept wallbox session: the energy evidence continues from them.
     """
 
     cutoff: int
     sections: dict[str, list[segments.Segment]] = field(default_factory=dict)
     first: dict[str, Evidence] = field(default_factory=dict)
+    tails: dict[str, energy_evidence.Tail] = field(default_factory=dict)
+    session: energy_evidence.PreviousSession | None = None
 
     @property
     def since(self) -> int:
@@ -141,6 +150,7 @@ def config_hash(bindings: Sequence[RoleBinding]) -> str:
         "segments": dataclasses.asdict(segments.Params()),
         "charging": dataclasses.asdict(charging.ChargingParams()),
         "link": dataclasses.asdict(validation.LinkParams()),
+        "energy": dataclasses.asdict(energy_evidence.EvidenceParams()),
         "mappings": [
             charging.CHARGING_STATE_MAPPING_VERSION,
             charging.WALLBOX_STATUS_MAPPING_VERSION,
@@ -154,12 +164,12 @@ def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
 
-def _sample(e: Evidence) -> charging.Sample:
+def _sample(e: Evidence, unit: str | None = None) -> charging.Sample:
     return charging.Sample(
         t=e.at,
         seq=int(e.key[2:]),
         session=e.session_no or 0,
-        num=e.value,
+        num=energy_evidence.convert(e.value, unit),
         text=e.state,
         imported=e.source != "own",
     )
@@ -244,10 +254,9 @@ def compute(
         return cutoff is None or at is None or at >= cutoff
 
     by_role: dict[tuple[str | None, str], list[Evidence]] = defaultdict(list)
-    units: dict[int, str] = {}
+    units: dict[int, str | None] = {b.binding_id: b.unit for b in bindings}
     for b in bindings:
         by_role[(b.vehicle_id, b.role)] += evidence.get(b.binding_id, [])
-        units[b.binding_id] = b.unit or "km"
     for series in by_role.values():
         series.sort(key=lambda e: (e.at, e.key))
     every = [e.at for series in by_role.values() for e in series]
@@ -265,7 +274,12 @@ def compute(
     for vid in vehicles:
         readings = [
             segments.Reading(
-                e.at, e.value, units[e.binding_id], e.key, e.source, e.session_no
+                e.at,
+                e.value,
+                units[e.binding_id] or "km",
+                e.key,
+                e.source,
+                e.session_no,
             )
             for e in role(vid, "sensor.mileage")
         ]
@@ -292,7 +306,7 @@ def compute(
         )
 
     def samples(vid: str | None, name: str) -> tuple[charging.Sample, ...]:
-        return tuple(_sample(e) for e in role(vid, name))
+        return tuple(_sample(e, units[e.binding_id]) for e in role(vid, name))
 
     inputs = [
         charging.VehicleInput(
@@ -342,7 +356,9 @@ def compute(
             if provisional:
                 flags |= SOC_PROVISIONAL
             soc = {
-                "soc_start": charging.soc_at(valid, _departure(seg)),
+                "soc_start": energy_evidence.soc_start(
+                    energy_evidence.departure(valid, seg)
+                ),
                 "soc_end": charging.soc_at(valid, seg.last_increase_at),
                 "soc_after": after,
             }
@@ -369,6 +385,55 @@ def compute(
         if keep(_begin(c.start_hi, c.start_lo, c.end_lo, c.end_hi))
     ]
     outcome.sessions = [w for w in charged.sessions if keep(w.start_hi)]
+    ends: dict[int, int] = {}  # last evidence of each recording session
+    for series in by_role.values():
+        for e in series:
+            if e.session_no is not None:
+                ends[e.session_no] = max(ends.get(e.session_no, e.at), e.at)
+    sensors = [
+        energy_evidence.Thermometer(
+            [_sample(e, b.unit) for e in evidence.get(b.binding_id, [])],
+            b.valid_from,
+            b.valid_to,
+        )
+        for b in bindings
+        if b.role == "outdoor_temperature"
+    ]
+    for v in inputs:
+        vid = v.vehicle_id
+        _add_energy(
+            outcome,
+            scope,
+            energy_evidence.Track(
+                v,
+                samples(vid, "climate.air_conditioning"),
+                charged.soc.get(vid, ()),
+                as_of,
+                None if scope is None else scope.since,
+            ),
+            vid,
+            known=[*linked[vid].segments, *(s for s, _ in linked[vid].imported)],
+            near=[c for c in charged.segments if c.vehicle_id == vid],
+            mileage=[e.at for e in role(vid, "sensor.mileage") if e.value is not None],
+            limits=[
+                s for s in samples(vid, "number.charge_limit") if s.num is not None
+            ],
+            sensors=sensors,
+            ends=ends,
+        )
+    if wallbox is not None:
+        found = energy_evidence.session_evidence(
+            outcome.sessions,
+            wallbox.session_energy,
+            wallbox.power,
+            samples(None, "wallbox_energy_total"),
+            charged.observed,
+            None if scope is None else scope.session,
+        )
+        outcome.sessions = [
+            dataclasses.replace(w, evidence=w.evidence | {"energy": e})
+            for w, e in zip(outcome.sessions, found, strict=True)
+        ]
     outcome.findings += [
         (f.vehicle_id, f.kind, f.state, f.at_lo, f.at_hi, f.evidence)
         for f in charged.findings
@@ -379,6 +444,42 @@ def compute(
             f"vehicle_{number}.{k}": v for k, v in sorted(linked[vid].rates.items())
         }
     return outcome
+
+
+def _add_energy(
+    outcome: Outcome,
+    scope: Scope | None,
+    track: energy_evidence.Track,
+    vid: str,
+    **context: Any,
+) -> None:
+    """The key `energy` for the published rows of a vehicle (ANA-08.1)."""
+    tail = None if scope is None else scope.tails.get(vid)
+    found = energy_evidence.vehicle_evidence(
+        track,
+        [pair for pair in outcome.segments if pair[0].vehicle_id == vid],
+        [c for c in outcome.charges if c.vehicle_id == vid],
+        tail=tail,
+        cutoff=outcome.cutoff,
+        **context,
+    )
+    for i, (seg, soc) in enumerate(outcome.segments):
+        if seg.vehicle_id == vid:
+            energy = found.segments[energy_evidence.segment_id(seg)]
+            seg = dataclasses.replace(seg, evidence=seg.evidence | {"energy": energy})
+            outcome.segments[i] = (seg, soc)
+    for i, c in enumerate(outcome.charges):
+        if c.vehicle_id == vid and c.evidence_key in found.charges:
+            energy = found.charges[c.evidence_key]
+            outcome.charges[i] = dataclasses.replace(
+                c, evidence=c.evidence | {"energy": energy}
+            )
+    if tail is not None and found.tail is not None:
+        energy = tail.evidence["energy"] | {"park": found.tail}
+        if energy != tail.evidence["energy"]:
+            outcome.grown.append(
+                (tail.table, tail.row_id, tail.evidence | {"energy": energy})
+            )
 
 
 def _departure(seg: segments.Segment) -> int:
@@ -503,6 +604,8 @@ def read_scope(
          last_at, departure_at, evidence, chain, raw) = row  # fmt: skip
         if raw is not None:
             bounds = json.loads(raw)
+        keys = json.loads(evidence)
+        keys.pop("energy", None)  # it stays in its row (ANA-08.4)
         scope.sections.setdefault(vid, []).append(
             segments.Segment(
                 vid,
@@ -517,11 +620,63 @@ def read_scope(
                 first_at,
                 last_at,
                 departure_at,
-                json.loads(evidence),
+                keys,
                 chain,
             )  # fmt: skip
         )
+    _read_tails(db, scope)
     return scope
+
+
+def _read_tails(db: Database, scope: Scope) -> None:
+    """The kept rows from which the energy evidence continues (ANA-08.2)."""
+    for (vid,) in db.conn.execute("SELECT vehicle_id FROM vehicle").fetchall():
+        tails = []
+        row = db.conn.execute(
+            "SELECT segment_id, start_hi, odo_start, end_lo, end_hi, evidence"
+            " FROM segment WHERE vehicle_id = ? AND start_hi < ?"
+            " ORDER BY start_hi DESC, odo_start DESC LIMIT 1",
+            (vid, scope.cutoff),
+        ).fetchone()
+        if row is not None:
+            tails.append(
+                energy_evidence.Tail(
+                    "segment",
+                    row[0],
+                    energy_evidence.segment_order(row[1], row[2]),
+                    energy_evidence.segment_park(row[1], row[3], row[4]),
+                    json.loads(row[5]),
+                )
+            )
+        row = db.conn.execute(
+            "SELECT charge_id, start_hi, evidence_key, kind, end_lo, end_hi, evidence"
+            " FROM charging_segment WHERE vehicle_id = ? AND start_hi < ?"
+            " AND kind != 'imported_public'"
+            " ORDER BY start_hi DESC, evidence_key DESC LIMIT 1",
+            (vid, scope.cutoff),
+        ).fetchone()
+        if row is not None:
+            tails.append(
+                energy_evidence.Tail(
+                    "charging_segment",
+                    row[0],
+                    energy_evidence.charge_order(row[1], row[2]),
+                    energy_evidence.charge_park(*row[3:6]),
+                    json.loads(row[6]),
+                )
+            )
+        if tails:
+            scope.tails[vid] = max(tails, key=lambda t: t.order)
+    row = db.conn.execute(
+        "SELECT end_hi, evidence FROM wallbox_session WHERE start_hi < ?"
+        " ORDER BY start_hi DESC, evidence_key DESC LIMIT 1",
+        (scope.cutoff,),
+    ).fetchone()
+    if row is not None:
+        energy = json.loads(row[1])["energy"]
+        scope.session = energy_evidence.PreviousSession(
+            energy["high"], energy["peak"], row[0]
+        )
 
 
 def publish(
@@ -566,6 +721,12 @@ def publish(
                 f"DELETE FROM {table} WHERE {begin} IS NULL OR {begin} >= ?",  # noqa: S608
                 (cutoff,),
             )
+    for table, row_id, grown in outcome.grown:
+        key = "segment_id" if table == "segment" else "charge_id"
+        db.conn.execute(
+            f"UPDATE {table} SET evidence = ? WHERE {key} = ?",  # noqa: S608
+            (_canonical(grown), row_id),
+        )
     # Run IDs keep rising although rows are replaced (eval_published_run).
     run_id = current.published_run + 1
     db.conn.execute(
@@ -1092,7 +1253,8 @@ class Evaluator:
         first_seq = await self.runtime.async_query(lambda db: seq_at(db, since))
         evidence = {}
         for b in bindings:
-            if b.valid_to is not None and b.valid_to < since:
+            ended = b.valid_to is not None and b.valid_to < since
+            if ended and b.role == "sensor.mileage":
                 continue  # ended before the window: nothing to continue
             evidence[b.binding_id] = await async_read_binding(
                 self.runtime, b.binding_id, state, rows, (since, first_seq)
