@@ -34,9 +34,9 @@ is small and comes from one vehicle.
 | Observed | The total counter is reported about hourly; one report can contain energy of two sessions | ENE-28.4 |
 | Derived | The efficiency of each AC session is known only as a range and only for an assumed capacity (77 kWh, `specification.md` ENE-02). All ranges share the values from about 0.93 to 0.98 | PAR-64 |
 | Observed | With the rules of draft 0.3 all anchors of the own recording are compatible, all values lie inside their limits, and the sum of trips, parkings and charges equals the SoC difference exactly | T-ENE-18 |
-| Observed | The implementation on a copy of a backup (2026-12-26): no conflict, every value inside its range. The export counts 0.77 kWh per point itself. Where recorded trips can be compared with it, the end SoC is the same and the sum of the energies differs by less than 1 % | T-ENE-18 |
+| Observed | The implementation on a copy of a backup (2026-12-26): no conflict, every value inside its range. The export counts 0.77 kWh per point itself. Where recorded trips can be compared with it, the end SoC is the same and the sum of the energies differs by less than 1 %. Every recorded trip has an outdoor temperature | T-ENE-18 |
 | Assumed | Limits of energy per trip and parking (PAR-54 to PAR-58), rounding to whole percent without hysteresis, equal capacity over the whole data set | Section 5 |
-| Not observed | A DC charge in the own recording; a charge to 98 % or more; a wallbox outage during a charge; the total counter at a session (the copy is older than the role `wallbox_online`); an outdoor temperature; two vehicles; a second vehicle model (all checked again on 2026-12-26) | T-ENE-18 |
+| Not observed | A DC charge in the own recording; a charge to 98 % or more; a wallbox outage during a charge; the total counter at a session (the copy is older than the role `wallbox_online`); two vehicles; a second vehicle model (all checked again on 2026-12-26) | T-ENE-18 |
 
 ## 2 Owner decisions
 
