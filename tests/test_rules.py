@@ -12,8 +12,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
-# Switched on with the last step of section 7 of the specification.
-REQUIRE_EVERY_RULE = False
+# On since the last step of section 7 of the specification.
+REQUIRE_EVERY_RULE = True
 
 _FIRST = r"(?:ENE|ANA|LOG)-\d\d\.\d+"
 _NEXT = r"(?:,\s+|,?\s+and\s+|\s+to\s+)(?:(?:ENE|ANA|LOG)-)?\d\d\.\d+"
