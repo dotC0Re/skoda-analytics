@@ -654,6 +654,7 @@ def test_session_energy(energy: list, reset: bool, first: Any, high: Any) -> Non
         ([(130, 14)], False, (10, 0), (95, 14), 13),
         ([(130 + 1e-6, 14)], False, (10, 12), (95, 12), 1),
         ([(120, 13), (131, 14)], False, (10, 0), (131, 14), 13),
+        ([(131, 12), (135, 13)], False, (10, 12), (135, 13), 1),  # a late report
         # The same value: nothing has changed.
         ([(115, 12), (120, 13)], False, (10, 12), (120, 13), 1),
     ],
