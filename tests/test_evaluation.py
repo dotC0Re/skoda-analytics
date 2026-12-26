@@ -26,6 +26,7 @@ from custom_components.skoda_analytics.const import (
     CONF_WALLBOX,
     DOMAIN,
 )
+from custom_components.skoda_analytics.energy_model import ENERGY_VERSION
 from custom_components.skoda_analytics.evaluation import (
     FAILURES_FOR_ISSUE,
     ISSUE_FAILED,
@@ -239,7 +240,7 @@ async def test_domain_sensors(
 async def test_energy_with_every_publication(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, caplog
 ) -> None:
-    """T-ANA-05: ANA-08.5 to 08.7, ENE-31.3: one result per published run."""
+    """T-ANA-05: ANA-08.5 to 08.7, ENE-31.3, 31.4: one result per published run."""
     car = add_skoda_vehicle(hass)
     capacity: list[float | None] = [None]
     monkeypatch.setattr(Runtime, "capacity", lambda self, _v: capacity[0])
@@ -253,7 +254,8 @@ async def test_energy_with_every_publication(
     )
     await until(hass, lambda: evaluator.published_run)
     assert runtime.energy.run_id == evaluator.published_run
-    assert runtime.energy.algorithm_version == evaluation.ALGORITHM_VERSION
+    versions = runtime.energy.algorithm_version, runtime.energy.energy_version
+    assert versions == (evaluation.ALGORITHM_VERSION, ENERGY_VERSION)
     assert (runtime.energy.vehicles, runtime.energy.hub) == ({}, None)
 
     # A new capacity: a new result of the same run, and a notice.

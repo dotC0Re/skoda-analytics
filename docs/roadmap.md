@@ -182,6 +182,11 @@ Details in [`spec-0.3.md`](spec-0.3.md) (1.0, approved on
    0.3 domain sensors (ANA-04).
 6. Read API extended for stage D; read-only check on R, release.
 
+Status 2026-12-26: implemented on `main` with the tests of section 7 of the
+specification; T-ENE-18 passed on a copy of a backup. The energy of a
+synthetic year takes 0.15 s, the longest read job 17 ms (T-ANA-06). Open: the
+release and the update on R, each with the owner's approval.
+
 ### E Learning vehicle model, backend (0.3.x)
 
 1. Vehicle profile as a prior in the vehicle settings (ENE-19), versioned
@@ -394,3 +399,4 @@ repository.
 | Phase order | 0.1.x (history import) starts during own operation, before `pilot_observation` has passed | Owner decision of 2026-12-12: history that Home Assistant purges cannot be recovered later; own operation is not affected because recording runs independently of any import (HIS-01) |
 | Phase order of the interface (LOG-01, SEC-05) | The interface no longer comes as a whole in 0.4/0.5: each function area gets its frontend stage right after its backend stage, starting with the trips and charging views after 0.2.0; the read API and its authorization (SEC-05) therefore come with stage B | Owner request of 2026-12-20: results become visible and usable as soon as they exist, and the frontend follows a released, checked backend. The next specification version adopts the stages |
 | Manifest (ARC-05) | `after_dependencies` lists `file_upload` and `recorder` besides `skoda` | The history import of 0.1.1 reads the Home Assistant recorder and the MyŠkoda import receives its file through `file_upload`; both must be set up first when they are used. Neither is a hard dependency, so recording starts without them |
+| Short trips with a charge at once (ENE-23.5, T-ENE-02) | If a charge starts right after a trip and power is lost on the way to the battery, the energy of the trip is off by the lost power times the time to the first settled SoC. The 8 % of T-ENE-02 hold with 5 % loss if that SoC comes about 8 minutes after the start; at 12 minutes a trip of 5 km is about 10 % off | The vehicle reports no power at the battery. The trips concerned carry `start_unsettled`; sums over longer distances are hardly affected |
