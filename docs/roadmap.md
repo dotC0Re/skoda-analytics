@@ -184,8 +184,12 @@ Details in [`spec-0.3.md`](spec-0.3.md) (1.0, approved on
 
 Status 2026-12-26: implemented on `main` with the tests of section 7 of the
 specification; T-ENE-18 passed on a copy of a backup. The energy of a
-synthetic year takes 0.15 s, the longest read job 17 ms (T-ANA-06). Open: the
-release and the update on R, each with the owner's approval.
+synthetic year takes 0.15 s, the longest read job 17 ms (T-ANA-06). On the
+copy, runs of half a day each first gave other rows than a rebuild: older
+imported history moved the start of the window (since 0.2.0, only the earliest
+start of a trip) and hid the outdoor temperature. Both are fixed, the rows are
+equal, and T-TRP-02 covers it. The update to 0.3.0 rebuilds all rows. Open:
+the release and the update on R, each with the owner's approval.
 
 ### E Learning vehicle model, backend (0.3.x)
 
