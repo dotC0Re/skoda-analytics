@@ -139,6 +139,7 @@ class PeriodEnergy:
     charges_without_energy: int = 0
     reason: str | None = None  # why `driving` has no value
     flags: tuple[str, ...] = ()
+    charging_flags: tuple[str, ...] = ()  # those of `charging`
 
 
 class VehicleEnergy(Protocol):
@@ -146,7 +147,7 @@ class VehicleEnergy(Protocol):
 
     capacity: float
     trips: Mapping[int, TripEnergy]  # by segment_id, `unallocated` included
-    charges: Mapping[int, ChargeEnergy]  # by charging_id
+    charges: Mapping[int, ChargeEnergy]  # by charge_id
     conflicts: int
     source_conflicts: int
     assumed_share: float | None

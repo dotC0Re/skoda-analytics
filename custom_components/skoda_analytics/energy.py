@@ -89,6 +89,8 @@ def _forward(
 ) -> tuple[list[Band], int | None]:
     """Energies reachable from the left; the anchor without any, or None."""
     out = [(anchors[first].lo, anchors[first].hi)]
+    if out[0][0] > out[0][1] + EPS:
+        return out, first + 1  # rules that contradict each other (ENE-23.5)
     for a in range(first, last):
         (p, q), (lo, hi) = out[-1], steps[a]
         left, right = max(anchors[a + 1].lo, p - hi), min(anchors[a + 1].hi, q - lo)
@@ -113,11 +115,13 @@ def solve(
     anchors: Sequence[Anchor],
     intervals: Sequence[Sequence[Item]],
     ends: Iterable[int] = (),
+    values: bool = True,
 ) -> Solution:
     """Ranges (ENE-26), point values (ENE-27) and conflicts (ENE-29).
 
     `ends` are further anchors at which a run ends (25.6), besides those of
-    the charges and of the chain itself.
+    the charges and of the chain itself. Without `values` only ranges and
+    conflicts are computed; they do not depend on the weights.
     """
     n = len(intervals)
     out = Solution(
@@ -154,7 +158,7 @@ def solve(
             parts.append((first, left))
         first = right + 1
     for part in parts:
-        _solve_part(anchors, intervals, limits, steps, part, set(ends), out)
+        _solve_part(anchors, intervals, limits, steps, part, set(ends), values, out)
     return out
 
 
@@ -209,6 +213,7 @@ def _solve_part(
     steps: Sequence[Band],
     part: tuple[int, int],
     ends: set[int],
+    values: bool,
     out: Solution,
 ) -> None:
     first, last = part
@@ -231,6 +236,8 @@ def _solve_part(
             out.ranges[a][i] = (left, max(left, right))
         if any(item.kind == CHARGE for item in intervals[a]):
             fixed |= {a, a + 1}
+    if not values:
+        return
     at = _fix_ends(anchors, steps, bwd, part, fixed)
     order = sorted(fixed)
     for a, z in zip(order, order[1:], strict=False):
