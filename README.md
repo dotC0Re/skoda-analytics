@@ -42,6 +42,35 @@ Importing history (since 0.1.1):
   Home Assistant keeps no attributes in this history, so it contains no
   coordinates; days it has purged cannot be recovered.
 
+Energy (in development on `main`, not released yet):
+
+- Set "Usable battery capacity" (10 to 150 kWh) per vehicle: hub → the vehicle
+  → reconfigure → vehicle settings. Without it there are no energy values from
+  the battery level, and a repair issue asks for it. A new capacity recalculates
+  all past values.
+- Sensors per vehicle: driving energy, energy into the battery and consumption,
+  in total and per day, week, month and year; at the hub the wallbox energy
+  without a vehicle. The page does not show energy yet.
+- A value is a share of the battery level change, allocated by a model, not a
+  measurement. Its range holds every value that fits the reported battery
+  levels and the assumed limits. An estimate, taken from other trips, stands in
+  for a trip too short to have a value of its own; it is kept apart and never
+  added to a sum.
+- Marks say what a value rests on: `provisional` (can still change),
+  `assumed_uncharged` (no charge was seen while not observed),
+  `charge_bridged` (a charge could not be separated: range only),
+  `start_unsettled` (plugged in before the battery level had settled),
+  `near_full`, `implausible` (consumption unusual), `wallbox_candidate` (a
+  wallbox session without a vehicle may belong to the charge),
+  `source_conflict`, `meter_conflict` and `power_conflict` (battery level,
+  wallbox counters and charging power disagree).
+- Outdoor temperature (hub → configure → "Context sources"): choose a sensor of
+  the outside air, in the shade, not the internal temperature of a device. Of
+  several sensors the lowest value counts.
+- A later charge or import can lower a value, so no energy sensor is
+  `total_increasing`. For the energy dashboard of Home Assistant use the energy
+  counter of your wallbox.
+
 Release 0.2.0 migrates the data set to schema 3 (0.1.1 and 0.1.2: schema 2);
 0.2.1 and 0.2.2 do not change it.
 Take a Home Assistant backup before the update: going back to an earlier
