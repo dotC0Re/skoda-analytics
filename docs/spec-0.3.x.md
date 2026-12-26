@@ -5,13 +5,13 @@
 | **Version** | 1.0 (draft 0.2, revised after an independent review, section 8, and approved by the owner on 2026-12-26) |
 | **Date** | 2026-12-26 |
 | **Refines** | Stage D of `roadmap.md`: LOG-01 for energy, ENE-06 (output), the energy part of T-LOG-04 of `specification.md` 3.3 |
-| **Release** | 0.3.1: energy on the page; no schema change, no new evaluation, algorithm version unchanged |
+| **Release** | 0.3.1: energy on the page; no schema change, no new evaluation, algorithm version unchanged; energy version 2 (upper bound of the assigned wallbox energy, section 8) |
 | **Status** | Approved. LOG-04 to LOG-09 of `spec-0.2.x.md` stay in force; this document adds to them and replaces only what section 7 lists. |
 
 Release 0.3.0 computes the energy of trips, charges and periods and delivers
 it through the read API, but the page does not show it. This stage shows
 exactly these values: with their range, their origin and the reason if there
-is none. It computes nothing new.
+is none. It computes nothing new, apart from one correction (section 8).
 
 Every rule of section 3 has a number and states one thing that a test can
 decide, as in `spec-0.3.md`.

@@ -16,7 +16,7 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
 | 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed; 0.2.0 released and running on R since 2026-12-26 |
 | 0.2.x frontend | Read API and panel for trips, charging and data quality | Stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) independently reviewed and approved on 2026-12-26; 0.2.1 and 0.2.2 (corrections) released on 2026-12-26, open: update and T-LOG-04 on R |
-| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Stage C of the plan below: 0.3.0 released on 2026-12-26, open: update and check on R; along [`spec-0.3.md`](spec-0.3.md) (1.1; 1.0 reviewed by two independent reviewers and approved by the owner on 2026-12-26, F-37 to F-44) |
+| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Stages C and D of the plan below: 0.3.0 (energy balance) released on 2026-12-26 and 0.3.1 (energy views) on 2026-12-27, open: update and check on R; along [`spec-0.3.md`](spec-0.3.md) (1.1; 1.0 reviewed by two independent reviewers and approved by the owner on 2026-12-26, F-37 to F-44) and [`spec-0.3.x.md`](spec-0.3.x.md) |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Later |
 | 0.5 | Statistics (chapter 18), then its frontend | Later |
 | Optional | Driver assignment (chapter 19), then its frontend | Optional |
@@ -207,9 +207,9 @@ R.
 ### D Energy views (0.3.x)
 
 Specification [`spec-0.3.x.md`](spec-0.3.x.md), reviewed by an independent
-reviewer and approved by the owner on 2026-12-26 (F-45 to F-47). Implemented
-and tested in the places P, N and B, the code reviewed by an independent
-reviewer; the release 0.3.1 needs the owner's approval. The stage started
+reviewer and approved by the owner on 2026-12-26 (F-45 to F-47). Released as
+0.3.1 on 2026-12-27, tested in the places P, N and B, the code reviewed by an
+independent reviewer. The stage started
 before the check of 0.3.0 on R (section 7 of the specification); T-LOG-04 with
 its energy part is open until the update of R.
 

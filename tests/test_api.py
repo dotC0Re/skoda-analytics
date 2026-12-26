@@ -1008,7 +1008,7 @@ async def test_energy_in_diagnostics_and_logs(
         data = await async_get_config_entry_diagnostics(hass, hub)
         assert data["energy"] == (
             state
-            and {"energy_version": 1, "algorithm_version": state[0], "error": state[1]}
+            and {"energy_version": 2, "algorithm_version": state[0], "error": state[1]}
         )
         assert [(v["capacity_set"], v["energy"]) for v in data["vehicles"]] == [
             (True, energy), (False, None),
