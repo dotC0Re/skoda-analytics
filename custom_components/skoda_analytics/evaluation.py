@@ -392,7 +392,12 @@ def compute(
                 ends[e.session_no] = max(ends.get(e.session_no, e.at), e.at)
     sensors = [
         energy_evidence.Thermometer(
-            [_sample(e, b.unit) for e in evidence.get(b.binding_id, [])],
+            [
+                _sample(e, b.unit)
+                for e in sorted(
+                    evidence.get(b.binding_id, []), key=lambda e: (e.at, e.key)
+                )
+            ],
             b.valid_from,
             b.valid_to,
         )

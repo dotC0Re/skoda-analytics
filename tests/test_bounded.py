@@ -10,6 +10,7 @@ read a bounded window, and the rows must equal those of a full rebuild.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -183,6 +184,9 @@ async def test_import_after_publication_and_same_input(tmp_path: Path) -> None:
         " AND role = 'sensor.mileage'",
         (VEHICLES[0],),
     ).fetchone()
+    (outside,) = db.conn.execute(
+        "SELECT binding_id FROM binding WHERE role = 'outdoor_temperature'"
+    ).fetchone()
     db.conn.execute(
         "INSERT INTO import_run (run_id, kind, session_no, started_at,"
         " finished_at, status, tz) VALUES (1, 'ha_history', 1, 0, 0, 'done', 'UTC')"
@@ -191,8 +195,13 @@ async def test_import_after_publication_and_same_input(tmp_path: Path) -> None:
         "INSERT INTO imported_state (run_id, binding_id, kind, at, state,"
         " value_num, own_coverage) VALUES (1, ?, 'changed', ?, ?, ?, 0)",
         [
-            (mileage, YEAR_START_US - DAY_US + h * 3_600_000_000, f"{v:g}", v)
-            for h, v in ((8, 9_950.0), (9, 9_970.0), (18, 9_990.0))
+            (binding, YEAR_START_US - DAY_US + int(h * 3.6e9), f"{v:g}", v)
+            for binding, h, v in (
+                (mileage, 8, 9_950.0),
+                (mileage, 9, 9_970.0),
+                (mileage, 18, 9_990.0),
+                *((outside, n / 12, 4.0) for n in range(288)),
+            )
         ],
     )
     await rt.async_transaction(lambda d, _s: invalidate_imports(d))
@@ -205,6 +214,19 @@ async def test_import_after_publication_and_same_input(tmp_path: Path) -> None:
     await rt.async_transaction(lambda d, _s: invalidate(d))
     assert await _run(rt) is None
     assert _rows(db) == imported
+
+    # Later runs begin at the last own value, not at an older imported one, and
+    # a rebuild takes the temperature from both in the order of time.
+    await _run(rt)
+    for day in range(3, 9):
+        fill_year(path, days=day + 1, start_day=day)
+        assert await _run(rt) is not None
+    bounded = _rows(db)
+    evidence = [json.loads(row[18]) for row in bounded["segment"] if row[3] == "own"]
+    assert evidence and all(e["energy"]["temp"] for e in evidence)
+    await rt.async_transaction(lambda d, _s: invalidate(d))
+    assert await _run(rt) is None
+    assert _rows(db) == bounded
 
     # T-ANA-02: another parameter value is another configuration hash.
     state = read_input_state(db)

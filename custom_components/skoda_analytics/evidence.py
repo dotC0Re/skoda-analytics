@@ -382,6 +382,10 @@ async def async_read_binding(
                     db, binding_id, since_us, state.upper_import
                 )
             )
+            # An older one is not the state at the start of the window.
+            known = max((e.at for e in own if e.has_value), default=None)
+            if known is not None:
+                imported = [e for e in imported if e.at >= known]
     boundary = len(own)
     while True:
         after = int(own[-1].key[2:]) if len(own) > boundary else first_seq - 1
