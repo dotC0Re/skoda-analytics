@@ -30,9 +30,10 @@
   Read WebSocket history in daily blocks.
 * Files UTF-8 without BOM, LF; Python with four spaces, YAML/JSON with two.
 * No Python dependencies besides Home Assistant (`requirements: []`).
-* Before every commit: `ruff check .`, `ruff format --check .`, `pytest` and
-  `python scripts/check_private_data.py`. Tests run on Linux only
-  (`scripts/check.ps1` runs all four in a `python:3.14` container).
+* Before every commit: `ruff check .`, `ruff format --check .`, `pytest`,
+  `python scripts/check_private_data.py` and `node --test tests/frontend/`.
+  Tests run on Linux only (`scripts/check.ps1` runs all five in containers).
+  After a change of the page also `tests/frontend/check.html` in a browser.
 * Commit and push after every finished step without asking. Keep commits
   small, message style `feat: …`, `fix: …`, `docs: …`. Keep the version in
   `manifest.json` and the release tag (SemVer) equal.

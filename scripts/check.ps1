@@ -1,4 +1,5 @@
-# Runs ruff, the private-data check and pytest in a python:3.14 container.
+# Runs ruff, the private-data check and pytest in a python:3.14 container, and
+# the tests of the page's functions in a node:26 container.
 # Home Assistant tests do not run on Windows (QAS-01). Extra arguments go to
 # pytest, e.g. `scripts/check.ps1 -k config_flow`.
 # In a git worktree the shared repository is mounted read-only, so nothing in
@@ -22,4 +23,7 @@ docker run --rm `
     -w /src `
     -e PYTHONDONTWRITEBYTECODE=1 `
     python:3.14 bash scripts/check.sh -p no:cacheprovider @args
+$python = $LASTEXITCODE
+docker run --rm -v "${repo}:/src:ro" -w /src node:26 node --test --test-reporter=dot tests/frontend/
+if ($python) { exit $python }
 exit $LASTEXITCODE

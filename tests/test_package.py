@@ -3,10 +3,19 @@
 from __future__ import annotations
 
 import json
+import re
 import struct
 import tomllib
 from pathlib import Path
 from typing import Any
+
+from custom_components.skoda_analytics import (
+    api,
+    evaluation,
+    monitor,
+    segments,
+    views,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "custom_components" / "skoda_analytics"
@@ -74,3 +83,85 @@ def test_translations_in_step() -> None:
     strings = _json(PACKAGE / "strings.json")
     assert _json(PACKAGE / "translations" / "en.json") == strings
     assert _keys(_json(PACKAGE / "translations" / "de.json")) == _keys(strings)
+
+
+def _leaves(tree: Any, prefix: str = "") -> dict[str, str]:
+    if isinstance(tree, str):
+        return {prefix.removeprefix("."): tree}
+    return {
+        k: v for n, t in tree.items() for k, v in _leaves(t, f"{prefix}.{n}").items()
+    }
+
+
+def _database_values(table: str, column: str) -> set[str]:
+    """The values a CHECK constraint of the evaluation tables allows."""
+    sql = (PACKAGE / "migration_3.sql").read_text(encoding="utf-8")
+    body = sql.split(f"CREATE TABLE {table} (")[1].split("STRICT")[0]
+    found = re.search(rf"\({column} IN \(([^)]*)\)", body)
+    assert found, (table, column)
+    return set(re.findall(r"'(\w+)'", found[1]))
+
+
+def test_texts_of_the_page() -> None:
+    """T-LOG-06: placeholders, used keys and keys built from values."""
+    english = _json(PACKAGE / "strings.json")
+    german = _json(PACKAGE / "translations" / "de.json")
+    other = _leaves(german)
+    for key, text in _leaves(english).items():
+        assert text.strip() and other[key].strip(), key
+        places = [set(re.findall(r"\{(\w+)\}", t)) for t in (text, other[key])]
+        assert places[0] == places[1], key
+    # the page shows the titles of repairs without values
+    assert not [k for k, i in english["issues"].items() if "{" in i["title"]]
+
+    page = english["config_panel"]
+    code = "".join(
+        (PACKAGE / "frontend" / f"{name}.js").read_text(encoding="utf-8")
+        for name in ("panel", "views")
+    )
+    calls = re.findall(r"\b(t|tv|tn|button)\(((?:[^(){}]|\([^()]*\))*)", code)
+    used = set()
+    for call, args in calls:
+        for name in re.findall(r'"([a-z_.]+)"', args):
+            if call == "tn":
+                used |= {f"{name}.one", f"{name}.other"}
+            elif call == "tv" and name in page:
+                used |= {f"{name}.{value}" for value in page[name]}
+            elif call != "tv":
+                used.add(name)
+    # `t` compares values of the API in some calls; only texts have a key
+    known = set(_leaves(page))
+    assert not {k for k in used - known if "." in k}
+    assert not known - used
+
+    flags = {**views.TRIP_MARKS, **views.CHARGE_MARKS}
+    bases = {segments.DEPARTURE_REPORT, segments.FIRST_POLL, segments.MYSKODA}
+    values: dict[str, set[str]] = {
+        "area": {"overview", "trips", "charges", "quality"},
+        "granularity": set(views.GRANULARITIES),
+        "class": _database_values("segment", "class") - {segments.CANDIDATE_TRIP},
+        "state": _database_values("segment", "state"),
+        "source": _database_values("segment", "source"),
+        "kind": _database_values("charging_segment", "kind") - {"reported"},
+        "site": _database_values("charging_segment", "site"),
+        "charge_type": _database_values("charging_segment", "charge_type"),
+        "basis": bases | {"open", "poll", "wallbox"},
+        "mark": set(flags),
+        "finding": _database_values("finding", "kind"),
+        "finding_state": _database_values("finding", "state"),
+        "recording": set(monitor.RECORDING_STATES),
+        "vehicle": set(monitor.SOURCE_STATES),
+        "wallbox": {"online", "offline", "unknown"},
+        "view": {
+            evaluation.CURRENT,
+            evaluation.OUTDATED,
+            evaluation.REBUILDING,
+            evaluation.FAILED,
+        },
+        "rate": set(views.RATES),
+        "error": {"paused", "no_writer", "not_loaded", "timeout"}
+        | {"unauthorized", "unknown"},
+    }
+    assert {name: set(page[name]) for name in values} == values
+    assert values["state"] == _database_values("charging_segment", "state")
+    assert values["error"] - {"unauthorized", "unknown"} <= set(api.ERRORS)

@@ -19,9 +19,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
-from custom_components.skoda_analytics import api, backup
+from custom_components.skoda_analytics import api, backup, views
 from custom_components.skoda_analytics.const import CONF_VEHICLE_ID, DOMAIN
-from custom_components.skoda_analytics.evaluation import Evaluator
+from custom_components.skoda_analytics.evaluation import Evaluator, config_hash
+from custom_components.skoda_analytics.evidence import read_bindings
 
 from .conftest import flushed, setup_hub, until, vehicle
 from .synthetic import VIN_A, VIN_B, add_skoda_vehicle
@@ -111,6 +112,13 @@ async def publish(
     await runtime.async_transaction(write)
     runtime.evaluator.published_run += 1
     runtime.evaluator._set_view("current")
+
+
+def _same_bindings(db: Any, _session: int) -> None:
+    """Rates only count for the bindings of the published run."""
+    db.conn.execute(
+        "UPDATE eval_run SET config_hash = ?", (config_hash(read_bindings(db)),)
+    )
 
 
 async def evidence_at(runtime: Any, *times: int) -> None:
@@ -424,15 +432,7 @@ async def test_quality(hass: HomeAssistant, hub: Any, client: Client) -> None:
     assert data["rates"] is None  # the bindings are not those of the run
     assert data["last_import"] is None and data["unassigned_sessions"] == 0
 
-    def same_bindings(db: Any, _session: int) -> None:
-        from custom_components.skoda_analytics.evaluation import config_hash
-        from custom_components.skoda_analytics.evidence import read_bindings
-
-        db.conn.execute(
-            "UPDATE eval_run SET config_hash = ?", (config_hash(read_bindings(db)),)
-        )
-
-    await runtime.async_transaction(same_bindings)
+    await runtime.async_transaction(_same_bindings)
     for owner, recall in ((A, 0.25), (B, 0.5)):
         data = (await client.ok("quality", vehicle=owner))["database"]["data"]
         assert data["rates"]["recall"] == recall
@@ -606,3 +606,47 @@ async def test_nothing_sensitive(
     folder = Path(api.__file__).parent / "frontend"
     for file in folder.glob("*"):
         assert VIN_A not in file.read_text(encoding="utf-8")
+
+
+# --------------------------------------------- the page's stand-in (T-LOG-09)
+
+
+def _shape(value: Any, path: str = "") -> set[str]:
+    """The key paths of an answer, without its values."""
+    if isinstance(value, dict):
+        return {p for k, v in value.items() for p in _shape(v, f"{path}.{k}")}
+    if isinstance(value, list) and any(isinstance(v, dict) for v in value):
+        return {p for v in value for p in _shape(v, f"{path}[]")}
+    return {path.removeprefix(".")}
+
+
+async def test_shapes_of_the_answers(hub: Any, client: Client) -> None:
+    """The test page simulates exactly these answers (format.test.mjs)."""
+    start = us(2031, 5, 5, 8)
+    counts = {f"vehicle_1.validation.{name}": 0.9 for name in views.RATES}
+    await publish(
+        hub.runtime_data,
+        [trip(start, 12)],
+        [charge(start + 2 * HOUR, start + 4 * HOUR)],
+        counts,
+    )
+
+    def finding(db: Any, _session: int) -> None:
+        (run,) = db.conn.execute("SELECT run_id FROM eval_run").fetchone()
+        row = {"run_id": run, "vehicle_id": A, "kind": "soc_spike"}
+        row |= {"state": "quarantined", "at_lo": start, "at_hi": start}
+        _insert(db, "finding", row | {"evidence": "{}"})
+
+    await hub.runtime_data.async_transaction(finding)
+    await hub.runtime_data.async_transaction(_same_bindings)
+    shapes = {}
+    for name, args in ARGS.items():
+        if name == "subscribe":
+            await client.ok(name)
+            answer = await client.event()
+        else:
+            dated = {"date": "2031-05-07"} if "granularity" in args else {}
+            answer = await client.ok(name, **args, **dated)
+        shapes[name] = sorted(_shape(answer))
+    path = Path(__file__).parent / "frontend" / "shapes.json"
+    assert shapes == json.loads(path.read_text(encoding="utf-8"))

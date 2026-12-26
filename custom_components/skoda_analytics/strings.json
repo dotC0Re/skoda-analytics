@@ -787,5 +787,214 @@
       "title": "Evaluation failing",
       "description": "The evaluation of trips and charging has failed several times in a row ({reason}). Recording is not affected and the sensors keep the last published values. The evaluation retries on its own; this message disappears with the next successful run. If it stays, check the diagnostics."
     }
+  },
+  "config_panel": {
+    "title": "Škoda Analytics",
+    "menu": "Open menu",
+    "areas": "Areas",
+    "vehicle_label": "Vehicle",
+    "loading": "Reading data",
+    "no_vehicle": "No vehicle set up",
+    "no_data": "No data",
+    "new_version": "New version installed",
+    "reload": "Refresh page",
+    "retry": "Retry",
+    "load_more": "Show more",
+    "details": "Details",
+    "last_trip": "Last trip",
+    "recording_title": "Recording",
+    "source_title": "Source",
+    "status_title": "Status",
+    "notes_title": "Notes",
+    "battery": "Battery {from} → {to}",
+    "hours_end": "24 h",
+    "area": {
+      "overview": "Overview",
+      "trips": "Trips",
+      "charges": "Charging",
+      "quality": "Data quality"
+    },
+    "granularity": {
+      "week": "Week",
+      "month": "Month",
+      "year": "Year"
+    },
+    "filter": {
+      "label": "Period",
+      "earlier": "Earlier",
+      "later": "Later"
+    },
+    "day": {
+      "today": "today",
+      "yesterday": "yesterday"
+    },
+    "time": {
+      "approx": "approx. {time}",
+      "since": "since {time}",
+      "after": "after {time}",
+      "before": "before {time}",
+      "unknown": "Unknown"
+    },
+    "tile": {
+      "known": "Known distance",
+      "before": "Before: {distance}",
+      "before_none": "Before: no data",
+      "unexplained": "Unexplained distance",
+      "unassigned": "Not assigned to a trip",
+      "all_assigned": "All assigned",
+      "trips": "Trips",
+      "average": "Ø {distance}",
+      "charges": "Charges",
+      "at_wallbox": "{count} × wallbox"
+    },
+    "chart": {
+      "per_day": "Distance per day",
+      "per_month": "Distance per month",
+      "label": "Bar chart of the distance",
+      "as_table": "As table",
+      "as_chart": "As chart",
+      "day": "Day",
+      "month": "Month",
+      "distance": "Distance"
+    },
+    "other_unit": {
+      "one": "{count} entry in another unit left out",
+      "other": "{count} entries in another unit left out"
+    },
+    "legend": {
+      "trip": "Trip",
+      "uncertain": "Time uncertain",
+      "charge": "Charging",
+      "unexplained": "Unexplained"
+    },
+    "trips": {
+      "none": "No trips",
+      "departure": "Departure",
+      "arrival": "Arrival",
+      "distance": "Distance",
+      "accuracy": "{distance} (± {accuracy})"
+    },
+    "charging": {
+      "title": "Charges",
+      "none": "No charges",
+      "start": "Start",
+      "end": "End",
+      "site": "Place",
+      "power": "Max. power"
+    },
+    "class": {
+      "combined_segment": "Several trips possible",
+      "unallocated": "Unexplained distance"
+    },
+    "state": {
+      "open": "in progress",
+      "provisional": "provisional",
+      "consolidated": "final",
+      "revised": "corrected"
+    },
+    "source": {
+      "own": "Recording",
+      "ha_history": "Home Assistant history",
+      "myskoda": "MyŠkoda"
+    },
+    "basis": {
+      "departure_report": "Departure report",
+      "first_poll": "Recording",
+      "poll": "Recording",
+      "wallbox": "Wallbox",
+      "myskoda": "MyŠkoda",
+      "open": "uncertain"
+    },
+    "mark": {
+      "coverage_gap": "Recording gap",
+      "reconstructed": "From history",
+      "contains_stops": "With stops",
+      "charging_conflict": "Driving and charging at once",
+      "interrupted": "Interrupted",
+      "mixed_type": "AC and DC"
+    },
+    "kind": {
+      "hidden": "Derived from battery level",
+      "imported_public": "Imported"
+    },
+    "site": {
+      "wallbox": "Wallbox",
+      "elsewhere": "Elsewhere",
+      "unknown": "Place unknown"
+    },
+    "charge_type": {
+      "ac": "AC",
+      "dc": "DC"
+    },
+    "stops": {
+      "one": "{count} charging stop",
+      "other": "{count} charging stops"
+    },
+    "recording": {
+      "recording": "Recording",
+      "backup_paused": "Paused for backup",
+      "degraded": "Recording limited",
+      "error": "Recording stopped"
+    },
+    "vehicle": {
+      "ok": "Vehicle reports",
+      "stale": "Vehicle silent",
+      "unavailable": "Vehicle unavailable",
+      "unbound": "Vehicle not found"
+    },
+    "wallbox": {
+      "online": "Wallbox online",
+      "offline": "Wallbox offline",
+      "unknown": "Wallbox state unknown"
+    },
+    "view": {
+      "current": "Evaluation current",
+      "outdated": "Evaluation outdated",
+      "rebuilding": "Evaluation being rebuilt",
+      "failed": "Evaluation failed"
+    },
+    "quality": {
+      "sources": "Sources",
+      "last_report": "Last report: {time}",
+      "published": "Updated: {time}",
+      "findings": "Findings",
+      "none": "No findings",
+      "wallbox": "Wallbox",
+      "comparison": "Comparison with MyŠkoda",
+      "last_import": "Import: {date}",
+      "no_import": "No import",
+      "no_rates": "No comparison yet"
+    },
+    "finding": {
+      "odometer_regression": "Odometer went back",
+      "odometer_jump": "Odometer jumped",
+      "soc_spike": "Battery level jumped",
+      "charging_during_movement": "Charging while driving",
+      "ambiguous_link": "Wallbox match unclear",
+      "source_mismatch": "Sources disagree"
+    },
+    "finding_state": {
+      "quarantined": "Ignored",
+      "resolved": "Resolved",
+      "conflict": "Unresolved"
+    },
+    "unassigned_sessions": {
+      "one": "{count} wallbox session without vehicle",
+      "other": "{count} wallbox sessions without vehicle"
+    },
+    "rate": {
+      "recall": "Trips detected",
+      "precision": "Trips confirmed",
+      "start_inside": "Departure correct",
+      "end_inside": "Arrival correct"
+    },
+    "error": {
+      "paused": "Paused for backup",
+      "no_writer": "Recording stopped",
+      "not_loaded": "Integration not running",
+      "timeout": "Takes too long",
+      "unauthorized": "Administrators only",
+      "unknown": "No data received"
+    }
   }
 }

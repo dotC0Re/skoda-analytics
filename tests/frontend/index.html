@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Test page with synthetic data</title>
+<!-- Serve the repository root, e.g. `python -m http.server 8099`, and open
+     /tests/frontend/?lang=de&dark=1&area=trips&case=empty -->
+<style>
+  body { margin: 0; font-family: sans-serif; background: #fafafa; }
+  body.dark {
+    background: #111;
+    --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b;
+    --primary-background-color: #111; --card-background-color: #1c1c1c;
+    --divider-color: rgba(225, 225, 225, .12); --app-header-background-color: #101e24;
+    --app-header-text-color: #e1e1e1;
+  }
+  body:not(.dark) {
+    --primary-text-color: #212121; --secondary-text-color: #727272;
+    --primary-background-color: #fafafa; --card-background-color: #fff;
+    --divider-color: rgba(0, 0, 0, .12); --app-header-background-color: #03a9f4;
+    --app-header-text-color: #fff;
+  }
+</style>
+<script type="module">
+  import { Backend, NOW, createHass } from "./hass.js";
+  const query = new URLSearchParams(location.search);
+  const language = query.get("lang") || "en";
+  const dark = query.get("dark") === "1";
+  document.body.classList.toggle("dark", dark);
+  const RealDate = Date;
+  globalThis.Date = class extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [NOW / 1000])); }
+    static now() { return NOW / 1000; }
+  };
+  const base = "../../custom_components/skoda_analytics/";
+  const texts = await (await fetch(`${base}translations/${language}.json`)).json();
+  const situation = {
+    empty: { empty: true },
+    two: { vehicles: [{ id: "car-a", label: "Enyaq" }, { id: "car-b", label: "Elroq" }] },
+    paged: { pageDays: 5, otherUnit: 2 },
+    none: { vehicles: [] },
+  }[query.get("case")];
+  await import(`${base}frontend/panel.js`);
+  const panel = document.createElement("skoda-analytics-panel");
+  const backend = new Backend(situation);
+  const hass = createHass(backend, texts, {
+    language, dark, marked: query.get("marked") === "1",
+  });
+  const go = (area) => { panel.route = { prefix: "/skoda-analytics", path: `/${area}` }; };
+  window.addEventListener("location-changed", () => go(location.pathname.split("/").at(-1)));
+  Object.assign(globalThis, { panel, backend, testHass: hass, go });
+  panel.panel = { config: { version: "0.0.0-test" } };
+  panel.narrow = innerWidth < 870;
+  go(query.get("area") || "overview");
+  panel.hass = hass;
+  document.body.append(panel);
+</script>

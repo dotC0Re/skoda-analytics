@@ -1,0 +1,261 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Browser check T-LOG-09</title>
+<!-- Serve the repository root and open /tests/frontend/check.html. The result
+     stands in the title and below; every line is one fault. -->
+<pre id="out">running</pre>
+<iframe id="frame" style="border:1px solid #999"></iframe>
+<script type="module">
+  const frame = document.getElementById("frame");
+  const faults = [];
+  let checks = 0;
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  const expect = (ok, text) => {
+    checks += 1;
+    if (!ok) faults.push(text);
+  };
+
+  async function open(query, width) {
+    frame.style.width = `${width}px`;
+    frame.style.height = "800px";
+    frame.src = `index.html?${new URLSearchParams(query)}`;
+    await new Promise((done) => frame.addEventListener("load", done, { once: true }));
+    const page = frame.contentWindow;
+    for (let i = 0; i < 100; i += 1) {
+      if (page.panel?.shadowRoot.querySelector("main[aria-busy=false]")) break;
+      await sleep(10);
+    }
+    return page;
+  }
+  const all = (page, selector) => [...page.panel.shadowRoot.querySelectorAll(selector)];
+  const one = (page, id) => all(page, `[data-id="${id}"]`)[0];
+
+  // ---------------------------------------------------------------- display
+  const parse = (color) => {
+    const m = color.match(/[\d.]+/g).map(Number);
+    const scale = color.startsWith("color(") ? 255 : 1;
+    return [m[0] * scale, m[1] * scale, m[2] * scale, m[3] ?? 1];
+  };
+  const over = (top, below) =>
+    [0, 1, 2].map((i) => top[i] * top[3] + below[i] * (1 - top[3])).concat(1);
+  const light = (c) => {
+    const [r, g, b] = c.slice(0, 3).map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => {
+    const [x, y] = [light(a), light(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+  const backdrop = (page, element) => {
+    const layers = [];
+    for (let e = element; e; e = e.parentElement ?? e.getRootNode().host) {
+      layers.push(parse(page.getComputedStyle(e).backgroundColor));
+    }
+    return layers.reduceRight((below, top) => over(top, below), [255, 255, 255, 1]);
+  };
+  const names = new Set(["km", "kW", "AM", "PM"]);
+  for (const lang of ["de", "en"]) {
+    for (let i = 0; i < 84; i += 1) {
+      const at = Date.UTC(2031, i, 1 + (i % 7));
+      for (const kind of ["long", "short", "narrow"]) {
+        for (const options of [{ month: kind }, { weekday: kind }, { month: kind, day: "numeric" }]) {
+          const text = new Date(at).toLocaleDateString(lang, options);
+          (text.match(/\p{L}+/gu) ?? []).forEach((w) => names.add(w));
+        }
+      }
+    }
+  }
+
+  function display(page, where, width) {
+    const root = page.document.documentElement;
+    expect(root.scrollWidth <= width, `${where}: scrolls sideways (${root.scrollWidth})`);
+    for (const e of all(page, "main *, .title *")) {
+      if (e.closest(".scroll, svg, nav") || !e.getClientRects().length) continue;
+      const box = e.getBoundingClientRect();
+      expect(box.right <= width + 1 && box.left >= -1, `${where}: ${e.className || e.tagName} beyond the edge`);
+    }
+    for (const e of all(page, "button, select")) {
+      const box = e.getBoundingClientRect();
+      expect(box.height >= 40 && box.width >= 40, `${where}: target ${e.dataset.id} ${box.width}x${box.height}`);
+      expect(e.textContent.trim() || e.getAttribute("aria-label"), `${where}: button without a name`);
+    }
+    for (const e of all(page, "main *")) {
+      const own = [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
+      if (!own || e.closest("svg, :disabled, option")) continue;
+      const below = backdrop(page, e);
+      const ratio = contrast(over(parse(page.getComputedStyle(e).color), below), below);
+      expect(ratio >= 4.5, `${where}: contrast ${ratio.toFixed(1)} "${e.textContent.slice(0, 30)}"`);
+    }
+    for (const e of all(page, ".trip, .charge, .other")) {
+      const style = page.getComputedStyle(e);
+      if (style.opacity !== "1") continue;
+      const ratio = contrast(parse(style.backgroundColor), backdrop(page, e.parentElement));
+      expect(ratio >= 3, `${where}: contrast of ${e.className} ${ratio.toFixed(1)}`);
+    }
+    expect(!page.missingTexts, `${where}: missing ${page.missingTexts}`);
+    expect(!page.panel.shadowRoot.textContent.includes("MISSING"), `${where}: value missing`);
+  }
+
+  const AREAS = ["overview", "trips", "charges", "quality"];
+  const pages = [];
+  for (const area of AREAS) {
+    for (const width of [320, 390, 1100]) {
+      for (const lang of ["de", "en"]) {
+        pages.push([{ area, lang, dark: Number(lang === "en") }, width]);
+        pages.push([{ area, lang, dark: Number(lang === "de") }, width]);
+      }
+    }
+    for (const situation of ["empty", "none", "two", "paged"]) {
+      pages.push([{ area, lang: "de", case: situation }, 320]);
+      pages.push([{ area, lang: "en", case: situation }, 1100]);
+    }
+  }
+  for (const [query, width] of pages) {
+    const where = `${Object.values(query).join(" ")} ${width}`;
+    const page = await open(query, width);
+    display(page, where, width);
+    all(page, ".row").slice(0, 12).forEach((_, i) => all(page, ".row")[i].click());
+    one(page, "table")?.click();
+    display(page, `${where} opened`, width);
+  }
+
+  // every visible word comes from the translations or from `Intl`
+  for (const area of AREAS) {
+    for (const lang of ["de", "en"]) {
+      const page = await open({ area, lang, marked: 1 }, 1100);
+      all(page, ".row").forEach((_, i) => all(page, ".row")[i].click());
+      const visible = all(page, "*").flatMap((e) => [
+        ...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data),
+        e.getAttribute("aria-label") ?? "",
+      ]);
+      for (let text of all(page, "style").length ? visible.filter((t) => !t.includes("{")) : visible) {
+        while (/⟦[^⟦⟧]*⟧/.test(text)) text = text.replace(/⟦[^⟦⟧]*⟧/g, "");
+        const foreign = (text.match(/\p{L}+/gu) ?? []).filter((w) => !names.has(w));
+        expect(!foreign.length, `${area} ${lang}: not translated "${foreign}"`);
+      }
+    }
+  }
+
+  // --------------------------------------------------------------- behaviour
+  const count = (page, name) =>
+    page.backend.calls.filter((c) => c.type.endsWith(`/${name}`)).length;
+  let page = await open({ area: "trips", case: "paged" }, 390);
+  one(page, "more").click();
+  await sleep(60);
+  expect(all(page, ".day").length === 10, "more: ten days expected");
+  all(page, ".row")[3].click();
+  all(page, ".row")[3].focus();
+  const key = all(page, ".row")[3].dataset.id;
+  page.scrollTo(0, 500);
+  page.backend.publish();
+  await sleep(80);
+  const kept = () => page.panel.shadowRoot.activeElement?.dataset.id === key &&
+    one(page, key).getAttribute("aria-expanded") === "true";
+  expect(page.scrollY === 500, `refresh: scroll position ${page.scrollY}`);
+  expect(kept() && all(page, "dl").length === 1, "refresh: open row and focus");
+  expect(all(page, ".day").length === 10, "refresh: as many days as before");
+
+  // many state changes of other entities
+  const main = all(page, "main")[0];
+  let calls = page.backend.calls.length;
+  for (let i = 0; i < 2000; i += 1) page.panel.hass = { ...page.testHass, states: { i } };
+  await sleep(40);
+  expect(page.backend.calls.length === calls, "other states: a request");
+  expect(all(page, "main")[0] === main, "other states: rendered again");
+
+  // lost connection
+  const before = count(page, "subscribe");
+  page.backend.followers.clear();
+  page.testHass.connection.dispatchEvent(new Event("ready"));
+  await sleep(80);
+  expect(count(page, "subscribe") === before + 1 && page.backend.followers.size === 1, "ready: one new subscription");
+  expect(kept() && page.scrollY === 500, "ready: place kept");
+
+  // pause: the content stays, also through a failing refresh; then it returns
+  page.backend.setLive({ paused: true, recording: "backup_paused" });
+  await sleep(20);
+  expect(all(page, ".banner").length === 1 && all(page, ".day").length === 10, "pause: named, content kept");
+  page.backend.publish();
+  await sleep(40);
+  expect(all(page, ".banner").length === 1 && all(page, ".day").length === 10, "pause: refresh fails quietly");
+  calls = count(page, "trips");
+  page.backend.setLive({ paused: false, recording: "recording" });
+  await sleep(80);
+  expect(count(page, "trips") > calls && !all(page, ".banner").length, "end of the pause: refreshed");
+
+  // reload of the integration
+  page.backend.setLive({ loaded: false });
+  await sleep(20);
+  expect(all(page, ".banner").length === 1 && all(page, ".day").length === 10, "not loaded: named, content kept");
+  page.backend.setLive({ loaded: true });
+  await sleep(80);
+  expect(!all(page, ".banner").length, "loaded again");
+
+  // another error, then retry
+  page.backend.failure = "something";
+  one(page, "g-week").click();
+  await sleep(40);
+  expect(one(page, "retry") && one(page, "g-week").getAttribute("aria-pressed") === "true", "error: retry offered");
+  page.backend.failure = null;
+  one(page, "retry").click();
+  await sleep(80);
+  expect(!one(page, "retry") && all(page, ".day").length, "retry: content");
+
+  // the filter keeps its value between the areas; leaving ends everything
+  one(page, "earlier").click();
+  await sleep(40);
+  const period = all(page, ".period")[0].textContent;
+  one(page, "area-charges").click();
+  await sleep(40);
+  expect(all(page, ".period")[0].textContent === period, "filter kept between areas");
+  expect(page.location.pathname === "/skoda-analytics/charges", "address names the area");
+  page.panel.remove();
+  await sleep(20);
+  expect(page.backend.followers.size === 0, "removed: subscription ended");
+
+  // a slow answer never replaces a newer one
+  page = await open({ area: "trips" }, 1100);
+  page.backend.options.delay = 60;
+  one(page, "g-year").click();
+  page.backend.options.delay = 1;
+  one(page, "g-week").click();
+  await sleep(120);
+  expect(all(page, ".period")[0].textContent.includes("–"), "race: the week stays");
+
+  // chart by keyboard, vehicle names as text, a new version
+  page = await open({ case: "two" }, 1100);
+  page.focus();
+  one(page, "bar-2031-05-07").focus();
+  if (!page.document.hasFocus()) one(page, "bar-2031-05-07").dispatchEvent(new FocusEvent("focus"));
+  expect(all(page, ".tip").length === 1, "chart: tooltip on focus");
+  page.backend.options.vehicles[1].label = "<img src=x onerror=alert(1)> & Co";
+  page.panel.panel = { config: { version: "0.0.1-test" } };
+  page.testHass.connection.dispatchEvent(new Event("ready"));
+  await sleep(80);
+  expect(all(page, "option")[1].textContent.startsWith("<img") && !all(page, "img").length, "label: only text");
+  expect(one(page, "reload"), "new version: named");
+  page.panel.narrow = true;
+  let menu = 0;
+  page.addEventListener("hass-toggle-menu", () => (menu += 1));
+  one(page, "menu").click();
+  expect(menu === 1, "menu: event reaches Home Assistant");
+
+  // administrators only
+  page.backend.failure = "unauthorized";
+  page.testHass.connection.dispatchEvent(new Event("ready"));
+  await sleep(60);
+  expect(all(page, ".card").length === 1 && !one(page, "retry"), "unauthorized: no content");
+
+  const foreign = page.performance.getEntriesByType("resource")
+    .filter((r) => !r.name.startsWith(location.origin));
+  expect(!foreign.length, `request to ${foreign.map((r) => r.name)}`);
+  expect(!localStorage.length && !sessionStorage.length && !document.cookie, "something is stored");
+
+  const unique = [...new Set(faults)];
+  document.getElementById("out").textContent =
+    `${checks} checks, ${faults.length} faults\n${unique.join("\n")}`;
+  document.title = faults.length ? "failed" : "passed";
+</script>

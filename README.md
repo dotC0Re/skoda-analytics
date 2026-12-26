@@ -7,15 +7,25 @@ as the basis for a logbook, energy and charging analysis and statistics.
 **Status:** Release 0.2.0, a pilot release for the owner's own installation.
 It records vehicle, wallbox and outdoor temperature messages, imports the
 Home Assistant history and the MyŠkoda trip export, and derives trips and
-charging from them. There are no energy values and no views of its own yet.
-Not yet recommended for general use.
+charging from them. There are no energy values yet. Not yet recommended for
+general use.
+
+Page in the sidebar (from 0.2.1, English and German):
+
+- "Škoda Analytics" shows an overview, the trips, the charges and the data
+  quality per week, month or year. It only reads, and only administrators see
+  it. Lighter parts of a day's strip mean that the exact time is unknown.
+- The page needs no setup. After an update, reload it once if it says so.
+- With debug logging of `homeassistant.components.websocket_api`, Home
+  Assistant itself writes the page's answers, and with them trips and times,
+  to its log. Do not share such a log.
 
 Trips and charging (since 0.2.0):
 
 - Sensors per vehicle: known and unexplained distance and the number of
   detected trips, in total and for today, this week, month and year, and the
   last trip. Distance that no trip explains is shown, not guessed.
-- Charging is evaluated and stored, but not shown in a sensor yet.
+- Charging is evaluated and stored; it is shown on the page, not in sensors.
 - Hub → configure → "Rebuild evaluation" recalculates everything from the
   recorded and imported data.
 - With an Easee wallbox, add its "Online" entity under hub → configure →
@@ -67,8 +77,11 @@ Without the blueprint, repair issues stay passive.
 ## Development
 
 Tests run on Linux only. `scripts/check.ps1` runs Ruff, the private-data check
-and pytest in a `python:3.14` Docker container. The private-data check reads
-an optional local, untracked `.private-denylist`.
+and pytest in a `python:3.14` Docker container and the tests of the page in a
+`node:26` container. The private-data check reads an optional local, untracked
+`.private-denylist`. The page itself is checked in a browser with synthetic
+data: serve the repository root (`python -m http.server`) and open
+`/tests/frontend/check.html`.
 
 ## License
 

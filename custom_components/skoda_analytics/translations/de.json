@@ -787,5 +787,214 @@
       "title": "Auswertung schlägt fehl",
       "description": "Die Auswertung von Fahrten und Ladevorgängen ist mehrmals hintereinander fehlgeschlagen ({reason}). Die Aufzeichnung ist nicht betroffen, die Sensoren behalten die zuletzt veröffentlichten Werte. Die Auswertung versucht es selbst erneut; diese Meldung verschwindet mit dem nächsten erfolgreichen Lauf. Bleibt sie bestehen, prüfe die Diagnose."
     }
+  },
+  "config_panel": {
+    "title": "Škoda Analytics",
+    "menu": "Menü öffnen",
+    "areas": "Bereiche",
+    "vehicle_label": "Fahrzeug",
+    "loading": "Daten werden gelesen",
+    "no_vehicle": "Kein Fahrzeug eingerichtet",
+    "no_data": "Keine Daten",
+    "new_version": "Neue Version installiert",
+    "reload": "Seite aktualisieren",
+    "retry": "Erneut versuchen",
+    "load_more": "Mehr anzeigen",
+    "details": "Details",
+    "last_trip": "Letzte Fahrt",
+    "recording_title": "Aufzeichnung",
+    "source_title": "Quelle",
+    "status_title": "Status",
+    "notes_title": "Hinweise",
+    "battery": "Akku {from} → {to}",
+    "hours_end": "24 Uhr",
+    "area": {
+      "overview": "Übersicht",
+      "trips": "Fahrten",
+      "charges": "Laden",
+      "quality": "Datenqualität"
+    },
+    "granularity": {
+      "week": "Woche",
+      "month": "Monat",
+      "year": "Jahr"
+    },
+    "filter": {
+      "label": "Zeitraum",
+      "earlier": "Früher",
+      "later": "Später"
+    },
+    "day": {
+      "today": "heute",
+      "yesterday": "gestern"
+    },
+    "time": {
+      "approx": "ca. {time}",
+      "since": "seit {time}",
+      "after": "nach {time}",
+      "before": "vor {time}",
+      "unknown": "Unbekannt"
+    },
+    "tile": {
+      "known": "Bekannte Strecke",
+      "before": "Davor: {distance}",
+      "before_none": "Davor: keine Daten",
+      "unexplained": "Ungeklärte Strecke",
+      "unassigned": "Keiner Fahrt zugeordnet",
+      "all_assigned": "Alles zugeordnet",
+      "trips": "Fahrten",
+      "average": "Ø {distance}",
+      "charges": "Ladevorgänge",
+      "at_wallbox": "{count} × Wallbox"
+    },
+    "chart": {
+      "per_day": "Strecke pro Tag",
+      "per_month": "Strecke pro Monat",
+      "label": "Balkendiagramm der Strecke",
+      "as_table": "Als Tabelle",
+      "as_chart": "Als Diagramm",
+      "day": "Tag",
+      "month": "Monat",
+      "distance": "Strecke"
+    },
+    "other_unit": {
+      "one": "{count} Eintrag in anderer Einheit fehlt",
+      "other": "{count} Einträge in anderer Einheit fehlen"
+    },
+    "legend": {
+      "trip": "Fahrt",
+      "uncertain": "Zeit unsicher",
+      "charge": "Laden",
+      "unexplained": "Ungeklärt"
+    },
+    "trips": {
+      "none": "Keine Fahrten",
+      "departure": "Abfahrt",
+      "arrival": "Ankunft",
+      "distance": "Strecke",
+      "accuracy": "{distance} (± {accuracy})"
+    },
+    "charging": {
+      "title": "Ladevorgänge",
+      "none": "Keine Ladevorgänge",
+      "start": "Beginn",
+      "end": "Ende",
+      "site": "Ort",
+      "power": "Max. Leistung"
+    },
+    "class": {
+      "combined_segment": "Mehrere Fahrten möglich",
+      "unallocated": "Ungeklärte Strecke"
+    },
+    "state": {
+      "open": "läuft noch",
+      "provisional": "vorläufig",
+      "consolidated": "abgeschlossen",
+      "revised": "korrigiert"
+    },
+    "source": {
+      "own": "Aufzeichnung",
+      "ha_history": "Home-Assistant-Verlauf",
+      "myskoda": "MyŠkoda"
+    },
+    "basis": {
+      "departure_report": "Abfahrtsmeldung",
+      "first_poll": "Aufzeichnung",
+      "poll": "Aufzeichnung",
+      "wallbox": "Wallbox",
+      "myskoda": "MyŠkoda",
+      "open": "unsicher"
+    },
+    "mark": {
+      "coverage_gap": "Aufzeichnungslücke",
+      "reconstructed": "Aus dem Verlauf",
+      "contains_stops": "Mit Zwischenstopps",
+      "charging_conflict": "Fahren und Laden zugleich",
+      "interrupted": "Unterbrochen",
+      "mixed_type": "AC und DC"
+    },
+    "kind": {
+      "hidden": "Aus Akkustand abgeleitet",
+      "imported_public": "Importiert"
+    },
+    "site": {
+      "wallbox": "Wallbox",
+      "elsewhere": "Unterwegs",
+      "unknown": "Ort unbekannt"
+    },
+    "charge_type": {
+      "ac": "AC",
+      "dc": "DC"
+    },
+    "stops": {
+      "one": "{count} Ladestopp",
+      "other": "{count} Ladestopps"
+    },
+    "recording": {
+      "recording": "Zeichnet auf",
+      "backup_paused": "Für Backup pausiert",
+      "degraded": "Aufzeichnung eingeschränkt",
+      "error": "Aufzeichnung gestoppt"
+    },
+    "vehicle": {
+      "ok": "Fahrzeug meldet",
+      "stale": "Fahrzeug meldet nichts",
+      "unavailable": "Fahrzeug nicht verfügbar",
+      "unbound": "Fahrzeug nicht gefunden"
+    },
+    "wallbox": {
+      "online": "Wallbox online",
+      "offline": "Wallbox offline",
+      "unknown": "Wallbox-Status unbekannt"
+    },
+    "view": {
+      "current": "Auswertung aktuell",
+      "outdated": "Auswertung veraltet",
+      "rebuilding": "Auswertung wird neu aufgebaut",
+      "failed": "Auswertung fehlgeschlagen"
+    },
+    "quality": {
+      "sources": "Quellen",
+      "last_report": "Letzte Meldung: {time}",
+      "published": "Stand: {time}",
+      "findings": "Auffälligkeiten",
+      "none": "Keine Auffälligkeiten",
+      "wallbox": "Wallbox",
+      "comparison": "Vergleich mit MyŠkoda",
+      "last_import": "Import: {date}",
+      "no_import": "Kein Import",
+      "no_rates": "Noch kein Vergleich"
+    },
+    "finding": {
+      "odometer_regression": "Kilometerstand gesunken",
+      "odometer_jump": "Kilometerstand gesprungen",
+      "soc_spike": "Akkustand gesprungen",
+      "charging_during_movement": "Laden während der Fahrt",
+      "ambiguous_link": "Wallbox-Zuordnung unklar",
+      "source_mismatch": "Quellen widersprechen sich"
+    },
+    "finding_state": {
+      "quarantined": "Ignoriert",
+      "resolved": "Geklärt",
+      "conflict": "Ungeklärt"
+    },
+    "unassigned_sessions": {
+      "one": "{count} Wallbox-Ladung ohne Fahrzeug",
+      "other": "{count} Wallbox-Ladungen ohne Fahrzeug"
+    },
+    "rate": {
+      "recall": "Fahrten erkannt",
+      "precision": "Fahrten bestätigt",
+      "start_inside": "Abfahrt stimmt",
+      "end_inside": "Ankunft stimmt"
+    },
+    "error": {
+      "paused": "Für Backup pausiert",
+      "no_writer": "Aufzeichnung gestoppt",
+      "not_loaded": "Integration läuft nicht",
+      "timeout": "Dauert zu lange",
+      "unauthorized": "Nur für Administratoren",
+      "unknown": "Keine Daten empfangen"
+    }
   }
 }

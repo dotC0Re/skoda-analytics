@@ -115,7 +115,7 @@ continue the LOG numbering; tests continue the T-LOG numbering.
   | Before: {distance} | Davor: {distance} |
   | Time uncertain | Zeit unsicher |
   | approx. | ca. |
-  | Unknown (wallbox offline) | Unbekannt (Wallbox offline) |
+  | Place unknown | Ort unbekannt |
   | No trips | Keine Fahrten |
 
 **LOG-08 Page: areas [LOG-01, LOG-02; F-33]**
