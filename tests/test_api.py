@@ -534,7 +534,7 @@ async def test_pause_and_stopped_writer(
 async def test_writer_stops_during_a_request(hub: Any, client: Client) -> None:
     """The request ends at once, not after its timeout."""
     runtime = hub.runtime_data
-    runtime.writer._run_queries = lambda: None  # never answers
+    runtime.writer.query = lambda fn, done: None  # accepted, never answered
     await client.ws.send_json_auto_id({"type": f"{DOMAIN}/trips", **ARGS["trips"]})
     await asyncio.sleep(0.1)
     runtime.writer.stop()
