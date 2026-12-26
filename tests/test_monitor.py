@@ -6,6 +6,7 @@ Deadlines are shortened with `set_params`; the check is triggered directly.
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import replace
 
 import pytest
@@ -176,6 +177,29 @@ def _busy():
     err = sqlite3.OperationalError("synthetic")
     err.sqlite_errorcode = 5
     return err
+
+
+async def test_long_pause_is_no_stall_afterwards(
+    hass: HomeAssistant, issue_registry: ir.IssueRegistry, monkeypatch
+) -> None:
+    """OPS-02: data that waited during a confirmed pause is no stall right after
+    it; data that keeps waiting afterwards is."""
+    car = add_skoda_vehicle(hass)
+    entry = await setup_hub(hass, [vehicle(car.device_id)])
+    await flushed(hass, entry)
+    rt = entry.runtime_data
+    old = time.monotonic() - 600  # waiting since the start of a long pause
+    await backup.async_pre_backup(hass)
+    monkeypatch.setattr(rt.queue, "oldest_mono", lambda: old)
+    rt.monitor.async_update()
+    await backup.async_post_backup(hass)
+    await until(hass, lambda: not rt.writer.paused.is_set())
+    rt.monitor.async_update()
+    assert not _has(issue_registry, "write_stall")
+
+    rt.monitor._paused_at -= rt.monitor.params.write_stall + 1
+    rt.monitor.async_update()
+    assert _has(issue_registry, "write_stall")
 
 
 async def test_overflow_during_backup_pause(

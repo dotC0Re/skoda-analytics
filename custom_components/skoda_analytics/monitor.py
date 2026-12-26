@@ -68,6 +68,7 @@ class Monitor:
         self._since: dict[str, float] = {}
         self._outage: dict[str, int] = {}
         self._last_loss: float | None = None
+        self._paused_at = float("-inf")  # last check that saw a backup pause
         self._seen_lost = 0
         self._seen_dropped = 0
         self._seen_overruns = 0
@@ -277,8 +278,14 @@ class Monitor:
         paused = writer is not None and writer.paused.is_set()
         oldest = rt.queue.oldest_mono()
         write_error_for = self._held("write_error", ws.write_error is not None, now)
+        if paused:
+            self._paused_at = now
+        # Waiting during a pause does not count, also right after its end.
         stall = not paused and (
-            (oldest is not None and now - oldest > params.write_stall)
+            (
+                oldest is not None
+                and now - max(oldest, self._paused_at) > params.write_stall
+            )
             or write_error_for > params.write_stall
         )
         self._issue("write_stall", stall and self.error_reason is None)
