@@ -69,7 +69,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-ALGORITHM_VERSION: Final = 2
+ALGORITHM_VERSION: Final = 3
 # Raw evidence read before the cutoff: covers the departure window and a
 # parking proof (TRP-09), the charging merge gap (TRP-11) and the SoC spike
 # span (TRP-10) with room to spare.
@@ -325,6 +325,7 @@ def compute(
     cparams = charging.ChargingParams()
     for vid in vehicles:
         valid = charged.soc.get(vid, ())
+        charges = [c for c in charged.segments if c.vehicle_id == vid]
         kept_keys = set()
         for i, seg in enumerate(linked[vid].segments):
             if i < frozen_n[vid]:
@@ -333,12 +334,13 @@ def compute(
             flags = seg.flags
             if any(_overlap(seg, lo, hi) for lo, hi in conflicts[vid]):
                 flags |= segments.CHARGING_CONFLICT
-            anchor = seg.departure_at or seg.first_increase_at - 1
-            after, provisional = charging.soc_after(valid, seg.end_hi, cparams)
+            following = linked[vid].segments[i + 1 : i + 2]
+            limit = _soc_limit(seg, following, charges, cparams)
+            after, provisional = charging.soc_after(valid, seg.end_hi, cparams, limit)
             if provisional:
                 flags |= SOC_PROVISIONAL
             soc = {
-                "soc_start": charging.soc_at(valid, anchor),
+                "soc_start": charging.soc_at(valid, _departure(seg)),
                 "soc_end": charging.soc_at(valid, seg.last_increase_at),
                 "soc_after": after,
             }
@@ -375,6 +377,38 @@ def compute(
             f"vehicle_{number}.{k}": v for k, v in sorted(linked[vid].rates.items())
         }
     return outcome
+
+
+def _departure(seg: segments.Segment) -> int:
+    """The departure report, or just before the first increase (TRP-10)."""
+    return seg.departure_at or seg.first_increase_at - 1
+
+
+def _soc_limit(
+    seg: segments.Segment,
+    following: Sequence[segments.Segment],
+    charges: Sequence[charging.ChargingSegment],
+    p: charging.ChargingParams,
+) -> int | None:
+    """The next departure or charging start after a section (TRP-10).
+
+    A charge may be reported before the last increase, which arrives up to
+    `boundary_lag` late. A hidden charge lies between two SoC values; the
+    second one already carries the rise. Public stops are inside a trip.
+    """
+    limits = [_departure(s) for s in following]
+    for c in charges:
+        if (
+            c.kind == "imported_public"
+            or c.start_hi is None
+            or c.start_hi <= seg.last_increase_at - p.boundary_lag
+        ):
+            continue
+        if c.kind == "hidden" and c.start_lo is not None:
+            limits.append(max(c.start_lo, seg.last_increase_at))
+        else:
+            limits.append(c.start_hi)
+    return min(limits, default=None)
 
 
 def _overlap(seg: segments.Segment, lo: int | None, hi: int | None) -> bool:

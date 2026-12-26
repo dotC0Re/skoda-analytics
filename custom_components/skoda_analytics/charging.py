@@ -459,13 +459,14 @@ def soc_after(
     """End anchor `soc_after` of a movement section (TRP-10, ENE-22).
 
     The first SoC at least `soc_lag` after `end`, or the SoC valid at `limit`
-    (next departure report or charging start) if that comes earlier. Returns
-    (value, provisional); provisional while neither exists yet.
+    (next departure report or charging start) if that comes earlier; `limit`
+    may lie before `end`, which is an upper bound. Returns (value,
+    provisional); provisional while neither exists yet.
     """
     i = bisect_right(valid, end + p.soc_lag - 1, key=lambda s: s.t)
     if i < len(valid) and (limit is None or valid[i].t <= limit):
         return _soc_int(valid[i]), False
-    if limit is not None and limit >= end:
+    if limit is not None:
         return soc_at(valid, limit), False
     return None, True
 

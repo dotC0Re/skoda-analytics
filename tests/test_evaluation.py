@@ -38,6 +38,7 @@ from .synthetic import add_skoda_vehicle
 MIN = 60_000_000
 MILEAGE = RoleBinding(1, "vehicle", "car", "sensor.mileage", "km", 0, None)
 SOC = RoleBinding(2, "vehicle", "car", "sensor.battery_percentage", "%", 0, None)
+STATE = RoleBinding(3, "vehicle", "car", "sensor.charging_state", None, 0, None)
 
 
 def _series(binding: int, points: list[tuple[int, float]]) -> list[Evidence]:
@@ -68,6 +69,39 @@ def test_compute_is_deterministic() -> None:
     assert trips[0][1]["soc_start"] == 79 and trips[0][1]["soc_end"] == 76
     assert compute([MILEAGE, SOC], _day()) == outcome  # ANA-05 reproducibility
     assert not any(str(v) in str(outcome.counts) for v in (1000, 1015, 1030))
+
+
+@pytest.mark.parametrize(
+    ("soc", "states", "after"),
+    [
+        # A SoC at least `soc_lag` after the end (minute 70), before the limit.
+        ([(80, 75), (145, 70)], [], 75),
+        ([(79, 75), (80, 74), (145, 70)], [], 74),
+        # Next departure: the next SoC comes with the second trip.
+        ([(145, 70)], [], 76),
+        # Charging start: after the arrival, or reported before the last
+        # increase, which arrives up to `boundary_lag` late.
+        ([(120, 90)], [(75, "charging"), (120, "connect_cable")], 76),
+        ([(120, 90)], [(65, "charging"), (120, "connect_cable")], 77),
+        # A hidden charge starts before the raised value.
+        ([(120, 90)], [], 76),
+    ],
+)
+def test_soc_after_ends_at_the_next_departure_or_charge(
+    soc: list, states: list, after: int
+) -> None:
+    """T-TRP-04: TRP-10, never the SoC of a later trip or charge."""
+    evidence = _day()
+    evidence[2] = _series(2, [(0, 80), (55, 79), (65, 77), (70, 76), *soc])
+    evidence[3] = [
+        Evidence(3, m * MIN, None, state, "own", f"s:3{m:04}", 1)
+        for m, state in [(0, "connect_cable"), *states]
+    ]
+    outcome = compute([MILEAGE, SOC, STATE], evidence)
+    (first, values), (second, last) = outcome.segments
+    assert values["soc_after"] == after
+    assert not first.flags & evaluation.SOC_PROVISIONAL
+    assert last["soc_after"] is None and second.flags & evaluation.SOC_PROVISIONAL
 
 
 def test_config_hash_covers_parameters_and_mappings(
