@@ -118,14 +118,31 @@ def _value(s: Sample | None) -> Point | None:
 # ------------------------------------------------------------- SoC anchors
 
 
-def departure(valid: Sequence[Sample], seg: Segment) -> dict[str, Any]:
+def departure(
+    valid: Sequence[Sample],
+    seg: Segment,
+    charged: int | None = None,
+    climate: bool = False,
+) -> dict[str, Any]:
     """The SoC at the departure (ENE-23.1, 23.2) from the prepared series.
 
     The SoC of the departure report may arrive a moment after the report
     itself, so its poll is included; the poll of the first increase is not.
+    A value reported up to `charged`, the last observation of the charge
+    before, is none (23.2). Imported history holds changes only, so there the
+    last value still holds. With `climate` control from the report on, the
+    change can come from it, so there is no departure report (23.2).
     """
-    before = _soc(_last(valid, seg.first_increase_at - POLL_CLUSTER_US - 1))
-    if seg.departure_at is None:
+    last = _last(valid, seg.first_increase_at - POLL_CLUSTER_US - 1)
+    if (
+        charged is not None
+        and last is not None
+        and not last.imported
+        and last.t <= charged + POLL_CLUSTER_US
+    ):
+        return {"kind": "none", "soc": None}
+    before = _soc(last)
+    if seg.departure_at is None or climate:
         return {"kind": "none", "soc": before}
     report = _last(valid, seg.departure_at + POLL_CLUSTER_US)
     old = _last(valid, seg.departure_at - POLL_CLUSTER_US - 1)
@@ -377,6 +394,13 @@ class Track:
             "gaps": gaps,
         }
 
+    def climate_before(self, seg: Segment) -> bool:
+        """Climate control between the departure report and the first increase."""
+        at = seg.departure_at
+        return at is not None and bool(
+            _overlapping(self._climate, at - POLL_CLUSTER_US, seg.first_increase_at)
+        )
+
     def grown(self, stored: Watch, new: Watch, start: int, cutoff: int) -> Watch:
         """ANA-08.2: the stored part of a parking and the recomputed one.
 
@@ -542,10 +566,12 @@ def vehicle_evidence(
     own = [s for s in known if s.source != MYSKODA]
     position = {segment_id(s): i for i, s in enumerate(own)}
     result = VehicleEvidence()
-    # (order, begin of the parking, SoC at the start and the end, target)
-    items: list[tuple[tuple, int, int | None, int | None, dict | None]] = []
+    # (order, end of the parking before, begin of the one after, SoC at the start
+    # and the end, target)
+    items: list[tuple[tuple, int, int, int | None, int | None, dict | None]] = []
     for seg, soc in trips:
         app = seg.source == MYSKODA
+        leaves = seg.start_hi
         lo = max(seg.start_lo or -FAR, seg.start_hi - WINDOW_MARGIN) if app else None
         if app:
             first, last = soc["soc_start"], soc["soc_end"]
@@ -555,7 +581,17 @@ def vehicle_evidence(
             }
             rest = None if last is None else [seg.last_increase_at, last]
         else:
-            begin = departure(valid, seg)
+            first_at = seg.first_increase_at - POLL_CLUSTER_US
+            # By the reports of the vehicle; the wallbox reports in between.
+            charged = [
+                c.end_lo
+                for c in near
+                if c.kind == "reported"
+                and (c.vehicle_bounds or (None, c.start_hi))[1] < first_at  # type: ignore[operator]
+            ]
+            if climate := track.climate_before(seg):
+                leaves = seg.first_increase_at  # the anchor is that late (23.2)
+            begin = departure(valid, seg, max(charged, default=None), climate)
             first = None if begin["soc"] is None else begin["soc"][1]
             last = None
             i = position[segment_id(seg)]
@@ -572,7 +608,7 @@ def vehicle_evidence(
         result.segments[segment_id(seg)] = energy
         park = segment_park(seg.start_hi, seg.end_lo, seg.end_hi)
         order = segment_order(seg.start_hi, seg.odo_start)
-        items.append((order, park, first if app else None, last, energy))
+        items.append((order, leaves, park, first if app else None, last, energy))
     before_charge = sorted(known, key=lambda s: s.start_hi)
     for c in charges:
         if c.kind == "imported_public":
@@ -584,15 +620,16 @@ def vehicle_evidence(
         result.charges[c.evidence_key] = energy
         park = charge_park(c.kind, c.end_lo, c.end_hi)
         order = charge_order(c.start_hi, c.evidence_key)
-        items.append((order, park, None, None, energy))
+        items.append((order, c.start_hi, park, None, None, energy))
     if tail is not None:
-        items.append((tail.order, tail.start, None, None, None))
+        items.append((tail.order, tail.order[0], tail.start, None, None, None))
     items.sort(key=lambda x: x[0])
-    for i, (_, park, _, last, target) in enumerate(items):
+    for i, (_, _, park, _, last, target) in enumerate(items):
         end, following = track.as_of, None
         if i + 1 < len(items):
-            end, following = items[i + 1][0][0], items[i + 1][2]
-        watch = track.watch(park, end, last, following)
+            end, following = items[i + 1][1], items[i + 1][3]
+        # A charge inside a trip begins before the trip ends.
+        watch = track.watch(park, max(park, end), last, following)
         if target is not None:
             target["park"] = watch
         elif tail is not None and cutoff is not None:
@@ -651,17 +688,29 @@ def session_evidence(
     result = []
     for n, sess in enumerate(sessions):
         start, end = starts[n], sess.end_hi
+        # The counter follows late: close to another session it holds both.
+        read: list[int | None] = [start, None if end is None else end + p.meter_lag]
+        if previous is not None and (
+            previous.end is None or previous.end + p.meter_lag > start
+        ):
+            read[0] = None
         until = FAR if end is None else end + LOOK_AHEAD
         if n + 1 < len(sessions):
             until = min(until, starts[n + 1])
+            if read[1] is not None and read[1] > starts[n + 1]:
+                read[1] = None
         a = bisect_left(power, sess.start_hi, key=lambda s: s.t)
         b = bisect_right(power, sess.end_lo or FAR, key=lambda s: s.t)
         peak = max((s.num for s in power[a:b] if s.num), default=None)
-        reset, first, high = _session_energy(energy, start, sess, until)
+        reset, first, high, unseen = _session_energy(energy, start, sess, until)
         old = None if previous is None or previous.high is None else previous.high[1]
         if first is not None and (first[1] < old if old is not None else not first[1]):
             reset = True
         missing = None if previous is None else _missing(previous)
+        if unseen and not reset and first is not None:
+            # The value may have returned to 0 unseen: from 0 to the old value.
+            missing = None if missing is None else missing + first[1]
+            first = [first[0], 0.0]
         result.append(
             {
                 "reset": reset,
@@ -669,10 +718,7 @@ def session_evidence(
                 "high": high,
                 "peak": peak,
                 "missing": 0.0 if reset else missing,
-                "counter": [
-                    total(start),
-                    total(None if end is None else end + p.meter_lag),
-                ],
+                "counter": [total(t) for t in read],
             }
         )
         previous = PreviousSession(high, peak, end)
@@ -681,28 +727,36 @@ def session_evidence(
 
 def _session_energy(
     energy: Sequence[Sample], start: int, sess: WallboxSession, until: int
-) -> tuple[bool, Point | None, Point | None]:
-    """(reset, start value, first report of the highest value) of a session.
+) -> tuple[bool, Point | None, Point | None, bool]:
+    """(reset, start value, first report of the highest value, unseen).
 
     Values from `start` to `until`; a decrease before the energy has risen is
     the reset of this session, a later one belongs to the next plug-in. A value
     that never rises counts from `start` on. The start value of a reset is the
     value at that moment; the caller counts it as 0. Without a value before the start
-    and without a reset there is no start value.
+    and without a reset there is no start value. `unseen`: the value was higher
+    after an interruption of the recording, so a reset may have gone unseen.
     """
-    first = _value(_last(energy, start))
+    before = _last(energy, start)
+    first = _value(before)
     high = None if first is None else [start, first[1]]
-    reset = risen = False
+    reset = risen = unseen = False
     for s in energy[bisect_right(energy, start, key=lambda s: s.t) :]:
         if s.t > until:
             break
+        # After a restart the value can have been there since the one before.
+        since = s.t
+        if before is not None and before.session != s.session:
+            since = max(before.t, start)
+            unseen |= s.num > before.num  # type: ignore[operator]
+        before = s
         if high is not None and s.num < high[1]:  # type: ignore[operator]
             over = risen or (sess.end_hi is not None and s.t > sess.end_hi)
             if over and s.t > sess.start_hi + POLL_CLUSTER_US:
                 break
             first = high = _value(s)
-            reset, risen = True, False
+            reset, risen, unseen = True, False, False
         elif high is None or s.num > high[1]:  # type: ignore[operator]
             risen = high is not None
-            high = _value(s)
-    return reset, first, high
+            high = [since, s.num]
+    return reset, first, high, unseen

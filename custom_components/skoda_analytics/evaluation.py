@@ -38,7 +38,7 @@ import json
 import logging
 import time
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
 from itertools import dropwhile
@@ -201,6 +201,34 @@ def _changes(series: Sequence[Evidence]) -> list[segments.Change]:
     return result
 
 
+def _not_charging(
+    changes: Iterable[segments.Change], polls: Sequence[Any]
+) -> list[segments.Change]:
+    """Changes that a charge does not explain (TRP-09).
+
+    The SoC and the range rise while charging, and once more in the first poll
+    after it; none of that is a departure.
+    """
+    spans: list[list[int]] = []
+    begin = None
+    for x in polls:
+        if x.act == charging.Activity.CHARGING:
+            begin = x.t if begin is None else begin
+        elif x.act != charging.Activity.UNKNOWN and begin is not None:
+            spans.append([begin, x.t_end])
+            begin = None
+    if begin is not None:
+        spans.append([begin, energy_evidence.FAR])
+    lag = charging.POLL_CLUSTER_US
+    result, i = [], 0
+    for change in sorted(changes, key=lambda c: (c.at, c.key)):
+        while i < len(spans) and spans[i][1] + lag < change.at:
+            i += 1
+        if i == len(spans) or change.at < spans[i][0] - lag:
+            result.append(change)
+    return result
+
+
 def _parking(cable: Sequence[Evidence], state: Sequence[Evidence]) -> list:
     """Parking evidence: cable on, or charging or connected reported (D-37)."""
     marks = [(e.at, e.state == "on") for e in cable if e.source == "own"]
@@ -295,6 +323,10 @@ def compute(
     outcome = Outcome(as_of=as_of, cutoff=cutoff)
     results: dict[str, segments.Result] = {}
     linked: dict[str, validation.Linked] = {}
+
+    def samples(vid: str | None, name: str) -> tuple[charging.Sample, ...]:
+        return tuple(_sample(e, units[e.binding_id]) for e in role(vid, name))
+
     inputs_of: dict[str, list[segments.Segment]] = {}
     frozen_n: dict[str, int] = {}
     for vid in vehicles:
@@ -309,8 +341,17 @@ def compute(
             )
             for e in role(vid, "sensor.mileage")
         ]
-        departures = _changes(role(vid, "sensor.battery_percentage")) + _changes(
-            role(vid, "sensor.remaining_electric_range")
+        departures = _not_charging(
+            _changes(role(vid, "sensor.battery_percentage"))
+            + _changes(role(vid, "sensor.remaining_electric_range")),
+            charging.charging_polls(
+                charging.VehicleInput(
+                    vehicle_id=vid,
+                    charging_state=samples(vid, "sensor.charging_state"),
+                    charging_power=samples(vid, "sensor.charging_power"),
+                    charging_cable=samples(vid, "binary_sensor.charging_cable"),
+                )
+            ),
         )
         parking = _parking(
             role(vid, "binary_sensor.charging_cable"),
@@ -338,9 +379,6 @@ def compute(
         linked[vid] = validation.link(
             vid, inputs_of[vid], (trips or {}).get(vid, ()), now=as_of
         )
-
-    def samples(vid: str | None, name: str) -> tuple[charging.Sample, ...]:
-        return tuple(_sample(e, units[e.binding_id]) for e in role(vid, name))
 
     inputs = [
         charging.VehicleInput(

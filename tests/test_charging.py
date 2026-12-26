@@ -702,6 +702,25 @@ def test_soc_of_a_charge():
     assert (seg.soc_start, seg.soc_end) == (50, 52)
     (seg,) = run([vehicle(states=states, soc=[None, 51])]).segments
     assert (seg.soc_start, seg.soc_end, seg.soc_gain) == (None, 51, None)
+    # An old, higher value does not count if the last charging poll has its own
+    # up to 1 s later.
+    end = 1_200 * SEC
+    states = points((0, "connect_cable"), (end, "charging"))
+    states += points((end + 300 * SEC, "connect_cable"))
+    for late, soc_end in ((SEC, 66), (SEC + 1, 76)):
+        soc = points((0, 76), (end + late, 66), num=True)
+        (seg,) = run([VehicleInput("a", states, soc=soc)]).segments
+        assert seg.soc_end == soc_end, late
+
+
+def test_charge_observed_again_after_an_outage():
+    """TRP-11: two charging observations with a gap end no charge in between."""
+    state = points((0, "charging"), (2_400 * SEC, "charging"))
+    state += points((2_700 * SEC, "connect_cable"))
+    soc = points((0, 50), (2_400 * SEC, 60), (2_700 * SEC, 61), num=True)
+    first, second = run([VehicleInput("a", state, soc=soc)]).segments
+    # 60 belongs to the second charge; counted for both it would be there twice.
+    assert (first.soc_end, second.soc_end) == (50, 61)
 
 
 def test_report_right_after_an_outage():

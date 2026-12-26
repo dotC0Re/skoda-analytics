@@ -20,6 +20,7 @@ from custom_components.skoda_analytics.balance import (
     _TABLES,
     BalanceParams,
     ChargeRow,
+    Quantity,
     Rows,
     SegmentRow,
     SessionRow,
@@ -273,6 +274,47 @@ def test_charge_end(charge: dict, expected, reason, near_full: bool) -> None:
     assert ("near_full" in node.flags) is near_full
 
 
+@pytest.mark.parametrize(
+    ("leaves", "end", "expected", "reason"),
+    [
+        # The poll after the charge already shows a higher mileage: up to 5 min
+        # with 11 kW after the last SoC, 1.19 points.
+        (205, [200, 205], (79.5, 81.69, 80), "end_open"),
+        (205 + 1 / 60, [200, 205], (79.5, 81.69, 80), "end_open"),
+        (205 + 2 / 60, [200, 205], (79.5, 80.5, 80), None),
+        # Without a time between the two nothing can have changed.
+        (200, [200, 200], (79.5, 80.5, 80), None),
+    ],
+)
+def test_charge_end_before_a_departure(leaves, end, expected, reason) -> None:
+    """T-ENE-01: ENE-23.6: nobody saw the SoC at the end of the charge."""
+    log = Log()
+    log.charge(100, end[1], 50, 50, 80, end_lo=end[0], last=[us(200), 80])
+    log.rows.charges[0].energy["end"] = [us(x) for x in end]
+    log.trip(leaves, leaves + 20, 20, None, 70)
+    v = log.vehicle()
+    assert (bands(v._charges[0])[1], v._charges[0].no_value) == (expected, reason)
+
+
+@pytest.mark.parametrize(
+    ("end", "leaves", "expected"),
+    [
+        (109, 300, (74.5, 80.5, 80)),
+        (110, 300, (79.5, 80.5, 80)),  # 10 min after the arrival
+        # Leaving at once does not make it narrower again.
+        (109, 109, (74.5, 81.69, 80)),
+    ],
+)
+def test_charge_end_soon_after_a_trip(end, leaves, expected) -> None:
+    """T-ENE-01: ENE-23.5, 23.6: the display is not settled at the end either."""
+    log = Log()
+    log.trip(60, 100, 40, 80, None)
+    log.charge(101, end, 70, 70, 80, end_lo=end - 5, last=[us(end - 5), 80])
+    log.rows.charges[0].energy["end"] = [us(end - 5), us(end)]
+    log.trip(leaves, leaves + 20, 20, None, 70)
+    assert bands(log.vehicle()._charges[0])[1] == expected
+
+
 def test_near_full_marks_both_neighbours() -> None:
     """T-ENE-01: ENE-23.9: the charge and the trip after it, no other one."""
     log = Log()
@@ -496,14 +538,15 @@ def test_charge_inside_a_trip() -> None:
         return v, v.trips[1], v.charges[1]
 
     v, t, c = day(50)
-    assert rng(c) == (near(12 * P), near(14 * P))
-    assert rng(t) == (near((9 + 12) * P), near((11 + 14) * P))
+    # When the vehicle arrived is unknown, so the start is 5 points lower (23.4).
+    assert rng(c) == (near(12 * P), near(19 * P))
+    assert rng(t) == (near((9 + 12) * P), near((11 + 19) * P))
     assert (c.value, c.reason, c.source) == (None, "charge_bridged", "soc")
     assert t.reason == "charge_bridged" and v.trips[2].value is not None
     # 9.24 kWh in 20 min is also more than the assumed power.
     assert (t.flags, c.flags) == (
-        ("charge_bridged",),
-        ("charge_bridged", "power_conflict"),
+        ("charge_bridged", "start_unsettled"),
+        ("charge_bridged", "start_unsettled", "power_conflict"),
     )
     # Only the wallbox: 0.80 to 0.98 of 10 to 10 kWh (the last report at the end).
     _, t, c = day(50, True, q0=None)
@@ -515,12 +558,62 @@ def test_charge_inside_a_trip() -> None:
     _, t, c = day(50, kind="hidden", gain=9, q0=None, soc_end=None)
     assert (rng(c), c.reason) == ((near(8 * P), None), "charging_possible")
     assert (t.reason, rng(t)) == ("charging_possible", (near(17 * P), None))
-    # Up to the first increase it comes before the trip, from 10 min before
-    # the last one on after it.
-    assert "charge_bridged" not in day(5)[2].flags
-    assert "charge_bridged" in day(5.1)[2].flags
+    # Before the poll of the first increase it comes before the trip, from
+    # 10 min before the last one on after it.
+    assert "charge_bridged" not in day(4.9)[2].flags
+    assert "charge_bridged" in day(5 - 1 / 60)[2].flags
     assert "charge_bridged" in day(90)[2].flags
     assert "charge_bridged" not in day(90.1)[2].flags
+
+
+def test_wallbox_of_a_charge_inside_a_trip() -> None:
+    """T-ENE-06: ENE-28.1, 29.4: it narrows the range or is dropped."""
+
+    def day(energy: float):
+        log = Log()
+        log.trip(0, 100, 100, 80, 70)
+        log.rows.segments[0] = log.rows.segments[0]._replace(
+            first_increase_at=us(5), last_increase_at=us(100)
+        )
+        s = log.session(50, 70, {"reset": True, "high": [us(70), energy],
+                                 "peak": 11.0})  # fmt: skip
+        log.charge(50, 70, 65, 65, 78, gain=13, session=s)
+        return log.vehicle().charges[1]
+
+    # 12 to 19 points by the SoC, 0.80 to 0.98 of the wallbox energy.
+    assert rng(day(12.0)) == (9.6, 11.76)
+    assert rng(day(18.0)) == (14.4, near(19 * P))
+    assert day(18.0).source == "soc+wallbox"
+    assert rng(day(9.24 / 0.98)) == (near(9.24), near(9.24))  # they touch
+    apart = day(9.24 / 0.98 - 0.01)
+    assert rng(apart) == (near(12 * P), near(19 * P))
+    assert "source_conflict" in apart.flags and apart.source == "soc"
+
+
+def test_parking_after_a_charge_inside_a_trip() -> None:
+    """T-ENE-07: ENE-24.2, 25.3: its evidence is stored with the charge."""
+
+    def day(observed: bool = True, **park: Any):
+        log = Log()
+        log.trip(0, 100, 100, 80, 70)
+        log.rows.segments[0] = log.rows.segments[0]._replace(
+            first_increase_at=us(5), last_increase_at=us(100)
+        )
+        log.charge(50, 70, 65, 65, 78, gain=13)
+        log.rows.charges[0].energy["park"] = park if observed else None
+        log.trip(200, 220, 20, 64, 60)
+        return log.vehicle()
+
+    # 70 and 64 % differ by 3 points more than the late display explains.
+    assert day().conflicts == 1
+    assert day(climate=[[us(80), us(100)]]).conflicts == 1  # while driving
+    assert day(observed=False).conflicts == 0  # climate control unknown
+    v = day(climate=[[us(100), us(120)]])
+    assert v.conflicts == 0 and v.trips[2].value is not None
+    # A gap that ends with the trip belongs to the trip alone.
+    gaps = [gap(80, 100, True, False, 74, 70), gap(130, 170, True, False, 70, 64)]
+    v = day(climate=[[us(100), us(120)]], gaps=gaps)
+    assert v.conflicts == 0 and v._gaps == [(us(130), us(170))]
 
 
 def test_order_of_the_segments() -> None:
@@ -1241,6 +1334,14 @@ def test_energy_without_a_vehicle() -> None:
     assert v.charges[1].value == near(13 * P)  # W never stands in for L
     hub, _ = day(counters=([100, 110], [109, 120], [None, 130], [131, None]))
     assert hub.outside == near(1.0)  # a decrease counts as 0
+    # A session without energy: at least the others, never 0 for unknown.
+    log = _pair()
+    for energy in ({"reset": True, "high": [us(90), 9.9], "peak": 11.0}, {}):
+        log.session(60, 90, energy, "none")
+        hub = log.result().hub
+    assert hub.unassigned == Quantity(near(9.9), near(9.9), None)
+    log.rows.sessions.pop(0)
+    assert log.result().hub.unassigned == Quantity(None, None, None)
     hub, _ = day(counters=([100, None], [109, 120]))
     assert hub.outside is None
     log = _pair()

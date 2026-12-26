@@ -25,6 +25,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
+from .charging import POLL_CLUSTER_US
 from .energy import (
     CHARGE,
     EPS,
@@ -258,7 +259,9 @@ def _hub(sessions: Sequence[SessionRow], energy: Mapping[int, _Session]) -> HubE
     """Energy without a vehicle and outside of sessions (ENE-28.5, 28.6)."""
     free = [energy[s.session_id].energy for s in sessions if s.link != "linked"]
     known = [w for w in free if w is not None]
-    lo, hi = _add(known) or (0.0, 0.0)
+    lo, hi = _add(known) or (None if free else 0.0,) * 2
+    if len(known) < len(free):
+        hi = None
     outside = None
     ordered = sorted(sessions, key=lambda s: s.start_hi)
     for a, b in zip(ordered, ordered[1:], strict=False):
@@ -322,6 +325,7 @@ class _Node:
     no_value: str | None = None  # reason why a charge has no point value
     flags: set[str] = field(default_factory=set)
     start_km: float = 0.0
+    park: Mapping[str, Any] | None = None  # evidence of the parking after it
     # Results in points
     reason: str | None = None
     range: Range = (None, None)
@@ -437,7 +441,7 @@ class _Builder:
 
     def watch_tail(self, node: _Node) -> None:
         """Possible charges after the newest trip or charge, for ENE-30.7."""
-        self._gaps(node.row.energy.get("park"))
+        self._gaps(node.park)
 
     # -- nodes --------------------------------------------------------------
     def segment(self, row: SegmentRow) -> _Node:
@@ -449,6 +453,7 @@ class _Builder:
         if row.cls == COMBINED_SEGMENT:
             hi += self._standing(row.start_lo, row.end_hi, e.get("trip"))
         node = _Node(kind, row, row.start_lo, row.start_hi, row.end_lo, row.end_hi, km)
+        node.park = row.energy.get("park")
         node.limits = (-p.trip_recovery_max * km / self.point, hi)
         departure = e.get("departure") or {}
         if (soc := departure.get("soc")) is not None:
@@ -467,10 +472,11 @@ class _Builder:
 
     def charge(self, row: ChargeRow) -> _Node:
         """A reported or hidden charge; the start anchor follows later."""
-        p, e = self.p, row.energy
+        p = self.p
         node = _Node(
             CHARGE, row, row.start_lo, row.start_hi, row.end_lo, row.end_hi, 0.0
         )
+        node.park = row.energy.get("park")
         if row.kind == "hidden":  # 25.4
             node.limits = (-INF, 1.0 - row.soc_gain)
             node.possible, node.no_value = True, "charging_possible"
@@ -491,20 +497,26 @@ class _Builder:
                     -INF if hi is None else -eta_hi * hi / self.point,
                     -eta_lo * lo / self.point,
                 )
-        if row.soc_end is not None:
-            self._charge_end(node, row, e)
+        self.charge_end(node)
         return node
 
     def _power(self, row: ChargeRow) -> float:
         floor = self.p.power_floor_ac if row.charge_type == "ac" else self.p.power_floor
         return floor if row.peak is None else max(floor, row.peak)
 
-    def _charge_end(self, node: _Node, row: ChargeRow, e: Mapping[str, Any]) -> None:
-        """ENE-23.6 and 23.9."""
-        p, q = self.p, row.soc_end
+    def charge_end(self, node: _Node, leaves: float = INF) -> None:
+        """ENE-23.6 and 23.9; `leaves` is the first mileage increase after it.
+
+        If the first observation not charging has that increase already,
+        nothing reported the SoC at the end.
+        """
+        row, e, p, q = node.row, node.row.energy, self.p, node.row.soc_end
+        if row.kind != "reported" or q is None:
+            return
         lo, hi = q - 0.5, q + 0.5
         last, first_not = e.get("end") or (row.end_lo, row.end_hi)
-        if first_not is None or last is None or first_not - last > p.charge_gap_max:
+        gap = first_not is None or last is None or first_not - last > p.charge_gap_max
+        if gap or (first_not > last and leaves <= first_not + POLL_CLUSTER_US):
             node.no_value = "end_open"
             seen = e.get("last")
             if seen is None or row.end_hi is None:
@@ -519,7 +531,9 @@ class _Builder:
             node.flags.add("near_full")
         node.end = _Mark(row.end_lo, _band(lo, hi, q))
 
-    def charge_start(self, node: _Node, before: _Node | None) -> None:
+    def charge_start(
+        self, node: _Node, before: _Node | None, inside: bool = False
+    ) -> None:
         """ENE-23.4 and 23.5; `before` is the item before the charge."""
         p, row, e = self.p, node.row, node.row.energy
         q0, q1, q2 = e.get("q0"), e.get("q1"), e.get("q2")
@@ -535,12 +549,20 @@ class _Builder:
 
         shown = min(q0[1], q1[1])
         lo, hi = reachable(q1), shown + 0.5
+        arrived = None
+        if inside:
+            arrived = node.start_hi
+        elif before is not None and before.kind != CHARGE:
+            arrived = before.end_hi
         if (
             before is not None
-            and before.kind != CHARGE
-            and before.end_hi is not None
-            and q1[0] < before.end_hi + p.soc_lag
+            and arrived is not None
+            and (inside or q1[0] < arrived + p.soc_lag)
         ):
+            if node.end is not None and (row.end_hi or INF) < arrived + p.soc_lag:
+                a = node.end.anchor  # the display is not settled at the end either
+                early = a.lo - p.soc_settle - p.soc_unsettled
+                node.end = _Mark(node.end.at, _band(early, a.hi, a.shown))
             node.flags.add("start_unsettled")
             before.flags.add("start_unsettled")
             lo -= p.soc_settle + p.soc_unsettled
@@ -582,7 +604,7 @@ class _Builder:
     def parking(self, n: _Node, following: _Node) -> tuple[Item, bool, bool]:
         """The parking between two nodes, with 25.2 and 25.3 for it."""
         p = self.p
-        watch = n.row.energy.get("park")
+        watch = n.park
         possible, assumed = self._gaps(watch)
         rise = 0.0
         if n.end is not None and following.begin is not None:
@@ -685,28 +707,46 @@ def _order(segments: Iterable[SegmentRow]) -> list[SegmentRow]:
     return [s for _, s in sorted(keyed, key=lambda x: x[0])]
 
 
-def _place(trips: Sequence[_Node], charges: Sequence[_Node], lag: int) -> list[_Node]:
+def _place(
+    trips: Sequence[_Node], charges: Sequence[_Node], builder: _Builder
+) -> list[_Node]:
     """Trips and charges in one order.
 
     A charge reported up to `lag` before the last mileage increase follows
-    the trip (TRP-11). One inside a trip has no place of its own: it becomes
-    part of the interval of the trip, limited by its own SoC.
+    the trip (TRP-11). One inside a trip, from the poll of the first increase
+    on, has no place of its own: it becomes part of the interval of the trip,
+    limited by its own SoC. Neither gets a point value (ENE-26.5).
     """
+    lag = builder.p.boundary_lag
     result: list[_Node] = []
     i = 0
     for c in sorted(charges, key=lambda c: c.start_hi):
         while i < len(trips) and c.start_hi > trips[i].row.last_increase_at - lag:
             result.append(trips[i])
             i += 1
-        if i < len(trips) and c.start_hi > trips[i].row.first_increase_at:
+        # In the vehicle's own time: the wallbox reports between two polls.
+        seen = (c.row.energy.get("start") or (None, c.start_hi))[1]
+        if i < len(trips) and seen >= trips[i].row.first_increase_at - POLL_CLUSTER_US:
             trip = trips[i]
+            # When it arrived and left is unknown, so both are unsettled.
+            builder.charge_end(c, -INF)
+            builder.charge_start(c, trip, inside=True)
             limits = c.limits if c.row.kind == "hidden" else (-INF, 0.0)
             if c.begin is not None and c.end is not None:
                 a, z = c.begin.anchor, c.end.anchor
                 limits = (a.lo - z.hi, a.hi - z.lo)
+                if c.wallbox is not None:
+                    both = max(limits[0], c.wallbox[0]), min(limits[1], c.wallbox[1])
+                    if both[0] <= both[1] + EPS:
+                        limits = both
+                    else:  # 29.4: the range of the SoC counts
+                        c.flags.add("source_conflict")
+                        c.wallbox = None
             trip.extra.append(Item(CHARGE, *limits, 0.0, c.wallbox))
             trip.possible |= c.possible
-            c.no_value = c.no_value or "charge_bridged"
+            trip.park = _joined(trip, c)
+            if c.no_value in (None, "end_open"):
+                c.no_value = "charge_bridged"
             c.flags.add("charge_bridged")
             if limits[1] == 0.0 and c.wallbox is not None:
                 limits = c.wallbox
@@ -715,6 +755,22 @@ def _place(trips: Sequence[_Node], charges: Sequence[_Node], lag: int) -> list[_
             continue
         result.append(c)
     return result + list(trips[i:])
+
+
+def _joined(trip: _Node, charge: _Node) -> Mapping[str, Any] | None:
+    """The evidence of the parking after a trip with a charge inside it.
+
+    It is stored with the last item that began, which can be the charge.
+    """
+    own, more = trip.park, charge.park
+    if own is None or more is None:
+        return None
+    start = trip.end_lo or trip.start_hi
+    return {
+        key: [*own.get(key, ()),
+              *([max(x[0], start), *x[1:]] for x in more.get(key, ()) if x[1] > start)]
+        for key in ("climate", "blind", "gaps")
+    }  # fmt: skip
 
 
 def _positive(limits: Band) -> Range:
@@ -752,7 +808,7 @@ class Vehicle:
         charges = [builder.charge(c) for c in mine if c.kind != "imported_public"]
         for c in charges:  # a charge inside a trip needs its anchors at once
             builder.charge_start(c, None)
-        self._nodes = _place(trips, charges, p.boundary_lag)
+        self._nodes = _place(trips, charges, builder)
         self._trips = trips
         self._charges = charges
         self._public = [
@@ -761,11 +817,15 @@ class Vehicle:
         ]  # fmt: skip
         for n in trips:
             builder.watch_trip(n)
-        for before, n in zip(self._nodes, self._nodes[1:], strict=False):
+        pairs = list(zip(self._nodes, self._nodes[1:], strict=False))
+        for before, n in pairs:
+            if before.kind == CHARGE and n.kind != CHARGE:
+                builder.charge_end(before, n.row.first_increase_at)
+                if "near_full" in before.flags:
+                    n.flags.add("near_full")
+        for before, n in pairs:
             if n.kind == CHARGE:
                 builder.charge_start(n, before)
-            elif before.kind == CHARGE and "near_full" in before.flags:
-                n.flags.add("near_full")
         self._runs: list[_Run] = []
         self.conflicts = 0
         if self._nodes:

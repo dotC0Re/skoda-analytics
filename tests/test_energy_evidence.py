@@ -142,6 +142,65 @@ def test_departure(
     assert late["soc"] is None and soc_start(late) is None
 
 
+def test_departure_after_a_charge() -> None:
+    """T-ENE-01: ENE-23.2: a value from during the charge is no anchor."""
+    seg, end = trip(us(60), us(80)), us(50)
+    for shift, soc in ((0, None), (SEC, None), (SEC + 1, 79)):
+        values = series((0, 80), (end + shift, 79))
+        found = departure(values, seg, charged=end)
+        assert (found["kind"], soc_start(found)) == ("none", soc), shift
+    # Imported history holds changes only: the value still holds.
+    assert soc_start(departure(series((0, 80), imported=True), seg, end)) == 80
+
+
+def test_departure_and_charges_of_a_recording() -> None:
+    """T-ENE-01: ENE-23.2: only what was charged before the trip counts."""
+
+    def day(leaves: int, *charges: tuple[int, int], **box: Any) -> dict:
+        """Charges from and to the minute; the mileage rises at `leaves`."""
+        story = Story(400, **(WALLBOX if box else {})).at(20, km=1010.0, soc=60)
+        for start, end in charges:
+            story.at(start, state="charging", power=11.0, cable="on", soc=62)
+            story.at(end, state="connect_cable", power=0.0, cable="off", soc=64)
+        story.at(leaves, km=1020.0)
+        story.at(max(charges)[1] + 60, soc=55)
+        for minute, state in box.items():
+            story.at(float(minute[1:]), box=state)
+        *_, (last, _) = evaluate(story).segments
+        return last.evidence["energy"]["departure"]
+
+    # The poll after the charge has the mileage: nothing seen before it.
+    assert day(150, (100, 150))["soc"] is None
+    assert day(155, (100, 150))["soc"] == [us(150, 40 * MS), 64]
+    # The latest charge counts.
+    assert day(200, (100, 120), (160, 200))["soc"] is None
+    # A charge that begins in the poll of the mileage follows the departure,
+    # even if the wallbox reported it a little earlier.
+    assert day(100, (100, 150))["soc"] == [us(95, 40 * MS), 60]
+    box = {"m98": "charging", "m149": "completed", "m150": "disconnected"}
+    assert day(100, (100, 150), **box)["soc"] == [us(95, 40 * MS), 60]
+
+
+@pytest.mark.parametrize(
+    ("off", "kind", "soc"),
+    [
+        (95, "soc", 77),  # off before the poll that lowers the SoC
+        (100, "none", 76),  # on until then: the change can come from it
+        (105, "none", 76),
+    ],
+)
+def test_climate_before_the_departure(off: int, kind: str, soc: int) -> None:
+    """T-ENE-01: ENE-23.1, 23.2, 24.1: no change by climate is a departure."""
+    story = Story(200).at(20, km=1010.0)
+    story.at(85, climate="heating").at(off, climate="off")
+    story.at(100, soc=77).at(110, soc=76).at(115, km=1020.0, soc=70)
+    first, second = (s.evidence["energy"] for s, _ in evaluate(story).segments)
+    found = second["departure"]
+    assert (found["kind"], found["soc"][1]) == (kind, soc)
+    # The parking before has all of it, also what follows the change.
+    assert first["park"]["climate"] == [[us(80), us(off)]]
+
+
 def test_parked() -> None:
     """T-ENE-01: ENE-23.3, from `soc_lag` on and before what follows."""
     seg = trip(us(40), us(70))
@@ -581,6 +640,34 @@ def test_session_energy(energy: list, reset: bool, first: Any, high: Any) -> Non
     assert found["missing"] == (0 if reset else 1.0)
 
 
+@pytest.mark.parametrize(
+    ("after", "reset", "first", "high", "missing"),
+    [
+        # Lower than before: the reset is seen.
+        ([(115, 5), (120, 6)], True, (115, 0), (120, 6), 0),
+        # Higher: from 0 or from 12, and there since the start at the latest.
+        ([(115, 14)], False, (10, 0), (95, 14), 13),
+        ([(115, 14), (120, 15)], False, (10, 0), (120, 15), 13),
+        # The same value: nothing has changed.
+        ([(115, 12), (120, 13)], False, (10, 12), (120, 13), 1),
+    ],
+)
+def test_session_energy_after_an_interruption(
+    after: list, reset: bool, first: Any, high: Any, missing: float
+) -> None:
+    """T-ENE-08: ENE-28.2, 28.3: a reset can go unseen while HA is down."""
+    values = series((us(10), 12))
+    values += [replace(s, session=2) for s in series(*((us(m), v) for m, v in after))]
+    previous = PreviousSession([us(10), 12.0], 6.0, us(20))
+    (found,) = session_evidence(
+        [session(us(100), us(130))], values, [], [], ALWAYS, previous
+    )
+    assert found["reset"] is reset
+    assert found["first"] == [us(first[0]), first[1]]
+    assert found["high"] == [us(high[0]), high[1]]
+    assert found["missing"] == missing
+
+
 def test_what_a_session_hides_from_the_next() -> None:
     """T-ENE-08: ENE-28.2, 28.3: missing step, highest power, unknown power."""
     energy = series((0, 0), (us(110), 1), (us(120), 2), (us(310), 2.5))
@@ -613,6 +700,33 @@ def test_total_counter(minute: float, value: float) -> None:
     run = session(us(100), us(130))
     (found,) = session_evidence([run], [], [], counter, ALWAYS)
     assert found["counter"] == [500.0, value]
+
+
+@pytest.mark.parametrize(
+    ("pause", "counters"),
+    [
+        (74, [[500.0, None], [None, 520.0]]),
+        # The session before must have ended 75 min before the lower start.
+        (75, [[500.0, 510.0], [510.0, 520.0]]),
+        (76, [[500.0, 510.0], [510.0, 520.0]]),
+    ],
+)
+def test_total_counter_between_two_sessions(pause: int, counters: list) -> None:
+    """T-ENE-08: ENE-28.4: one report can hold the energy of both."""
+    start = 130 + pause
+    counter = series((0, 500.0), (us(140), 510.0), (us(start + 40), 520.0))
+    runs = [session(us(100), us(130))]
+    runs.append(session(us(start), us(start + 30), start_lo=us(start)))
+    found = session_evidence(runs, [], [], counter, ALWAYS)
+    assert [f["counter"] for f in found] == counters
+    # The same from the session that an earlier run has settled.
+    (second,) = session_evidence(
+        runs[1:], [], [], counter, ALWAYS, PreviousSession(None, None, us(130))
+    )
+    assert second["counter"] == counters[1]
+    open_end = PreviousSession(None, None, None)
+    (second,) = session_evidence(runs[1:], [], [], counter, ALWAYS, open_end)
+    assert second["counter"][0] is None
 
 
 def test_total_counter_needs_an_observed_wallbox() -> None:

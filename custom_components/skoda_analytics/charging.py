@@ -461,10 +461,11 @@ def soc_at_charge_end(
     cannot continue unnoticed beyond that poll, and a drive in between would
     only lower the SoC, so the maximum is the end value.
     """
+    # The SoC of a poll may arrive a moment after its charging state.
+    last += POLL_CLUSTER_US
     values = [soc_at(valid, last)]
     if first_not is not None:
         lo = bisect_right(valid, last, key=lambda s: s.t)
-        # the SoC of that poll may arrive a moment after its charging state
         hi = bisect_right(valid, first_not + POLL_CLUSTER_US, key=lambda s: s.t)
         values += [_soc_int(s) for s in valid[lo:hi]]
     return max((v for v in values if v is not None), default=None)
@@ -627,9 +628,9 @@ def _vehicle_segments(
         q = i1 + 1
         while q < len(polls) and polls[q].act == Activity.UNKNOWN:
             q += 1
-        soc_end = soc_at_charge_end(
-            valid, elo, polls[q].t_end if ehi is not None and q < len(polls) else None
-        )
+        # Charging again after an unobserved time is no observation of the end.
+        ended = ehi is not None and polls[q].act != Activity.CHARGING
+        soc_end = soc_at_charge_end(valid, elo, polls[q].t_end if ended else None)
         reported.append(
             ChargingSegment(
                 v.vehicle_id,

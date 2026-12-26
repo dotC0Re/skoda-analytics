@@ -1,0 +1,212 @@
+"""Known energy through the whole path: polls, evaluation, rows, balance.
+
+T-ENE-17 for what no single module shows: a vehicle that leaves soon after a
+charge, charges at a stop, is climate controlled while parked, and a recording
+with interruptions. Everything is invented (GRD-06).
+"""
+
+from __future__ import annotations
+
+from bisect import bisect_right
+from pathlib import Path
+from random import Random
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from custom_components.skoda_analytics.balance import async_read_rows, compute
+from custom_components.skoda_analytics.evaluation import ALGORITHM_VERSION
+
+from .synthetic_polls import CAR, MIN, WALLBOX, Story, data_set, store
+from .test_bounded import _run, _Runtime
+
+CAPACITY = 77.0
+POINT = CAPACITY / 100
+SETTLED = 9.9  # minutes until the display has settled (PAR-52 less a poll)
+
+
+class World:
+    """Six days with the true energy of every trip and charge.
+
+    The display shows up to 3 points too much after a trip, of which up to 2
+    stay after 10 min. Charging and driving end at any second.
+    """
+
+    def __init__(self, seed: int) -> None:
+        self.r = r = Random(seed)
+        self.t, self.soc, self.late, self.km = 0.0, r.uniform(60, 90), 0.0, 1000.0
+        self.points = [(0.0, self.soc, 0.0, self.km)]
+        # (start, end, kWh): trips with their distance, charges with power, box, W
+        self.trips: list[tuple] = []
+        self.charges: list[tuple] = []
+        self.climate: list[tuple] = []
+        end = 6 * 1440
+        self.move(r.uniform(60, 300))
+        while self.t < end - 1500:
+            self.trip(r.choice([3, 5, 8, 15, 30, 60]))
+            if r.random() < 0.2:  # a stop to charge
+                self.charge(r.uniform(8, 22))
+                self.trip(r.choice([5, 10, 20]), prompt=False)
+            if self.soc < 30 or (r.random() < 0.45 and self.soc < 88):
+                if r.random() < 0.5:
+                    self.move(r.uniform(0.3, 8))
+                else:
+                    self.park(r.uniform(12, 600))
+                self.charge()
+                if r.random() < 0.4:  # leaves soon
+                    self.move(r.uniform(1, 9))
+                    continue
+            self.park(r.uniform(40, 1200))
+        self.end = max(end, int(self.t) + 10)
+        self.move(self.end - self.t)
+
+    def move(self, minutes: float, points: float = 0.0, km: float = 0.0) -> None:
+        self.t += minutes
+        self.soc += points
+        self.km += km
+        self.points.append((self.t, self.soc, self.late, self.km))
+
+    def show(self, late: float) -> None:
+        self.late = late
+        self.move(0)
+
+    def trip(self, km: int, prompt: bool = True) -> None:
+        r = self.r
+        if self.soc - km * 0.3 / POINT < 7:
+            km = 3
+        if prompt:  # the departure is a report, so it falls on a poll
+            self.move(-self.t % 5)
+        self.show(0.0)
+        start, energy = self.t, r.uniform(0.12, 0.28) * km + r.uniform(0, 0.5)
+        self.late = min(r.uniform(0, 3), energy / POINT)
+        self.move(km * r.uniform(0.8, 1.6), -energy / POINT, km)
+        self.trips.append((start, self.t, energy, self.km - km, self.km))
+
+    def park(self, minutes: float) -> None:
+        r = self.r
+        left = min(self.late, r.uniform(0, 1.95))
+        self.move(SETTLED)
+        self.show(left)
+        minutes -= SETTLED
+        if r.random() < 0.3 and minutes > 30:
+            self.move(r.uniform(1, minutes - 25))
+            start, length = self.t, r.uniform(5, 20)  # at least one poll sees it
+            self.move(length, -r.uniform(1, 6.5) * length / 60 / POINT)
+            self.climate.append((start, self.t))
+            minutes = 5
+        self.move(minutes, -r.uniform(0, 0.018) * minutes / 60 / POINT)
+
+    def charge(self, minutes: float | None = None) -> None:
+        r = self.r
+        fast = minutes is None and r.random() < 0.2
+        power = r.uniform(50, 140) if fast else r.choice([3.6, 7.2, 11])
+        rate = power * r.uniform(0.9, 1.0) / 60 / POINT  # points per minute
+        unsettled = max(0.0, self.trips[-1][1] + SETTLED - self.t)
+        if minutes is None:
+            minutes = r.uniform(1.5, 95 - self.soc) / rate
+        minutes = max(minutes, 21 if unsettled else 6)
+        minutes = min(minutes, (97 - self.soc) / rate)
+        start = self.t
+        self.move(min(unsettled, minutes), rate * min(unsettled, minutes))
+        self.show(0.0)
+        self.move(max(0.0, minutes - unsettled), rate * max(0.0, minutes - unsettled))
+        energy = rate * minutes * POINT
+        drawn = energy / r.uniform(0.82, 0.97) if not fast else None
+        if r.random() < 0.2:
+            drawn = None  # elsewhere
+        self.charges.append((start, self.t, energy, power, fast, drawn))
+
+    def at(self, minute: float) -> tuple[float, float]:
+        """The shown SoC and the mileage."""
+        i = min(
+            bisect_right(self.points, minute, key=lambda p: p[0]), len(self.points) - 1
+        )
+        (a, *before), (b, *after) = self.points[i - 1], self.points[i]
+        part = (minute - a) / (b - a) if b > a else 0.0
+        soc, late, km = (x + (y - x) * part for x, y in zip(before, after, strict=True))
+        return float(int(soc + late + 0.5)), float(int(km + 1e-9))
+
+    def story(self, outages: bool) -> Story:
+        """What the vehicle and the wallbox report."""
+        r, story, reach = self.r, Story(self.end, **WALLBOX), 320.0
+        departures = [t[0] for t in self.trips]
+        for t in range(0, self.end + 1, 5):
+            soc, km = self.at(t)
+            if any(t - 5 < d <= t for d in departures) and r.random() < 0.8:
+                reach -= 1
+            now = next((c for c in self.charges if c[0] <= t < c[1]), None)
+            warm = any(a <= t < b for a, b in self.climate)
+            story.at(
+                t, soc=soc, km=km, range=reach,
+                state="charging" if now else "connect_cable",
+                power=now[3] if now else 0.0, cable="on" if now else "off",
+                type="dc" if now and now[4] else "ac",
+                climate="heating" if warm else "off",
+            )  # fmt: skip
+        for start, end, _, power, _, drawn in self.charges:
+            if drawn is None:
+                continue
+            story.at(start, box="charging", box_power=power, box_energy=0.0)
+            step = r.uniform(5, 6)
+            for i in range(1, int((end - start) / step) + 1):
+                story.at(start + i * step, box_energy=drawn * i * step / (end - start))
+            story.at(end, box="completed", box_power=0.0)
+            story.at(end + 0.4, box="disconnected")
+        for t in range(37, self.end, 60):
+            total = sum(
+                w * min(1, max(0, (t - a) / (b - a)))
+                for a, b, *_, w in self.charges
+                if w is not None
+            )
+            story.at(t, meter=500 + round(total, 3))
+        for _ in range(r.randint(1, 4) if outages else 0):
+            start = r.randrange(200, self.end - 600, 5)
+            story.down(start, start + r.choice([10, 20, 25, 35, 60, 240]))
+        return story
+
+
+@pytest.mark.parametrize("outages", [False, True])
+@pytest.mark.parametrize("seed", range(12))
+async def test_true_energy(tmp_path: Path, seed: int, outages: bool) -> None:
+    """T-ENE-17: ENE-23, 24, 26.3, 28 to 29 for simulated weeks."""
+    world = World(seed)
+    db = data_set(tmp_path / "observations.db")
+    runtime = _Runtime(db)
+    store(db.conn, world.story(outages).observations())
+    await _run(runtime)
+    rows = await async_read_rows(runtime, ALGORITHM_VERSION)
+    db.close()
+    result = compute(rows, {CAR: CAPACITY}, ZoneInfo("Europe/Berlin"))
+    vehicle = result.vehicles[CAR]
+    wrong, checked = [], 0
+
+    def inside(e, energy: float) -> bool:
+        return (e.lo is None or e.lo <= energy + 1e-6) and (
+            e.hi is None or energy <= e.hi + 1e-6
+        )
+
+    def meet(row, charge: tuple) -> bool:
+        start, end = charge[0] * MIN, charge[1] * MIN
+        return start <= row.end_hi and end >= (row.start_lo or 0)
+
+    for row in rows.segments:
+        energy = vehicle.trips[row.segment_id]
+        parts = [t for t in world.trips if t[3] < row.odo_end and t[4] > row.odo_start]
+        whole = parts[0][3] >= row.odo_start and parts[-1][4] <= row.odo_end
+        # An outage can hide a charge that a trip used up again (ENE-25.2).
+        if whole and "assumed_uncharged" not in energy.flags:
+            checked += 1
+            if not inside(energy, sum(t[2] for t in parts)):
+                wrong.append((parts, energy))
+    for row in rows.charges:
+        # An outage can split a charge or join two.
+        same = [c for c in world.charges if meet(row, c)]
+        found = [r for r in rows.charges if any(meet(r, c) for c in same)]
+        if len(same) == len(found) == 1:
+            checked += 1
+            if not inside(vehicle.charges[row.charge_id], same[0][2]):
+                wrong.append((same, vehicle.charges[row.charge_id]))
+    assert (wrong, vehicle.conflicts) == ([], 0)
+    # An outage can hide a charge from the wallbox alone.
+    assert outages or vehicle.source_conflicts == 0
+    assert checked > len(world.trips) / 2

@@ -218,6 +218,9 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "Item(CHARGE, *limits, 0.0, c.wallbox)"
             " -> Item(CHARGE, *limits, 1.0, c.wallbox)": _CHARGE
         },
+        "if both[0] <= both[1] + EPS:": {
+            "both[0] <= both[1] + EPS -> both[0] < both[1] + EPS": _EPS
+        },
         "if drop < self._p.point_min_drop - EPS:": {
             "drop < self._p.point_min_drop - EPS"
             " -> drop <= self._p.point_min_drop - EPS": _EPS
@@ -376,6 +379,16 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
         },
         "if x.t >= since:": {
             "x.t >= since -> x.t > since": "any known state serves as the seam"
+        },
+        "items.append((tail.order, tail.order[0], tail.start, None, None, None))": {
+            "tail.order[0] -> tail.order[1]": "nothing recomputed comes before it"
+        },
+        "and (c.vehicle_bounds or (None, c.start_hi))[1] < first_at"
+        "  # type: ignore[operator]": {
+            "(c.vehicle_bounds or (None, c.start_hi))[1] < first_at"
+            " -> (c.vehicle_bounds or (None, c.start_hi))[1] <= first_at": (
+                "no poll lies exactly 1 s before another"
+            )
         },
         "return (start_hi, 1, 0.0, evidence_key)": {
             "(start_hi, 1, 0.0, evidence_key) -> (start_hi, 2, 0.0, evidence_key)": (

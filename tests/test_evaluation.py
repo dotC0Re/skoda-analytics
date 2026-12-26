@@ -22,6 +22,7 @@ from custom_components.skoda_analytics import (
     evaluation,
     segments,
 )
+from custom_components.skoda_analytics.balance import Quantity
 from custom_components.skoda_analytics.const import (
     CONF_CAPACITY,
     CONF_TEMPERATURE,
@@ -445,8 +446,9 @@ async def test_energy_of_a_simulated_recording(hass: HomeAssistant) -> None:
         assert (days.wallbox is None) is (vehicle_id == "vehicle-synthetic-b")
         for t in v.trips.values():
             assert t.value is None or t.lo <= t.value <= t.hi
-    # Every session belongs to A: 0.8 kWh at the wallbox for 0.77 kWh.
-    assert energy.hub.unassigned.value == 0
+    # B charges elsewhere during the first session, so that one is ambiguous,
+    # and the recording began in it: its energy is unknown, not 0.
+    assert energy.hub.unassigned == Quantity(None, None, None)
 
 
 async def test_failing_runs_raise_an_issue(
