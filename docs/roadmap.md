@@ -14,7 +14,7 @@ where the project stands and what comes next; it repeats no requirements.
 | Own operation | At least `pilot_observation` (PAR-22); T-QAS-02 | Running since 2026-12-12 |
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
 | 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
-| 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed on 2026-12-26; release 0.2.0 **next** |
+| 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed and 0.2.0 released on 2026-12-26; update on R **next** |
 | 0.2.x frontend | Read API and panel for trips, charging and data quality | Later, see the plan below |
 | 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Later |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Later |
@@ -85,7 +85,8 @@ Home Assistant history through the UI is up to the owner.
    raises the wallbox repair issue. After the update on R the owner adds the
    role in the options (the selection is the consent, SRC-10); it does not
    act retroactively.
-3. Release 0.2.0, then the update on R with the owner's approval after a
+3. 0.2.0 released on 2026-12-26, by the owner's decision some hours before
+   the end of `pilot_observation`. Next: the update on R with the owner's approval after a
    current backup (QAS-06), then the read-only checks of step 13 of the
    specification.
 
@@ -106,7 +107,7 @@ each new Home Assistant minor version T-SRC-08 runs first (R-10).
 
 | Stage | Release | Content | Builds on | Tests |
 |---|---|---|---|---|
-| A Trips and charging, backend | 0.2.0 | Done in P; T-TRP-09 done before the release, then release and update | – | T-TRP-01 to T-TRP-09, T-ANA-01 to T-ANA-03 |
+| A Trips and charging, backend | 0.2.0 | Released; the update on R is next | – | T-TRP-01 to T-TRP-09, T-ANA-01 to T-ANA-03 |
 | B Frontend foundation and trips/charging views | 0.2.x | See B1–B4 | A | T-LOG-03, T-LOG-04 (read part), SEC-05 checks |
 | C Energy balance, backend | 0.3.0 | See C1–C6 | A | T-ENE-01 to T-ENE-09, T-ENE-12, T-ENE-16 |
 | D Energy views | 0.3.x | Energy per trip and charge with provenance and range, unassigned wallbox energy, energy coverage | B, C | T-LOG-04 (energy part) |
@@ -226,8 +227,8 @@ T-QAS-02 on 2026-12-26, on the data some hours before the full
 sessions ended `clean`, integrity and foreign keys intact, database growth
 within the estimate of R-05 (about 0.3 GB per year), status `recording`
 without repair issues. One false `write_stall` for about a minute after a long
-backup pause is fixed on main. Open: a last look at the status before the
-release, once the full period has passed. T-SRC-08
+backup pause is fixed in 0.2.0. The last look at the status right before the
+release was unchanged. T-SRC-08
 runs on each new Home Assistant minor version (`support-matrix.md`).
 
 ## Findings of the technical prototype

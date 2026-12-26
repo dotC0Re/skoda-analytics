@@ -6,7 +6,7 @@
 | **Date** | 2026-12-12 |
 | **Refines** | Chapter 15 (TRP-01 to TRP-05), ANA-01 to ANA-04 of chapter 14, STA-01 as far as the period sensors need it, and T-TRP-01 to T-TRP-04 and T-ANA-01 to T-ANA-03 of `specification.md` 3.3 |
 | **Release** | 0.2.0: first evaluation; second schema change (schema 3) |
-| **Status** | Approved by the owner on 2026-12-12 with the owner decisions F-19 to F-25, extended on 2026-12-13 by F-26 to F-30 and on 2026-12-19 by F-31 (section 2). Binding for the 0.2 implementation. Where this document and `specification.md` differ, this document wins for 0.2, and the difference is listed in section 10. |
+| **Status** | Approved by the owner on 2026-12-12 with the owner decisions F-19 to F-25, extended on 2026-12-13 by F-26 to F-30, on 2026-12-19 by F-31 and on 2026-12-26 by F-32 (section 2). Binding for the 0.2 implementation. Where this document and `specification.md` differ, this document wins for 0.2, and the difference is listed in section 10. |
 
 Release 0.2 builds the first replaceable evaluation (ANA-01) on top of the
 recorded observations and the imported evidence of 0.1.x: odometer segments,

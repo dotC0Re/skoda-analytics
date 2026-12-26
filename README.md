@@ -4,10 +4,22 @@ A custom integration for Home Assistant that passively records the data of
 the official Škoda integration and of a wallbox into a local SQLite database,
 as the basis for a logbook, energy and charging analysis and statistics.
 
-**Status:** Recorder 0.1.2, a pilot release for the owner's own installation.
-It records vehicle, wallbox and outdoor temperature messages and imports the
-Home Assistant history and the MyŠkoda trip export; there are no analyses
-yet. Not yet recommended for general use.
+**Status:** Release 0.2.0, a pilot release for the owner's own installation.
+It records vehicle, wallbox and outdoor temperature messages, imports the
+Home Assistant history and the MyŠkoda trip export, and derives trips and
+charging from them. There are no energy values and no views of its own yet.
+Not yet recommended for general use.
+
+Trips and charging (since 0.2.0):
+
+- Sensors per vehicle: known and unexplained distance and the number of
+  detected trips, in total and for today, this week, month and year, and the
+  last trip. Distance that no trip explains is shown, not guessed.
+- Charging is evaluated and stored, but not shown in a sensor yet.
+- Hub → configure → "Rebuild evaluation" recalculates everything from the
+  recorded and imported data.
+- With an Easee wallbox, add its "Online" entity under hub → configure →
+  "Context sources": only then can a charge be recognized as made elsewhere.
 
 Importing history (since 0.1.1):
 
@@ -20,8 +32,9 @@ Importing history (since 0.1.1):
   Home Assistant keeps no attributes in this history, so it contains no
   coordinates; days it has purged cannot be recovered.
 
-Release 0.1.1 and later migrate a data set of 0.1.0 to schema 2. Take a Home Assistant backup
-before the update: going back to 0.1.0 needs that backup.
+Release 0.2.0 migrates the data set to schema 3 (0.1.1 and 0.1.2: schema 2).
+Take a Home Assistant backup before the update: going back to an earlier
+release needs that backup.
 
 Deleting recorded data: [docs/offline-deletion.md](docs/offline-deletion.md)
 

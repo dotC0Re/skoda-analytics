@@ -21,6 +21,7 @@ minor version count as tested (D-26).
 | 2026.12.2 | 3.14.10 | 3.46.1 | 0.1.0 | All 0.1 tests of place P passed (in-process, `scripts/check.ps1` and CI) |
 | 2026.12.2 | 3.14.10 | 3.46.1 | 0.1.1 | All 0.1 tests and T-HIS-01 to T-HIS-06 of place P passed, including the migration of a schema-1 data set (T-HIS-04) |
 | 2026.12.2 | 3.14.10 | 3.46.1 | 0.1.2 | As 0.1.1; unreadable trip times are counted by reason code only (HIS-08) |
+| 2026.12.3 | 3.14.10 | 3.46.1 | 0.2.0 | All 0.1 tests, T-HIS-01 to T-HIS-06, T-TRP-01 to T-TRP-08 and T-ANA-01 to T-ANA-04 of place P passed, including the migration of schema 1 and 2 data sets (T-TRP-05); T-TRP-09 passed on a copy of a backup |
 
 ## Test helpers (QAS-01, D-21)
 
