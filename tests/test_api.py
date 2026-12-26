@@ -422,7 +422,8 @@ async def test_quality(hass: HomeAssistant, hub: Any, client: Client) -> None:
 
     await runtime.async_transaction(findings)
     quality = await client.ok("quality", vehicle=A)
-    assert quality["issues"] == ["data_loss", "silence"]
+    # the hub of this test has no battery capacity (ENE-31.2)
+    assert quality["issues"] == ["capacity_missing", "data_loss", "silence"]
     assert quality["source"] in ("ok", "stale") and quality["report_age"] is not None
     assert quality["wallbox"] is None
     data = quality["database"]["data"]

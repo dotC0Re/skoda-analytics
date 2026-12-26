@@ -18,7 +18,14 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 
-from .const import CONF_LABEL, CONF_VEHICLE_ID, CONF_WALLBOX, DOMAIN, Params
+from .const import (
+    CONF_CAPACITY,
+    CONF_LABEL,
+    CONF_VEHICLE_ID,
+    CONF_WALLBOX,
+    DOMAIN,
+    Params,
+)
 from .db import now_us
 from .roles import EXCLUDED_ATTRIBUTES, RESTORED, STANDARD_ATTRIBUTES, VEHICLE_ROLES
 from .writer import WriterStatus
@@ -31,11 +38,20 @@ RECORDING_STATES = ["recording", "backup_paused", "degraded", "error"]
 SOURCE_STATES = ["ok", "stale", "unavailable", "unbound"]
 CORE_ROLES = sorted(spec.role for spec in VEHICLE_ROLES.values() if spec.core)
 _ALLOWED_BY_ROLE = {spec.role: spec.attributes for spec in VEHICLE_ROLES.values()}
+CAPACITY_ISSUE = "capacity_missing"  # ENE-31.2
 
 
 def signal_status(entry_id: str) -> str:
     """Dispatcher signal for status changes of one hub."""
     return f"{DOMAIN}_status_{entry_id}"
+
+
+@callback
+def async_delete_capacity_issues(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """For a hub that is removed or disabled; a reload keeps them."""
+    for subentry in entry.subentries.values():
+        vehicle = subentry.data.get(CONF_VEHICLE_ID)
+        ir.async_delete_issue(hass, DOMAIN, f"{CAPACITY_ISSUE}_{vehicle}")
 
 
 def _bad_state(hass: HomeAssistant, entity_id: str) -> bool:
@@ -93,11 +109,20 @@ class Monitor:
 
     @callback
     def async_stop(self) -> None:
-        """Stop the periodic check and remove the issues of this hub."""
+        """Stop the periodic check and remove the issues of this hub.
+
+        The capacity issue of an active vehicle stays: deleting it would
+        forget that the user has ignored it (ENE-31.2).
+        """
         if self._unsub is not None:
             self._unsub()
             self._unsub = None
-        for issue_id in list(self._issues):
+        keep = {
+            f"{CAPACITY_ISSUE}_{s.data[CONF_VEHICLE_ID]}"
+            for s in self.runtime.vehicle_subentries()
+            if s.data.get(CONF_CAPACITY) is None
+        }
+        for issue_id in self._issues.keys() - keep:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         self._issues.clear()
 
@@ -156,6 +181,11 @@ class Monitor:
     def issues(self) -> list[str]:
         """IDs of the active issues of this hub."""
         return sorted(self._issues)
+
+    @property
+    def action_needed(self) -> bool:
+        """Whether something is wrong; a missing setting is no fault."""
+        return any(not i.startswith(CAPACITY_ISSUE) for i in self._issues)
 
     # -- inputs ------------------------------------------------------------
     @callback
@@ -331,6 +361,12 @@ class Monitor:
         for subentry in rt.vehicle_subentries():
             vehicle = subentry.data[CONF_VEHICLE_ID]
             label = {"vehicle": subentry.data[CONF_LABEL]}
+            self._issue(
+                CAPACITY_ISSUE,
+                subentry.data.get(CONF_CAPACITY) is None,
+                vehicle,
+                label,
+            )
             inventory = rt.vehicles.get(vehicle)
             core = {
                 b.role: (bid, b)

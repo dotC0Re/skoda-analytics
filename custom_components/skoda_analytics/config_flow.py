@@ -32,6 +32,7 @@ from homeassistant.util import dt as dt_util
 
 from .binding import bind_vehicle, context_entity_ok, is_skoda_device, propose_easee
 from .const import (
+    CONF_CAPACITY,
     CONF_CONSENTS,
     CONF_DEVICE_ID,
     CONF_HISTORY_LOCATION,
@@ -62,6 +63,15 @@ _HISTORY_FIELD = "location_history"  # HIS-07
 _FILE = "file"
 _YES, _NO = "✓", "–"
 _START, _END = "start", "end"
+_CAPACITY = selector.NumberSelector(  # ENE-31.1, both limits included
+    selector.NumberSelectorConfig(
+        min=10,
+        max=150,
+        step="any",
+        unit_of_measurement="kWh",
+        mode=selector.NumberSelectorMode.BOX,
+    )
+)
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -437,6 +447,13 @@ def _consent_schema(defaults: set[Consent], history: bool) -> dict[Any, Any]:
     }
 
 
+def _capacity(user_input: dict[str, Any]) -> dict[str, float]:
+    """The capacity of the vehicle data; an empty field stores none."""
+    if CONF_CAPACITY not in user_input:
+        return {}
+    return {CONF_CAPACITY: user_input[CONF_CAPACITY]}
+
+
 def _history(user_input: dict[str, Any], had_location: bool) -> bool | None:
     """HIS-07: needs location; revoking location revokes it. None = error."""
     wanted = bool(user_input.get(_HISTORY_FIELD))
@@ -601,6 +618,7 @@ class VehicleSubentryFlow(ConfigSubentryFlow):
                         **self._vehicle,
                         CONF_CONSENTS: _consents(user_input),
                         CONF_HISTORY_LOCATION: history,
+                        **_capacity(user_input),
                     },
                 )
             errors["base"] = "history_needs_location"
@@ -613,7 +631,12 @@ class VehicleSubentryFlow(ConfigSubentryFlow):
         return self.async_show_form(
             step_id="consents",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(_consent_schema({Consent.STANDARD}, history=False)),
+                vol.Schema(
+                    {
+                        vol.Optional(CONF_CAPACITY): _CAPACITY,
+                        **_consent_schema({Consent.STANDARD}, history=False),
+                    }
+                ),
                 user_input,
             ),
             description_placeholders=_role_overview(preview),
@@ -631,7 +654,7 @@ class VehicleSubentryFlow(ConfigSubentryFlow):
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Change label and consents; a revocation ends bindings (SEC-03)."""
+        """Label, capacity and consents; a revocation ends bindings (SEC-03)."""
         subentry = self._get_reconfigure_subentry()
         current = {Consent(c) for c in subentry.data.get(CONF_CONSENTS, [])}
         errors: dict[str, str] = {}
@@ -643,10 +666,13 @@ class VehicleSubentryFlow(ConfigSubentryFlow):
                     subentry,
                     title=user_input[CONF_LABEL],
                     data={
-                        **subentry.data,
+                        **{
+                            k: v for k, v in subentry.data.items() if k != CONF_CAPACITY
+                        },
                         CONF_LABEL: user_input[CONF_LABEL],
                         CONF_CONSENTS: _consents(user_input),
                         CONF_HISTORY_LOCATION: history,
+                        **_capacity(user_input),
                     },
                 )
             errors["base"] = "history_needs_location"
@@ -655,6 +681,7 @@ class VehicleSubentryFlow(ConfigSubentryFlow):
                 vol.Required(CONF_LABEL, default=subentry.data[CONF_LABEL]): (
                     selector.TextSelector()
                 ),
+                vol.Optional(CONF_CAPACITY): _CAPACITY,
                 **_consent_schema(
                     current, bool(subentry.data.get(CONF_HISTORY_LOCATION))
                 ),
@@ -662,7 +689,9 @@ class VehicleSubentryFlow(ConfigSubentryFlow):
         )
         return self.async_show_form(
             step_id="settings",
-            data_schema=self.add_suggested_values_to_schema(schema, user_input),
+            data_schema=self.add_suggested_values_to_schema(
+                schema, subentry.data if user_input is None else user_input
+            ),
             errors=errors,
         )
 

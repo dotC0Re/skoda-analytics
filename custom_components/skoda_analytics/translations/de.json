@@ -24,6 +24,9 @@
           "temperature": "Außentemperatursensoren",
           "include_wallbox": "Wallbox einbinden",
           "wallbox_device": "Easee-Wallbox (schlägt ihre Entitäten vor)"
+        },
+        "data_description": {
+          "temperature": "Außenluft, im Schatten. Nicht die Innentemperatur eines Geräts."
         }
       },
       "wallbox": {
@@ -55,6 +58,9 @@
           "temperature": "Außentemperatursensoren",
           "include_wallbox": "Wallbox einbinden",
           "wallbox_device": "Easee-Wallbox (schlägt ihre Entitäten vor)"
+        },
+        "data_description": {
+          "temperature": "Außenluft, im Schatten. Nicht die Innentemperatur eines Geräts."
         }
       },
       "wallbox": {
@@ -146,6 +152,7 @@
           "title": "Rollen und Einwilligungen",
           "description": "Verfügbare Rollen: {available}\nDeaktivierte Rollen: {disabled}\nFehlende Kernrollen: {missing}\n\nNicht aufgezeichnete Daten lassen sich später nicht nachholen. Die Fahrzeughistorie ist nur durch das Home-Assistant-Backup geschützt.",
           "data": {
+            "battery_capacity": "Nutzbare Akkukapazität",
             "standard": "Standard: Kern-, Lade-, Reichweiten- und Klimarollen",
             "optional_charging_switch": "Optional: Ladeschalter",
             "activity": "Aktivitätskontext: Türen, Fenster, Licht, Schloss, Zustand der Parkposition",
@@ -157,15 +164,16 @@
           "title": "Fahrzeug",
           "description": "Ändere die Einstellungen des Fahrzeugs oder importiere Fahrten aus der MyŠkoda-App.",
           "menu_options": {
-            "settings": "Bezeichnung und Einwilligungen",
+            "settings": "Bezeichnung, Akkukapazität und Einwilligungen",
             "import_trips": "MyŠkoda-Fahrten importieren"
           }
         },
         "settings": {
           "title": "Fahrzeug",
-          "description": "Ändere Bezeichnung und Einwilligungen. Eine widerrufene Einwilligung beendet die betroffene Aufzeichnung ab jetzt; vorhandene Daten bleiben erhalten.",
+          "description": "Ändere Bezeichnung, Akkukapazität und Einwilligungen. Eine widerrufene Einwilligung beendet die betroffene Aufzeichnung ab jetzt; vorhandene Daten bleiben erhalten.",
           "data": {
             "label": "Bezeichnung",
+            "battery_capacity": "Nutzbare Akkukapazität",
             "standard": "Standard: Kern-, Lade-, Reichweiten- und Klimarollen",
             "optional_charging_switch": "Optional: Ladeschalter",
             "activity": "Aktivitätskontext: Türen, Fenster, Licht, Schloss, Zustand der Parkposition",
@@ -706,6 +714,660 @@
             }
           }
         }
+      },
+      "driving_energy": {
+        "name": "Fahrenergie",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "energy_coverage": {
+            "name": "Energieabdeckung"
+          },
+          "estimated_energy": {
+            "name": "Geschätzte Energie"
+          },
+          "unexplained_energy": {
+            "name": "Ungeklärte Energie"
+          },
+          "reason": {
+            "name": "Kein Wert wegen",
+            "state": {
+              "conflict": "Widersprüchliche Daten",
+              "charging_possible": "Laden möglich",
+              "charge_bridged": "Ladung nicht abtrennbar",
+              "below_resolution": "Änderung zu klein",
+              "no_anchor": "Akkustand fehlt",
+              "end_open": "Ladeende unbekannt"
+            }
+          }
+        }
+      },
+      "driving_energy_day": {
+        "name": "Fahrenergie heute",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "energy_coverage": {
+            "name": "Energieabdeckung"
+          },
+          "estimated_energy": {
+            "name": "Geschätzte Energie"
+          },
+          "unexplained_energy": {
+            "name": "Ungeklärte Energie"
+          },
+          "reason": {
+            "name": "Kein Wert wegen",
+            "state": {
+              "conflict": "Widersprüchliche Daten",
+              "charging_possible": "Laden möglich",
+              "charge_bridged": "Ladung nicht abtrennbar",
+              "below_resolution": "Änderung zu klein",
+              "no_anchor": "Akkustand fehlt",
+              "end_open": "Ladeende unbekannt"
+            }
+          }
+        }
+      },
+      "driving_energy_week": {
+        "name": "Fahrenergie diese Woche",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "energy_coverage": {
+            "name": "Energieabdeckung"
+          },
+          "estimated_energy": {
+            "name": "Geschätzte Energie"
+          },
+          "unexplained_energy": {
+            "name": "Ungeklärte Energie"
+          },
+          "reason": {
+            "name": "Kein Wert wegen",
+            "state": {
+              "conflict": "Widersprüchliche Daten",
+              "charging_possible": "Laden möglich",
+              "charge_bridged": "Ladung nicht abtrennbar",
+              "below_resolution": "Änderung zu klein",
+              "no_anchor": "Akkustand fehlt",
+              "end_open": "Ladeende unbekannt"
+            }
+          }
+        }
+      },
+      "driving_energy_month": {
+        "name": "Fahrenergie diesen Monat",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "energy_coverage": {
+            "name": "Energieabdeckung"
+          },
+          "estimated_energy": {
+            "name": "Geschätzte Energie"
+          },
+          "unexplained_energy": {
+            "name": "Ungeklärte Energie"
+          },
+          "reason": {
+            "name": "Kein Wert wegen",
+            "state": {
+              "conflict": "Widersprüchliche Daten",
+              "charging_possible": "Laden möglich",
+              "charge_bridged": "Ladung nicht abtrennbar",
+              "below_resolution": "Änderung zu klein",
+              "no_anchor": "Akkustand fehlt",
+              "end_open": "Ladeende unbekannt"
+            }
+          }
+        }
+      },
+      "driving_energy_year": {
+        "name": "Fahrenergie dieses Jahr",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "energy_coverage": {
+            "name": "Energieabdeckung"
+          },
+          "estimated_energy": {
+            "name": "Geschätzte Energie"
+          },
+          "unexplained_energy": {
+            "name": "Ungeklärte Energie"
+          },
+          "reason": {
+            "name": "Kein Wert wegen",
+            "state": {
+              "conflict": "Widersprüchliche Daten",
+              "charging_possible": "Laden möglich",
+              "charge_bridged": "Ladung nicht abtrennbar",
+              "below_resolution": "Änderung zu klein",
+              "no_anchor": "Akkustand fehlt",
+              "end_open": "Ladeende unbekannt"
+            }
+          }
+        }
+      },
+      "charging_energy": {
+        "name": "Energie in den Akku",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "wallbox_lower_bound": {
+            "name": "Wallbox mindestens"
+          },
+          "wallbox_upper_bound": {
+            "name": "Wallbox höchstens"
+          },
+          "charges_without_energy": {
+            "name": "Ladungen ohne Wert"
+          }
+        }
+      },
+      "charging_energy_day": {
+        "name": "Energie in den Akku heute",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "wallbox_lower_bound": {
+            "name": "Wallbox mindestens"
+          },
+          "wallbox_upper_bound": {
+            "name": "Wallbox höchstens"
+          },
+          "charges_without_energy": {
+            "name": "Ladungen ohne Wert"
+          }
+        }
+      },
+      "charging_energy_week": {
+        "name": "Energie in den Akku diese Woche",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "wallbox_lower_bound": {
+            "name": "Wallbox mindestens"
+          },
+          "wallbox_upper_bound": {
+            "name": "Wallbox höchstens"
+          },
+          "charges_without_energy": {
+            "name": "Ladungen ohne Wert"
+          }
+        }
+      },
+      "charging_energy_month": {
+        "name": "Energie in den Akku diesen Monat",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "wallbox_lower_bound": {
+            "name": "Wallbox mindestens"
+          },
+          "wallbox_upper_bound": {
+            "name": "Wallbox höchstens"
+          },
+          "charges_without_energy": {
+            "name": "Ladungen ohne Wert"
+          }
+        }
+      },
+      "charging_energy_year": {
+        "name": "Energie in den Akku dieses Jahr",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "wallbox_lower_bound": {
+            "name": "Wallbox mindestens"
+          },
+          "wallbox_upper_bound": {
+            "name": "Wallbox höchstens"
+          },
+          "charges_without_energy": {
+            "name": "Ladungen ohne Wert"
+          }
+        }
+      },
+      "consumption": {
+        "name": "Verbrauch",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "energy_coverage": {
+            "name": "Energieabdeckung"
+          }
+        }
+      },
+      "consumption_day": {
+        "name": "Verbrauch heute",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "energy_coverage": {
+            "name": "Energieabdeckung"
+          }
+        }
+      },
+      "consumption_week": {
+        "name": "Verbrauch diese Woche",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "energy_coverage": {
+            "name": "Energieabdeckung"
+          }
+        }
+      },
+      "consumption_month": {
+        "name": "Verbrauch diesen Monat",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "energy_coverage": {
+            "name": "Energieabdeckung"
+          }
+        }
+      },
+      "consumption_year": {
+        "name": "Verbrauch dieses Jahr",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "energy_coverage": {
+            "name": "Energieabdeckung"
+          }
+        }
+      },
+      "unassigned_wallbox_energy": {
+        "name": "Wallbox-Energie ohne Fahrzeug",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "energy_outside_sessions": {
+            "name": "Außerhalb von Ladevorgängen"
+          }
+        }
       }
     }
   },
@@ -786,6 +1448,10 @@
     "evaluation_failed": {
       "title": "Auswertung schlägt fehl",
       "description": "Die Auswertung von Fahrten und Ladevorgängen ist mehrmals hintereinander fehlgeschlagen ({reason}). Die Aufzeichnung ist nicht betroffen, die Sensoren behalten die zuletzt veröffentlichten Werte. Die Auswertung versucht es selbst erneut; diese Meldung verschwindet mit dem nächsten erfolgreichen Lauf. Bleibt sie bestehen, prüfe die Diagnose."
+    },
+    "capacity_missing": {
+      "title": "Akkukapazität fehlt",
+      "description": "Trage die nutzbare Akkukapazität von {vehicle} in den Fahrzeugeinstellungen ein. Ohne sie gibt es keine Energiewerte."
     }
   },
   "config_panel": {

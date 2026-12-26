@@ -131,6 +131,7 @@ class Runtime:
         self._ready: asyncio.Future[StartState] | None = None
         self._unsub: list[Callable[[], None]] = []
         self.signature: tuple = ()
+        self.capacities: dict[str, float | None] = {}
         self.backup_pause_confirmed = False
         self.backup_overruns = 0
         self.versions = {

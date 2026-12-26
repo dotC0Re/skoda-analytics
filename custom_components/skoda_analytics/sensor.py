@@ -1,11 +1,11 @@
-"""Status entities (OPS-04, OPS-05) and domain sensors (ANA-06, ANA-07)."""
+"""Status entities (OPS-04, OPS-05) and domain sensors (ANA-06, ANA-07, ANA-09)."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -14,7 +14,12 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.const import EVENT_CORE_CONFIG_UPDATE, UnitOfLength
+from homeassistant.const import (
+    EVENT_CORE_CONFIG_UPDATE,
+    UnitOfEnergy,
+    UnitOfEnergyDistance,
+    UnitOfLength,
+)
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -23,8 +28,16 @@ from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.util import dt as dt_util
 
 from . import SkodaAnalyticsConfigEntry, segments
-from .const import CONF_HUB_UUID, CONF_LABEL, CONF_VEHICLE_ID, DOMAIN, TITLE
+from .const import (
+    CONF_HUB_UUID,
+    CONF_LABEL,
+    CONF_VEHICLE_ID,
+    CONF_WALLBOX,
+    DOMAIN,
+    TITLE,
+)
 from .db import now_us
+from .energy_model import HubEnergy, PeriodEnergy, VehicleEnergy
 from .evidence import (
     PublishedRow,
     mileage_evidence,
@@ -36,6 +49,7 @@ from .monitor import RECORDING_STATES, SOURCE_STATES, signal_status
 from .periods import (
     GRANULARITIES,
     PeriodResult,
+    PeriodValue,
     PublishedSegment,
     compute_periods,
     windows,
@@ -43,6 +57,10 @@ from .periods import (
 from .runtime import Runtime
 
 _LOGGER = logging.getLogger(__name__)
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+# Per period and "total": the sums of the running one and of the one before.
+type EnergySums = dict[str, tuple[PeriodEnergy, PeriodEnergy | None]]
 
 
 async def async_setup_entry(
@@ -53,6 +71,8 @@ async def async_setup_entry(
     """Add the hub status, and per vehicle its source status and domain sensors."""
     runtime = entry.runtime_data
     async_add_entities([RecordingStatus(runtime)])
+    if entry.options.get(CONF_WALLBOX):  # ANA-09.2
+        async_add_entities([UnassignedWallboxSensor(runtime)])
     views = []
     for subentry in runtime.vehicle_subentries():
         view = VehicleView(hass, runtime, subentry.data[CONF_VEHICLE_ID])
@@ -77,6 +97,12 @@ async def async_setup_entry(
 
 def _hub_id(runtime: Runtime) -> str:
     return runtime.entry.data.get(CONF_HUB_UUID, runtime.entry.entry_id)
+
+
+def _hub_device(hub: str) -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={(DOMAIN, hub)}, name=TITLE, entry_type=DeviceEntryType.SERVICE
+    )
 
 
 class _StatusSensor(SensorEntity):
@@ -129,11 +155,7 @@ class RecordingStatus(_StatusSensor):
         super().__init__(runtime)
         hub = _hub_id(runtime)
         self._attr_unique_id = f"{hub}_recording_status"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, hub)},
-            name=TITLE,
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        self._attr_device_info = _hub_device(hub)
 
     def _compute(self) -> tuple[str, dict[str, Any]]:
         monitor = self._runtime.monitor
@@ -142,7 +164,7 @@ class RecordingStatus(_StatusSensor):
             "last_commit": datetime.fromtimestamp(last / 1e6, UTC).isoformat()
             if last
             else None,
-            "action_needed": bool(monitor.issues),
+            "action_needed": monitor.action_needed,
         }
 
 
@@ -195,6 +217,7 @@ class VehicleView:
         self.totals: dict[str, float | int] | None = None
         self.last: PublishedRow | None = None
         self.periods: PeriodResult | None = None
+        self.energy: EnergySums | None = None  # of the same run as the above
         self.sensors: list[SensorEntity] = []
         self._timer: CALLBACK_TYPE | None = None
         self._task: asyncio.Task | None = None
@@ -226,36 +249,44 @@ class VehicleView:
     async def _async_load(self) -> None:
         runtime, vehicle = self.runtime, self.vehicle
         limit = runtime.params.eval_page_rows
-        rows: list[PublishedRow] = []
-        while True:
-            after = rows[-1].segment_id if rows else 0
+        # the run and the first page in one job: together they are consistent
+        before, page = await runtime.async_query(
+            lambda db: (
+                read_input_state(db),
+                read_published_page(db, vehicle, 0, limit),
+            )
+        )
+        rows: list[PublishedRow] = page
+        while len(page) == limit:
+            after = rows[-1].segment_id
             page = await runtime.async_query(
                 lambda db, a=after: read_published_page(db, vehicle, a, limit)
             )
             rows += page
-            if len(page) < limit:
-                break
         tz = dt_util.get_default_time_zone()
         now = now_us()
         ever, evidence = await runtime.async_query(
             lambda db: mileage_evidence(db, vehicle, windows(now, tz))
         )
         state = await runtime.async_query(read_input_state)
-        evaluated = state is not None and state.published_run != 0
-        if not rows and not (ever and evaluated):
-            self.unit = self.totals = self.last = self.periods = None
+        run = 0 if state is None else state.published_run
+        if run != (0 if before is None else before.published_run):
+            self._again = True  # published meanwhile: the rows may be mixed
+            return
+        if not rows and not (ever and run):
+            self.unit = self.totals = self.last = self.periods = self.energy = None
             return
         # Home Assistant's statistics keep the unit of the first number: never
         # a number without its unit.
         if rows:
-            self.unit = max(rows, key=lambda r: (r.start_hi, r.segment_id)).unit
+            unit = max(rows, key=lambda r: (r.start_hi, r.segment_id)).unit
         else:
-            self.unit = (
+            unit = (
                 await runtime.async_query(lambda db: read_mileage_unit(db, vehicle))
                 or "km"
             )
-        mine = [r for r in rows if r.unit == self.unit]
-        self.totals = {
+        mine = [r for r in rows if r.unit == unit]
+        totals = {
             "known_distance": sum(r.distance for r in mine),
             "unexplained_distance": sum(
                 r.distance for r in mine if r.cls == segments.UNALLOCATED
@@ -263,8 +294,7 @@ class VehicleView:
             "detected_sections": sum(r.cls in MOVEMENT for r in mine),
         }
         done = [r for r in mine if r.cls in MOVEMENT and r.state != segments.OPEN]
-        self.last = max(done, key=lambda r: r.end_hi or 0) if done else None
-        self.periods = compute_periods(
+        periods = compute_periods(
             [
                 PublishedSegment(r.cls, r.source, r.distance, r.start_lo, r.start_hi)
                 for r in mine
@@ -273,11 +303,32 @@ class VehicleView:
             now,
             tz,
         )
+        self.energy = await self._async_energy(run, periods)
+        self.unit, self.totals, self.periods = unit, totals, periods
+        self.last = max(done, key=lambda r: r.end_hi or 0) if done else None
         if self._timer is not None:
             self._timer()
         self._timer = async_track_point_in_utc_time(
             self.hass, self.async_update, self.periods.next_rollover
         )
+
+    async def _async_energy(self, run: int, periods: PeriodResult) -> EnergySums | None:
+        """The energy of the loaded rows; None shows no energy, never 0.
+
+        Only a result of the same run counts (ANA-08.6), only with a capacity
+        (ENE-31.2). Each sum reads every row, hence the executor.
+        """
+        result = self.runtime.energy
+        if result is None or result.run_id != run:
+            return None
+        energy = result.vehicles.get(self.vehicle)
+        if energy is None or self.runtime.capacity(self.vehicle) is None:
+            return None
+        try:
+            return await self.hass.async_add_executor_job(_energy_sums, energy, periods)
+        except Exception as err:  # noqa: BLE001 - distances stay (ANA-08.7)
+            _LOGGER.warning("Summing the energy failed: %s", type(err).__name__)
+            return None
 
     @callback
     def async_stop(self) -> None:
@@ -285,6 +336,20 @@ class VehicleView:
         if self._timer is not None:
             self._timer()
             self._timer = None
+
+
+def _energy_sums(energy: VehicleEnergy, periods: PeriodResult) -> EnergySums:
+    def sums(value: PeriodValue) -> PeriodEnergy:
+        start, end = (
+            (at - _EPOCH) // timedelta(microseconds=1)
+            for at in (value.start, value.end)
+        )
+        return energy.period(start, end, value.known_distance is not None)
+
+    return {"total": (energy.total(), None)} | {
+        name: (sums(pair.current), sums(pair.previous))
+        for name, pair in periods.periods.items()
+    }
 
 
 def _distance_unit(unit: str | None) -> str | None:
@@ -430,12 +495,156 @@ class PeriodSensor(_DomainSensor):
         }
 
 
+# ------------------------------------------------------ energy sensors (ANA-09)
+
+# Sensor key to the quantity of `PeriodEnergy`.
+ENERGY_QUANTITIES = {
+    "driving_energy": "driving",
+    "charging_energy": "charging",
+    "consumption": "consumption",
+}
+_ENERGY_FLAGS = ("assumed_uncharged", "start_unsettled", "provisional")
+
+
+def _round(value: float | None) -> float | None:
+    return None if value is None else round(value, 3)
+
+
+class EnergySensor(_DomainSensor):
+    """Driving energy, charging energy or consumption, of all time or a period.
+
+    Never `total_increasing`: a later charge or import may lower a value
+    (ANA-09.4).
+    """
+
+    _attr_suggested_display_precision = 1
+
+    def __init__(
+        self, view: VehicleView, subentry: ConfigSubentry, quantity: str, period: str
+    ) -> None:
+        key = quantity if period == "total" else f"{quantity}_{period}"
+        super().__init__(view, subentry, key)
+        self._quantity = quantity
+        self._period = period
+        if quantity == "consumption":
+            self._attr_device_class = SensorDeviceClass.ENERGY_DISTANCE
+            self._attr_native_unit_of_measurement = (
+                UnitOfEnergyDistance.KILO_WATT_HOUR_PER_100_KM
+            )
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+        else:
+            self._attr_device_class = SensorDeviceClass.ENERGY
+            self._attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+            self._attr_state_class = SensorStateClass.TOTAL
+
+    def _sums(self) -> tuple[PeriodEnergy | None, PeriodEnergy | None]:
+        energy = self._view.energy
+        return (None, None) if energy is None else energy[self._period]
+
+    @property
+    def native_value(self) -> float | None:
+        """No state without a value (ENE-30.7, 30.8)."""
+        current = self._sums()[0]
+        if current is None:
+            return None
+        return _round(getattr(current, ENERGY_QUANTITIES[self._quantity]).value)
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """The start of the running period of a sum."""
+        periods = self._view.periods
+        if (
+            periods is None
+            or self._period == "total"
+            or self._attr_state_class != SensorStateClass.TOTAL
+        ):
+            return None
+        return periods.periods[self._period].current.start
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Range, flags and what the value leaves out (ANA-09.1)."""
+        attributes = super().extra_state_attributes
+        current, previous = self._sums()
+        if current is None:
+            return attributes
+        field = ENERGY_QUANTITIES[self._quantity]
+        quantity = getattr(current, field)
+        attributes |= {
+            "lower_bound": _round(quantity.lo),
+            "upper_bound": _round(quantity.hi),
+        }
+        attributes |= {flag: True for flag in _ENERGY_FLAGS if flag in current.flags}
+        if previous is not None:
+            attributes["previous"] = _round(getattr(previous, field).value)
+        if self._quantity == "charging_energy":
+            lo, hi = current.wallbox or (None, None)
+            return attributes | {
+                "wallbox_lower_bound": _round(lo),
+                "wallbox_upper_bound": _round(hi),
+                "charges_without_energy": current.charges_without_energy,
+            }
+        attributes["energy_coverage"] = _round(current.coverage)
+        if self._quantity == "driving_energy":
+            attributes["estimated_energy"] = _round(current.estimated)
+            attributes["unexplained_energy"] = _round(current.unexplained)
+            if current.reason is not None:
+                attributes["reason"] = current.reason
+        return attributes
+
+
+class UnassignedWallboxSensor(SensorEntity):
+    """Wallbox energy without a vehicle, at the hub; needs no capacity."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_translation_key = "unassigned_wallbox_energy"
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, runtime: Runtime) -> None:
+        self._runtime = runtime
+        hub = _hub_id(runtime)
+        self._attr_unique_id = f"{hub}_unassigned_wallbox_energy"
+        self._attr_device_info = _hub_device(hub)
+
+    async def async_added_to_hass(self) -> None:
+        """Write again with every notice of the evaluation."""
+        listeners = self._runtime.evaluator.listeners
+        listeners.append(self.async_write_ha_state)
+        self.async_on_remove(lambda: listeners.remove(self.async_write_ha_state))
+
+    def _hub(self) -> HubEnergy | None:
+        result = self._runtime.energy
+        return None if result is None else result.hub
+
+    @property
+    def native_value(self) -> float | None:
+        """The sum of W_lo of the sessions without a vehicle."""
+        hub = self._hub()
+        return None if hub is None else _round(hub.unassigned.value)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Range, view state and the energy outside of sessions (ANA-09.1)."""
+        attributes = {"view": self._runtime.evaluator.view}
+        if (hub := self._hub()) is None:
+            return attributes
+        return attributes | {
+            "lower_bound": _round(hub.unassigned.lo),
+            "upper_bound": _round(hub.unassigned.hi),
+            "energy_outside_sessions": _round(hub.outside),
+        }
+
+
 def _utc(us: int | None) -> datetime | None:
     return None if us is None else datetime.fromtimestamp(us / 1e6, UTC)
 
 
 def domain_sensors(view: VehicleView, subentry: ConfigSubentry) -> list[SensorEntity]:
-    """The 16 domain sensors of one vehicle."""
+    """The 31 domain sensors of one vehicle."""
     result: list[SensorEntity] = [
         TotalSensor(view, subentry, key) for key in QUANTITIES
     ]
@@ -444,5 +653,10 @@ def domain_sensors(view: VehicleView, subentry: ConfigSubentry) -> list[SensorEn
         PeriodSensor(view, subentry, quantity, period)
         for quantity in QUANTITIES
         for period in GRANULARITIES
+    ]
+    result += [
+        EnergySensor(view, subentry, quantity, period)
+        for quantity in ENERGY_QUANTITIES
+        for period in ("total", *GRANULARITIES)
     ]
     return result

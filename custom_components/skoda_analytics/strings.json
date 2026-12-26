@@ -24,6 +24,9 @@
           "temperature": "Outdoor temperature sensors",
           "include_wallbox": "Include a wallbox",
           "wallbox_device": "Easee wallbox (proposes its entities)"
+        },
+        "data_description": {
+          "temperature": "Outside air, in the shade. Not the internal temperature of a device."
         }
       },
       "wallbox": {
@@ -55,6 +58,9 @@
           "temperature": "Outdoor temperature sensors",
           "include_wallbox": "Include a wallbox",
           "wallbox_device": "Easee wallbox (proposes its entities)"
+        },
+        "data_description": {
+          "temperature": "Outside air, in the shade. Not the internal temperature of a device."
         }
       },
       "wallbox": {
@@ -146,6 +152,7 @@
           "title": "Roles and consents",
           "description": "Available roles: {available}\nDisabled roles: {disabled}\nMissing core roles: {missing}\n\nData that is not recorded cannot be recovered later. The vehicle history is protected only by the Home Assistant backup.",
           "data": {
+            "battery_capacity": "Usable battery capacity",
             "standard": "Standard: core, charging, range and climate roles",
             "optional_charging_switch": "Optional: charging switch",
             "activity": "Activity context: doors, windows, lights, lock, parking position state",
@@ -157,15 +164,16 @@
           "title": "Vehicle",
           "description": "Change the vehicle settings or import trips from the MyŠkoda app.",
           "menu_options": {
-            "settings": "Label and consents",
+            "settings": "Label, capacity and consents",
             "import_trips": "Import MyŠkoda trips"
           }
         },
         "settings": {
           "title": "Vehicle",
-          "description": "Change the label and the consents. A revoked consent ends the affected recording from now on; existing data is kept.",
+          "description": "Change the label, the battery capacity and the consents. A revoked consent ends the affected recording from now on; existing data is kept.",
           "data": {
             "label": "Label",
+            "battery_capacity": "Usable battery capacity",
             "standard": "Standard: core, charging, range and climate roles",
             "optional_charging_switch": "Optional: charging switch",
             "activity": "Activity context: doors, windows, lights, lock, parking position state",
@@ -706,6 +714,660 @@
             }
           }
         }
+      },
+      "driving_energy": {
+        "name": "Driving energy",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "energy_coverage": {
+            "name": "Energy coverage"
+          },
+          "estimated_energy": {
+            "name": "Estimated energy"
+          },
+          "unexplained_energy": {
+            "name": "Unexplained energy"
+          },
+          "reason": {
+            "name": "No value because",
+            "state": {
+              "conflict": "Contradicting data",
+              "charging_possible": "Charging possible",
+              "charge_bridged": "Charge not separable",
+              "below_resolution": "Change too small",
+              "no_anchor": "Battery level missing",
+              "end_open": "Charge end unknown"
+            }
+          }
+        }
+      },
+      "driving_energy_day": {
+        "name": "Driving energy today",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "energy_coverage": {
+            "name": "Energy coverage"
+          },
+          "estimated_energy": {
+            "name": "Estimated energy"
+          },
+          "unexplained_energy": {
+            "name": "Unexplained energy"
+          },
+          "reason": {
+            "name": "No value because",
+            "state": {
+              "conflict": "Contradicting data",
+              "charging_possible": "Charging possible",
+              "charge_bridged": "Charge not separable",
+              "below_resolution": "Change too small",
+              "no_anchor": "Battery level missing",
+              "end_open": "Charge end unknown"
+            }
+          }
+        }
+      },
+      "driving_energy_week": {
+        "name": "Driving energy this week",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "energy_coverage": {
+            "name": "Energy coverage"
+          },
+          "estimated_energy": {
+            "name": "Estimated energy"
+          },
+          "unexplained_energy": {
+            "name": "Unexplained energy"
+          },
+          "reason": {
+            "name": "No value because",
+            "state": {
+              "conflict": "Contradicting data",
+              "charging_possible": "Charging possible",
+              "charge_bridged": "Charge not separable",
+              "below_resolution": "Change too small",
+              "no_anchor": "Battery level missing",
+              "end_open": "Charge end unknown"
+            }
+          }
+        }
+      },
+      "driving_energy_month": {
+        "name": "Driving energy this month",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "energy_coverage": {
+            "name": "Energy coverage"
+          },
+          "estimated_energy": {
+            "name": "Estimated energy"
+          },
+          "unexplained_energy": {
+            "name": "Unexplained energy"
+          },
+          "reason": {
+            "name": "No value because",
+            "state": {
+              "conflict": "Contradicting data",
+              "charging_possible": "Charging possible",
+              "charge_bridged": "Charge not separable",
+              "below_resolution": "Change too small",
+              "no_anchor": "Battery level missing",
+              "end_open": "Charge end unknown"
+            }
+          }
+        }
+      },
+      "driving_energy_year": {
+        "name": "Driving energy this year",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "energy_coverage": {
+            "name": "Energy coverage"
+          },
+          "estimated_energy": {
+            "name": "Estimated energy"
+          },
+          "unexplained_energy": {
+            "name": "Unexplained energy"
+          },
+          "reason": {
+            "name": "No value because",
+            "state": {
+              "conflict": "Contradicting data",
+              "charging_possible": "Charging possible",
+              "charge_bridged": "Charge not separable",
+              "below_resolution": "Change too small",
+              "no_anchor": "Battery level missing",
+              "end_open": "Charge end unknown"
+            }
+          }
+        }
+      },
+      "charging_energy": {
+        "name": "Energy into battery",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "wallbox_lower_bound": {
+            "name": "Wallbox at least"
+          },
+          "wallbox_upper_bound": {
+            "name": "Wallbox at most"
+          },
+          "charges_without_energy": {
+            "name": "Charges without value"
+          }
+        }
+      },
+      "charging_energy_day": {
+        "name": "Energy into battery today",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "wallbox_lower_bound": {
+            "name": "Wallbox at least"
+          },
+          "wallbox_upper_bound": {
+            "name": "Wallbox at most"
+          },
+          "charges_without_energy": {
+            "name": "Charges without value"
+          }
+        }
+      },
+      "charging_energy_week": {
+        "name": "Energy into battery this week",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "wallbox_lower_bound": {
+            "name": "Wallbox at least"
+          },
+          "wallbox_upper_bound": {
+            "name": "Wallbox at most"
+          },
+          "charges_without_energy": {
+            "name": "Charges without value"
+          }
+        }
+      },
+      "charging_energy_month": {
+        "name": "Energy into battery this month",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "wallbox_lower_bound": {
+            "name": "Wallbox at least"
+          },
+          "wallbox_upper_bound": {
+            "name": "Wallbox at most"
+          },
+          "charges_without_energy": {
+            "name": "Charges without value"
+          }
+        }
+      },
+      "charging_energy_year": {
+        "name": "Energy into battery this year",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "wallbox_lower_bound": {
+            "name": "Wallbox at least"
+          },
+          "wallbox_upper_bound": {
+            "name": "Wallbox at most"
+          },
+          "charges_without_energy": {
+            "name": "Charges without value"
+          }
+        }
+      },
+      "consumption": {
+        "name": "Consumption",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "energy_coverage": {
+            "name": "Energy coverage"
+          }
+        }
+      },
+      "consumption_day": {
+        "name": "Consumption today",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "energy_coverage": {
+            "name": "Energy coverage"
+          }
+        }
+      },
+      "consumption_week": {
+        "name": "Consumption this week",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "energy_coverage": {
+            "name": "Energy coverage"
+          }
+        }
+      },
+      "consumption_month": {
+        "name": "Consumption this month",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "energy_coverage": {
+            "name": "Energy coverage"
+          }
+        }
+      },
+      "consumption_year": {
+        "name": "Consumption this year",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "energy_coverage": {
+            "name": "Energy coverage"
+          }
+        }
+      },
+      "unassigned_wallbox_energy": {
+        "name": "Wallbox energy without vehicle",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "energy_outside_sessions": {
+            "name": "Outside charging sessions"
+          }
+        }
       }
     }
   },
@@ -786,6 +1448,10 @@
     "evaluation_failed": {
       "title": "Evaluation failing",
       "description": "The evaluation of trips and charging has failed several times in a row ({reason}). Recording is not affected and the sensors keep the last published values. The evaluation retries on its own; this message disappears with the next successful run. If it stays, check the diagnostics."
+    },
+    "capacity_missing": {
+      "title": "Battery capacity missing",
+      "description": "Enter the usable battery capacity of {vehicle} in the vehicle settings. Without it there are no energy values."
     }
   },
   "config_panel": {

@@ -300,12 +300,15 @@ async def test_reattach_known_vehicle(hass: HomeAssistant) -> None:
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {CONF_VEHICLE_ID: "v-known", "device_id": car.device_id}
     )
+    before = entry.runtime_data
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"standard": True}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_VEHICLE_ID] == "v-known"
     assert result["data"][CONF_LABEL] == "Synthetic A"
+    await until(hass, lambda: entry.runtime_data is not before)
+    await until(hass, lambda: entry.runtime_data.activated)
 
 
 async def test_unload(hass: HomeAssistant) -> None:

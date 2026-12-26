@@ -35,6 +35,7 @@ async def test_vehicle_flow_over_http(hass: HomeAssistant, hass_client) -> None:
     )
     assert resp.status == 200, await resp.text()
     assert (await resp.json())["step_id"] == "consents"
+    before = entry.runtime_data
     resp = await client.post(
         f"{base}/{flow['flow_id']}",
         json={
@@ -46,8 +47,10 @@ async def test_vehicle_flow_over_http(hass: HomeAssistant, hass_client) -> None:
     )
     assert resp.status == 200, await resp.text()
     assert (await resp.json())["type"] == "create_entry"
-    await until(hass, lambda: entry.runtime_data.vehicle_subentries())
+    # the reload has finished: it raises the capacity issue of the new vehicle
+    await until(hass, lambda: entry.runtime_data is not before)
     await until(hass, lambda: entry.runtime_data.activated)
+    assert entry.runtime_data.vehicle_subentries()
 
 
 async def test_trip_upload_over_http(hass: HomeAssistant, hass_client) -> None:
