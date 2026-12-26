@@ -177,6 +177,12 @@ def test_ends_are_fixed_in_time_order() -> None:
     assert distribute(10, [], [[(0, 0.5, 1), (0, 9, 3)]], 6) == [
         pytest.approx([0.5, 3.5])
     ]
+    # An item without weight takes nothing that its limits do not force.
+    assert distribute(10, [], [[(0, 9, 0), (0, 9, 3)]], 6) == [pytest.approx([0, 4])]
+    # ENE-27.1: compatible means reachable from the whole range in between.
+    anchors = [Anchor(10, 10, 10), Anchor(0, 20, 8), Anchor(0, 20, 5)]
+    got = solve(anchors, [[Item(TRIP, 0, 2, 1)], [Item(TRIP, 0, 3, 1)]])
+    assert got.values == [[pytest.approx(2)], [pytest.approx(3)]]
 
 
 def _day(wrong: int | None = None) -> tuple[list[Anchor], list[list[Item]]]:
@@ -196,6 +202,7 @@ def _day(wrong: int | None = None) -> tuple[list[Anchor], list[list[Item]]]:
         (3, (0, 4)),  # after parking
         (6, (4, 6)),  # start of the charge
         (7, (6, 8)),  # end of the charge
+        (13, (10, 14)),  # the neighbour is the last trip, behind a parking
         (15, (12, 14)),  # the last display
         (0, (0, 2)),  # the first display
     ],
@@ -220,13 +227,29 @@ def test_wrong_display(wrong: int, unknown: tuple[int, int]) -> None:
     assert [got.values[a] for a in kept] == values
     ranges = [r for s in alone if s for r in s.ranges]
     assert [got.ranges[a] for a in kept] == ranges
+    # Only the anchors of solved intervals are reached.
+    assert [r is not None for r in got.reach] == [
+        a in kept or a - 1 in kept for a in range(len(anchors))
+    ]
+
+
+def test_shortest_series() -> None:
+    """ENE-29.1, 29.2: two intervals without a solution and one neighbour."""
+    anchors = [Anchor(q, q, q) for q in (20, 18, 16, 16, 9)]
+    anchors[3] = Anchor(0, 20, 16)  # each of the last two fits on its own
+    got = solve(anchors, [[Item(TRIP, 0, 2, 1)] for _ in range(4)])
+    assert got.conflicts == 1 and got.conflict == {1, 2, 3}
+    assert got.values[0] == [pytest.approx(2)]
 
 
 def test_wallbox_that_contradicts() -> None:
     """ENE-29.4: the wallbox loses its narrowing before a trip gets unknown."""
 
-    def day(boxes):
+    def day(boxes, lead=False):
         anchors, items = [shown(65)], []
+        if lead:  # a trip before, so that the conflict does not start the chain
+            anchors.insert(0, shown(68))
+            items.append([trip(10)])
         for k, box in enumerate(boxes):
             q = 65 + 10 * k
             if k:
@@ -247,6 +270,13 @@ def test_wallbox_that_contradicts() -> None:
     for got in (single, pair):
         assert got.values[-1] == [pytest.approx(3.0)]
         assert got.ranges[0] == [(pytest.approx(-11), pytest.approx(-9))]
+    assert day([fits, fits], lead=True).source_conflict == {(1, 0), (3, 0)}
+    # Ranges that only touch still intersect.
+    for low, flagged in ((-9.001, False), (-9.0, False), (-8.999, True)):
+        assert bool(day([(low, -5.0)]).source_conflict) is flagged
+    # A conflict that the wallbox does not explain flags nothing.
+    wrong = solve([shown(65), shown(95)], [[Item(CHARGE, -11, -9, 0.0, fits)]])
+    assert wrong.conflicts == 1 and not wrong.source_conflict
     # Conflicts are treated from the oldest on: the third keeps its narrowing.
     three = day([fits, fits, fits])
     assert three.source_conflict == {(0, 0), (2, 0)}
@@ -262,7 +292,7 @@ def test_missing_limits() -> None:
     anchors = [shown(80), shown(90), shown(84)]
     got = solve(anchors, [[trip(20), open_charge], [trip(30)]])
     assert got.ranges[0][0] == (pytest.approx(-2 / KWH), pytest.approx(15 / KWH))
-    assert got.ranges[0][1][0] == pytest.approx(-11 - 15 / KWH)
+    assert got.ranges[0][1] == pytest.approx((-11 - 15 / KWH, -9 + 2 / KWH))
     assert got.values[0] == [None, None]
     assert got.ranges[1] == [(pytest.approx(5), pytest.approx(7))]
     assert got.values[1] == [pytest.approx(6)]

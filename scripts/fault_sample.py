@@ -1,0 +1,318 @@
+"""Inject single faults into the pure modules and run their tests (T-QAS-04).
+
+One fault at a time, in a temporary copy, never in the working tree: a
+comparison at its limit (`<` to `<=`, `==` to `!=`, `in` to `not in`), a sign
+(`+` and `-`, `-x` to `+x`), `min` and `max`, `and`, `or`, `not`, or a number.
+The tests are `tests/test_<module>.py`; a fault is found if they fail or
+exceed the time limit. Exit code 1 if a fault is not found and not listed in
+`EXCEPTIONS` with the reason why it changes no result.
+
+From Windows, in the repository root, with the test environment that
+`scripts/check.ps1` has built:
+
+    docker run --rm -v "${PWD}:/src:ro" -v skoda-analytics-venv:/venv -w /src
+        python:3.14 /venv/bin/python scripts/fault_sample.py --all energy
+
+(one line). Without `--all` a sample of `--sample` faults is drawn with
+`--seed`; without module names all pure modules are taken.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from queue import Queue
+
+ROOT = Path(__file__).resolve().parent.parent
+PACKAGE = Path("custom_components", "skoda_analytics")
+PURE = ("energy", "segments", "charging", "periods", "validation")
+PLANNED = ("start_distance", "energy_evidence", "balance")  # taken if present
+MEMORY = 4 * 1024**3  # per test run, so that a runaway fault cannot take all
+
+# Faults that change no result: module -> source line -> change -> reason.
+# The line is the text without indentation, the change as the output shows it.
+_EPS = "a difference only at the rounding tolerance of the arithmetic"
+_SAME = "both sides are equal where the two conditions differ"
+_HELD = "the set already holds both ends of the part"
+_FACTOR = "every factor there gives the same values of the items"
+EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
+    "energy": {
+        "EPS: Final = 1e-6": {"EPS: Final = 1e-06 -> EPS: Final = 2e-06": _EPS},
+        "_BIG: Final = 1e7  # stands for a missing limit in the point values": {
+            "_BIG: Final = 10000000.0 -> _BIG: Final = 20000000.0": (
+                "it only has to lie far beyond any energy"
+            )
+        },
+        "weight: float = 0.0": {
+            "weight: float = 0.0 -> weight: float = 1.0": (
+                "only a charge goes without it, and no charge is distributed"
+            )
+        },
+        "if left > right + EPS:": {"left > right + EPS -> left >= right + EPS": _EPS},
+        "out.append((left, right) if left <= right else (right, right))": {
+            "left <= right -> left < right": _SAME
+        },
+        "while left > first and not _moves(intervals[left]):": {
+            "left > first -> left >= first": "max(left, first) follows"
+        },
+        "while right < n - 1 and not _moves(intervals[right]):": {
+            "right < n - 1 -> right <= n - 1": (
+                "one step past the last interval, which min() and the loop cut off"
+            )
+        },
+        "if lo <= hi + EPS:": {"lo <= hi + EPS -> lo < hi + EPS": _EPS},
+        "if _forward(anchors[start : bad + 1], _steps(wide), 0, bad - start)[1]"
+        " is not None:": {"bad + 1 -> bad + 2": "the pass stops before that anchor"},
+        "fixed = {first, last} | {a for a in ends if first < a < last}": {
+            "first < a < last -> first <= a < last": _HELD,
+            "first < a < last -> first < a <= last": _HELD,
+        },
+        "now = (0.0, 0.0)": {
+            "(0.0, 0.0) -> (1.0, 0.0)": "never read before it is assigned",
+            "(0.0, 0.0) -> (0.0, 1.0)": "never read before it is assigned",
+        },
+        "curve: _Curve = [(0.0, start)]": {
+            "(0.0, start) -> (1.0, start)": "one point: the curve is constant"
+        },
+        "if x >= curve[0][1]:": {"x >= curve[0][1] -> x > curve[0][1]": _FACTOR},
+        "if q <= x <= p:": {
+            "q <= x <= p -> q < x <= p": _FACTOR,
+            "q <= x <= p -> q <= x < p": _FACTOR,
+        },
+    }
+}
+
+SWAPPED = {
+    ast.Lt: ast.LtE,
+    ast.LtE: ast.Lt,
+    ast.Gt: ast.GtE,
+    ast.GtE: ast.Gt,
+    ast.Eq: ast.NotEq,
+    ast.NotEq: ast.Eq,
+    ast.Is: ast.IsNot,
+    ast.IsNot: ast.Is,
+    ast.In: ast.NotIn,
+    ast.NotIn: ast.In,
+    ast.Add: ast.Sub,
+    ast.Sub: ast.Add,
+    ast.And: ast.Or,
+    ast.Or: ast.And,
+    ast.USub: ast.UAdd,
+}
+
+
+@dataclass(frozen=True)
+class Fault:
+    module: str
+    line: int
+    column: int
+    text: str  # the source line
+    change: str
+    source: str  # the whole module with this fault
+
+    @property
+    def reason(self) -> str | None:
+        return EXCEPTIONS.get(self.module, {}).get(self.text, {}).get(self.change)
+
+
+def _variants(node: ast.AST) -> Iterator[tuple[str, object]]:
+    """The single faults of one node as (field, new value)."""
+    match node:
+        case ast.Compare(ops=ops):
+            for i, op in enumerate(ops):
+                yield "ops", [*ops[:i], SWAPPED[type(op)](), *ops[i + 1 :]]
+        case (
+            ast.BinOp(op=ast.Add() | ast.Sub())
+            | ast.AugAssign(op=ast.Add() | ast.Sub())
+        ):
+            yield "op", SWAPPED[type(node.op)]()
+        case ast.BoolOp() | ast.UnaryOp(op=ast.USub()):
+            yield "op", SWAPPED[type(node.op)]()
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            yield "operand", ast.UnaryOp(ast.Not(), operand)
+        case ast.Name(id="min" | "max" as name):
+            yield "id", "max" if name == "min" else "min"
+        case ast.Constant(value=int() | float() as x) if not isinstance(x, bool):
+            yield "value", x + 1 if isinstance(x, int) else 2 * x or 1.0
+
+
+def _nodes(node: ast.AST) -> Iterator[tuple[ast.AST, ast.AST]]:
+    """All (node, parent) pairs except those of annotations."""
+    for name, value in ast.iter_fields(node):
+        if name in ("annotation", "returns"):
+            continue
+        for child in value if isinstance(value, list) else [value]:
+            if isinstance(child, ast.AST):
+                yield child, node
+                yield from _nodes(child)
+
+
+def faults(module: str) -> list[Fault]:
+    source = (ROOT / PACKAGE / f"{module}.py").read_text(encoding="utf-8")
+    lines = source.splitlines()
+    tree = ast.parse(source)
+    out = []
+    for node, parent in _nodes(tree):
+        # A number or a name says little without what surrounds it.
+        shown = parent if isinstance(node, ast.Constant | ast.Name) else node
+        for name, value in _variants(node):
+            old, before = getattr(node, name), ast.unparse(shown)
+            setattr(node, name, value)
+            change = f"{before} -> {ast.unparse(shown)}"
+            text = lines[node.lineno - 1].strip()
+            mutant = ast.unparse(tree)
+            setattr(node, name, old)
+            at = node.lineno, node.col_offset
+            out.append(Fault(module, *at, text, change, mutant))
+    return sorted(out, key=lambda f: (f.line, f.column))
+
+
+class Copy:
+    """A temporary copy of the integration and its tests."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        skip = shutil.ignore_patterns("__pycache__")
+        for name in ("custom_components", "tests"):
+            shutil.copytree(ROOT / name, path / name, ignore=skip)
+        shutil.copy(ROOT / "pyproject.toml", path)
+        self.init = (path / PACKAGE / "__init__.py").read_text(encoding="utf-8")
+
+    def run(
+        self, module: str, source: str, light: bool, limit: float | None
+    ) -> subprocess.CompletedProcess[str]:
+        """Run the tests of a module against `source`.
+
+        `light` leaves out Home Assistant: an empty package, no conftest and
+        no pytest plugins.
+        """
+        target = self.path / PACKAGE / f"{module}.py"
+        original = target.read_text(encoding="utf-8")
+        target.write_text(source, encoding="utf-8")
+        init = self.path / PACKAGE / "__init__.py"
+        init.write_text("" if light else self.init, encoding="utf-8")
+        env = os.environ | {"PYTHONDONTWRITEBYTECODE": "1"}
+        command = [sys.executable, "-m", "pytest", f"tests/test_{module}.py"]
+        command += ["-x", "-q", "-p", "no:cacheprovider"]
+        if light:
+            env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+            command.append("--noconftest")
+        try:
+            return subprocess.run(
+                command,
+                cwd=self.path,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=limit,
+            )
+        finally:
+            target.write_text(original, encoding="utf-8")
+
+
+def baseline(copy: Copy, module: str) -> tuple[bool, float]:
+    """Whether the tests pass without Home Assistant, and the time limit."""
+    source = (ROOT / PACKAGE / f"{module}.py").read_text(encoding="utf-8")
+    source = ast.unparse(ast.parse(source))  # as the faults are written
+    for light in (True, False):
+        start = time.monotonic()
+        result = copy.run(module, source, light, None)
+        if result.returncode == 0:
+            return light, max(60.0, 10 * (time.monotonic() - start))
+    sys.exit(f"{module}: the tests fail without a fault\n{result.stdout}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
+    parser.add_argument("modules", nargs="*", help="module names")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--all", action="store_true", help="every fault")
+    group.add_argument("--sample", type=int, default=100, metavar="N")
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--timeout", type=float, help="seconds per fault")
+    args = parser.parse_args()
+    modules = args.modules or [
+        *PURE,
+        *(m for m in PLANNED if (ROOT / PACKAGE / f"{m}.py").exists()),
+    ]
+    for module in modules:
+        for path in (PACKAGE / f"{module}.py", Path("tests", f"test_{module}.py")):
+            if not (ROOT / path).is_file():
+                parser.error(f"{path.as_posix()} is missing")
+    if sys.platform != "win32":
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+
+    every = [fault for module in modules for fault in faults(module)]
+    chosen = every
+    if not args.all and args.sample < len(every):
+        picked = random.Random(args.seed).sample(range(len(every)), args.sample)
+        chosen = [every[i] for i in sorted(picked)]
+    print(f"{len(chosen)} of {len(every)} faults in {', '.join(modules)}", flush=True)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        copies: Queue[Copy] = Queue()
+        for job in range(max(1, args.jobs)):
+            copies.put(Copy(Path(tmp, str(job))))
+        first = copies.get()
+        how = {m: baseline(first, m) for m in dict.fromkeys(f.module for f in chosen)}
+        copies.put(first)
+
+        def check(fault: Fault) -> str:
+            light, limit = how[fault.module]
+            copy = copies.get()
+            try:
+                result = copy.run(
+                    fault.module, fault.source, light, args.timeout or limit
+                )
+            except subprocess.TimeoutExpired:
+                return "found (time limit)"
+            finally:
+                copies.put(copy)
+            if result.returncode:
+                return "found"
+            return "listed" if fault.reason else "NOT FOUND"
+
+        results = []
+        with ThreadPoolExecutor(max(1, args.jobs)) as pool:
+            for fault, result in zip(chosen, pool.map(check, chosen), strict=True):
+                results.append(result)
+                where = f"{(PACKAGE / fault.module).as_posix()}.py:{fault.line}"
+                print(f"{result:<18} {where}  {fault.change}", flush=True)
+
+    missed = [f for f, r in zip(chosen, results, strict=True) if r == "NOT FOUND"]
+    for fault in missed:
+        print(f"\nNOT FOUND {fault.module}:{fault.line}\n  line   {fault.text}")
+        print(f"  change {fault.change}")
+    present = {(f.module, f.text, f.change) for f in every}
+    for module in modules:
+        for text, changes in EXCEPTIONS.get(module, {}).items():
+            for change in changes:
+                if (module, text, change) not in present:
+                    print(f"\nStale exception in {module}: {text!r} {change!r}")
+    print()
+    for module in modules:
+        got = [r for f, r in zip(chosen, results, strict=True) if f.module == module]
+        found = sum(r.startswith("found") for r in got)
+        print(
+            f"{module}: {len(got)} faults, {found} found,"
+            f" {got.count('listed')} listed, {got.count('NOT FOUND')} not found"
+        )
+    return 1 if missed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
