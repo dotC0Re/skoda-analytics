@@ -27,6 +27,7 @@ CONF_WALLBOX: Final = "wallbox"  # role -> entity registry ID
 CONF_VEHICLE_ID: Final = "vehicle_id"
 CONF_DEVICE_ID: Final = "device_id"
 CONF_LABEL: Final = "label"
+CONF_CAPACITY: Final = "battery_capacity"  # usable kWh, optional (ENE-31)
 CONF_CONSENTS: Final = "consents"
 CONF_HISTORY_LOCATION: Final = "history_location"  # HIS-07, needs location
 

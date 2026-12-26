@@ -1,0 +1,189 @@
+"""The interface around the energy balance (ANA-08, ANA-09, LOG-10; D-54, D-55).
+
+Two contracts that the other modules share; no computation, no I/O:
+
+* the **evidence** under the key `energy` of the JSON column `evidence`,
+  written by the evaluation and read by the balance, and
+* the **result** of one published run, held in memory as `Runtime.energy` and
+  read by the sensors, the read API and the diagnostics.
+
+Evidence (ANA-08.1). Measured values and times only, never a result that
+depends on a parameter of the energy computation. Times are µs UTC, SoC is in
+percent, energy in kWh, power in kW, temperature in °C. `Point` is a list
+`[at, value]`, `null` stands for "no value"; a key may be missing instead.
+
+Segment::
+
+    {"departure": {"kind": "soc" | "range" | "none",
+                   "soc": Point,        # q of ENE-23.1 and 23.2
+                   "report": Point},    # q_r, only for "range"
+     "parked": Point,                   # first SoC from `soc_lag` on (23.3)
+     "temp": Point,                     # ENE-33.5, lowest valid sensor
+     "trip": Watch, "park": Watch}
+
+    For an imported trip `departure.kind` is "app" and `departure.soc` and
+    `parked` hold the start and end SoC of the export.
+
+Charge::
+
+    {"q0": Point, "q1": Point, "q2": Point,   # ENE-23.4 and 23.5
+     "last": Point,                           # last SoC while charging (23.6)
+     "start": [lo, hi], "end": [lo, hi],      # of the vehicle, before the link
+     "peak": kW, "limit": percent, "park": Watch}
+
+Session::
+
+    {"reset": bool, "first": Point,    # start value (ENE-28.2)
+     "high": Point,                    # first report of the highest value
+     "peak": kW,
+     "missing": kWh | null,            # missing step of the session before
+     "counter": [start, end]}          # ENE-28.4 and 28.6: the counter at the
+                                       # lower bound of the start and
+                                       # `meter_lag` after the end, null if the
+                                       # wallbox was not observed then
+
+`Watch` describes a trip, or the parking after a trip or charge, as lists of
+intervals in time order (ANA-08.2)::
+
+    {"climate": [[from, to], ...],     # climate control can have been on
+     "blind": [[from, to], ...],       # climate control not observed, longer
+                                       # than `charge_gap_max`
+     "gaps": [[from, to, charging_before, charging_after,
+               soc_before, soc_after], ...]}
+
+`gaps` holds the parts in which charging is not excluded by ENE-25.1; the two
+flags are true, false or null (unknown).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Final, Protocol
+
+ENERGY_VERSION: Final = 1
+"""Version of the energy computation (ENE-31.4), apart from ALGORITHM_VERSION."""
+
+REASONS: Final = (
+    "conflict",
+    "charging_possible",
+    "charge_bridged",
+    "below_resolution",
+    "no_anchor",
+    "end_open",
+)
+FLAGS: Final = (
+    "provisional",
+    "assumed_uncharged",
+    "charge_bridged",
+    "start_unsettled",
+    "near_full",
+    "implausible",
+    "wallbox_candidate",
+    "source_conflict",
+    "meter_conflict",
+    "power_conflict",
+)
+
+Range = tuple[float | None, float | None]
+
+
+@dataclass(frozen=True, slots=True)
+class Quantity:
+    """A value with its range; None is "no value", never 0 (LOG-10.2)."""
+
+    value: float | None = None
+    lo: float | None = None
+    hi: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TripEnergy:
+    """Energy of one segment in kWh; `value` only if it is shown (ENE-27.3)."""
+
+    value: float | None = None
+    lo: float | None = None
+    hi: float | None = None
+    estimate: float | None = None  # ENE-32, never in `value`
+    consumption: float | None = None  # kWh/100 km
+    method: str | None = None  # window, allocated, estimate
+    reason: str | None = None
+    flags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ChargeEnergy:
+    """Net energy into the battery of one charge in kWh (ENE-28)."""
+
+    value: float | None = None
+    lo: float | None = None
+    hi: float | None = None
+    source: str | None = None  # soc, soc+wallbox, wallbox
+    wallbox: Range | None = None
+    efficiency: Range | None = None
+    reason: str | None = None
+    flags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodEnergy:
+    """Sums of a period or of all time (ENE-30)."""
+
+    driving: Quantity = Quantity()
+    charging: Quantity = Quantity()
+    consumption: Quantity = Quantity()  # kWh/100 km
+    estimated: float | None = None
+    unexplained: float | None = None
+    wallbox: Range | None = None
+    coverage: float | None = None  # 0 to 1
+    charges_without_energy: int = 0
+    reason: str | None = None  # why `driving` has no value
+    flags: tuple[str, ...] = ()
+
+
+class VehicleEnergy(Protocol):
+    """The energy of one vehicle with a capacity."""
+
+    capacity: float
+    trips: Mapping[int, TripEnergy]  # by segment_id, `unallocated` included
+    charges: Mapping[int, ChargeEnergy]  # by charging_id
+    conflicts: int
+    source_conflicts: int
+    assumed_share: float | None
+
+    def period(self, start: int, end: int, has_evidence: bool) -> PeriodEnergy:
+        """The sums of [start, end) in µs UTC (ENE-30).
+
+        `has_evidence` is whether the period has a distance (ANA-07): an
+        accepted odometer value inside it or a segment.
+        """
+
+    def total(self) -> PeriodEnergy:
+        """The sums of all time."""
+
+
+@dataclass(frozen=True, slots=True)
+class HubEnergy:
+    """Wallbox energy that needs no capacity (ENE-28.5, 28.6)."""
+
+    unassigned: Quantity = Quantity()  # `value` is the sum of W_lo
+    outside: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EnergyResult:
+    """All energy of one published run; replaced as a whole (ANA-08.5).
+
+    Use it only together with rows of the same `run_id` (ANA-08.6).
+    `revision` grows with every computation, also for a new capacity.
+    A vehicle without a capacity is missing in `vehicles`. `error` is the
+    reason code of a failed computation (ANA-08.7), then all else is empty.
+    """
+
+    run_id: int
+    revision: int
+    vehicles: Mapping[str, VehicleEnergy] = field(default_factory=dict)
+    hub: HubEnergy | None = None  # None without a wallbox role
+    algorithm_version: int = 0
+    energy_version: int = ENERGY_VERSION
+    error: str | None = None

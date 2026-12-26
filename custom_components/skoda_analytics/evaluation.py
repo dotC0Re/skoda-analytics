@@ -937,6 +937,12 @@ class Evaluator:
                 self._set_view(OUTDATED)  # an invalid range is pending
                 self.async_resume()
 
+    @callback
+    def async_capacity_changed(self) -> None:
+        """ENE-31.3: compute the energy again, without an evaluation run."""
+        for listener in self.listeners:
+            listener()
+
     async def async_rebuild(self) -> None:
         """Hub option "Rebuild evaluation": raise the generation (D-35)."""
         await self.runtime.async_transaction(

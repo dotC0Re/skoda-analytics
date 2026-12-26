@@ -28,6 +28,7 @@ from .binding import (
     bind_vehicle,
 )
 from .const import (
+    CONF_CAPACITY,
     CONF_CONSENTS,
     CONF_DB_UUID,
     CONF_DEVICE_ID,
@@ -42,6 +43,7 @@ from .const import (
     Params,
 )
 from .db import Database, StartState, now_us
+from .energy_model import EnergyResult
 from .evaluation import Evaluator
 from .evidence import INSTALLATION_ROLES, VEHICLE_ROLES
 from .monitor import Monitor
@@ -113,6 +115,7 @@ class Runtime:
         )
         self.monitor = Monitor(hass, entry, self, params)
         self.evaluator = Evaluator(hass, self)
+        self.energy: EnergyResult | None = None  # ANA-08.5, D-54
         self.writer: Writer | None = None
         self.start_state: StartState | None = None
         self.fatal: str | None = None
@@ -279,6 +282,13 @@ class Runtime:
             for s in self.entry.subentries.values()
             if s.subentry_type == SUBENTRY_VEHICLE
         ]
+
+    def capacity(self, vehicle_id: str) -> float | None:
+        """Usable battery capacity in kWh from the vehicle settings (ENE-31)."""
+        for subentry in self.vehicle_subentries():
+            if subentry.data[CONF_VEHICLE_ID] == vehicle_id:
+                return subentry.data.get(CONF_CAPACITY)
+        return None
 
     @callback
     def async_rebind(self, initial: bool = False) -> None:
