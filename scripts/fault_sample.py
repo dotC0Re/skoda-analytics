@@ -61,6 +61,9 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
                 "it only has to lie far beyond any energy"
             )
         },
+        "if out[0][0] > out[0][1] + EPS:": {
+            "out[0][0] > out[0][1] + EPS -> out[0][0] >= out[0][1] + EPS": _EPS
+        },
         "weight: float = 0.0": {
             "weight: float = 0.0 -> weight: float = 1.0": (
                 "only a charge goes without it, and no charge is distributed"

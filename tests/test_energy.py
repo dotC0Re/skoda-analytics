@@ -242,6 +242,14 @@ def test_shortest_series() -> None:
     assert got.values[0] == [pytest.approx(2)]
 
 
+def test_an_anchor_that_contradicts_itself() -> None:
+    """ENE-23.5, 29.1: crossed bounds at the first anchor are a conflict."""
+    anchors = [Anchor(50.5, 49.5, 50), shown(50), shown(49), shown(48)]
+    got = solve(anchors, [[trip(3)] for _ in range(3)])
+    assert got.conflicts == 1 and got.conflict == {0, 1}
+    assert got.values[2] != [None]
+
+
 def test_wallbox_that_contradicts() -> None:
     """ENE-29.4: the wallbox loses its narrowing before a trip gets unknown."""
 
