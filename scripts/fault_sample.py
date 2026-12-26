@@ -55,6 +55,10 @@ _FAR = "it only has to lie beyond any time"
 _ASSERT = "it only states what every caller guarantees"
 _EMPTY = "a part without duration is dropped afterwards"
 _DIGITS = "less than any sensor resolves"
+_VERSION = "raised on purpose, together with the mapping"
+_GIVEN = "every caller whose result depends on it passes it"
+_JUMP = "without a change to both sides the size of the jump decides"
+_END = "both say that a known poll follows"
 _PASSED = "every column is passed (evidence.read_trips_page)"
 _ORDER = "only own before ha_history matters here"
 EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
@@ -288,6 +292,52 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "change.at > prev_at -> change.at >= prev_at": (
                 "no parking is proven at the instant of the increase"
             )
+        },
+    },
+    "charging": {
+        "_FAR_FUTURE: Final = 2**62": {
+            "2 ** 62 -> 3 ** 62": _FAR,
+            "2 ** 62 -> 2 ** 63": _FAR,
+        },
+        "CHARGING_STATE_MAPPING_VERSION: Final = 1": {
+            "CHARGING_STATE_MAPPING_VERSION: Final = 1"
+            " -> CHARGING_STATE_MAPPING_VERSION: Final = 2": _VERSION
+        },
+        "WALLBOX_STATUS_MAPPING_VERSION: Final = 1": {
+            "WALLBOX_STATUS_MAPPING_VERSION: Final = 1"
+            " -> WALLBOX_STATUS_MAPPING_VERSION: Final = 2": _VERSION
+        },
+        "CHARGING = 4": {"CHARGING = 4 -> CHARGING = 5": "only the order counts"},
+        "session: int = 0": {"session: int = 0 -> session: int = 1": _GIVEN},
+        "flags: int = 0": {"flags: int = 0 -> flags: int = 1": _GIVEN},
+        "and (b.t - a.t <= p.obs_max_interval or (a.changes and b.changes))": {
+            "a.changes and b.changes -> a.changes or b.changes": (
+                "all polls of a list are of one kind"
+            )
+        },
+        "if i < len(valid) and (limit is None or valid[i].t <= limit):": {
+            "valid[i].t <= limit -> valid[i].t < limit": (
+                "`soc_at` gives the value of that moment as well"
+            )
+        },
+        "d1 * d2 < 0": {
+            "d1 * d2 < 0 -> d1 * d2 <= 0": _JUMP,
+            "d1 * d2 < 0 -> d1 * d2 < 1": _JUMP,
+        },
+        "valid, elo, polls[q].t_end if ehi is not None and q < len(polls) else None": {
+            "ehi is not None and q < len(polls) -> ehi is not None or q < len(polls)": (
+                _END
+            ),
+            "q < len(polls) -> q <= len(polls)": _END,
+        },
+        "key=lambda s: (s.vehicle_id, s.start_hi or s.start_lo or 0, s.evidence_key)": {
+            "s.start_hi or s.start_lo or 0 -> s.start_hi or s.start_lo or 1": (
+                "every segment has a start"
+            )
+        },
+        'findings.sort(key=lambda f: (f.kind, f.vehicle_id or "", f.at_lo or 0))': {
+            "f.at_lo or 0 -> f.at_lo and 0": "they are found in the order of time",
+            "f.at_lo or 0 -> f.at_lo or 1": "every finding has a time",
         },
     },
     "energy_evidence": {

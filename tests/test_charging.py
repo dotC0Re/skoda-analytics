@@ -3,8 +3,10 @@ T-TRP-04 SoC part; TRP-10 to TRP-12). Pure module, synthetic data only."""
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 from itertools import count
+
+import pytest
 
 from custom_components.skoda_analytics.charging import (
     MINUTE_US,
@@ -15,6 +17,7 @@ from custom_components.skoda_analytics.charging import (
     Sample,
     VehicleInput,
     WallboxInput,
+    charging_polls,
     evaluate_charging,
     map_charging_state,
     map_wallbox_status,
@@ -284,6 +287,10 @@ def test_idle_power_report_is_no_plug_in():
     )
     (sess,) = run([], wb).sessions
     assert sess.connected_at == at(3)
+    # Neither does one after the plug-in.
+    status = series(["disconnected", "awaiting_start", None, "charging"])
+    wb = WallboxInput(status, power=series([0, None, 0, 11], num=True))
+    assert run([], wb).sessions[0].connected_at == at(1)
 
 
 def test_session_energy_reset_marks_plug_in():
@@ -420,6 +427,7 @@ def test_public_stop_is_imported_segment_without_conflict():
         "i:7",
     )
     assert (seg.start_basis, seg.end_basis) == ("open", "open") and not res.findings
+    assert seg.flags == 0
 
 
 def test_same_input_same_output():
@@ -440,3 +448,376 @@ def test_soc_helpers():
     assert soc_after(valid, at(1), p) == (60, False)
     assert soc_after(valid, at(3), p) == (None, True)
     assert soc_after(valid, at(1), p, limit=at(1) + MINUTE_US) == (49, False)
+
+
+# ------------------------------------------------------- limits of the rules
+
+SEC = 1_000_000
+
+
+def test_parameters_and_stored_flags():
+    """The parameters of the specification; the flags are stored as numbers."""
+    assert asdict(ChargingParams()) == {
+        "obs_max_interval": 1_200 * SEC,
+        "consolidate_after": 86_400 * SEC,
+        "soc_spike_jump": 10,
+        "soc_spike_max": 1_800 * SEC,
+        "hidden_charge_min_rise": 2,
+        "soc_lag": 600 * SEC,
+        "charge_merge_gap": 1_800 * SEC,
+        "link_tolerance": 600 * SEC,
+        "boundary_lag": 600 * SEC,
+        "outage_lag": 1_200 * SEC,
+    }
+    assert [int(f) for f in ChargeFlag] == [1, 2, 4, 8, 16, 32]
+
+
+def points(*values, num=False, session=1, imported=False):
+    """Samples at exact times (µs after T0, value); None is `unavailable`."""
+    return tuple(
+        Sample(
+            T0 + t,
+            next(SEQ),
+            session,
+            num=v if num else None,
+            text=None if num else v,
+            imported=imported,
+        )
+        for t, v in values
+    )
+
+
+def test_one_poll_lasts_a_second():
+    """TRP-07: reports up to 1 s apart are one poll."""
+    for apart, start in ((SEC, 0), (SEC + 1, SEC + 1)):
+        v = VehicleInput(
+            "a",
+            charging_state=points((0, "connect_cable")),
+            charging_power=points((apart, 0.5), num=True),
+        )
+        assert run([v]).segments[0].start_hi == T0 + start
+
+
+def test_what_says_something_about_charging():
+    """ENE-25.1: state and power always, the cable only when it is off."""
+    v = vehicle(
+        states=["charging", None, None, None],
+        power=[None, 0, None, None],
+        cable=[None, None, "on", "off"],
+    )
+    assert [(p.t, p.act) for p in charging_polls(v)] == [
+        (at(0), Activity.CHARGING),
+        (at(1), Activity.IDLE),
+        (at(3), Activity.DISCONNECTED),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("states", "start", "end"),
+    [
+        (["connect_cable", "charging", "connect_cable"], (0, "poll"), (2, "poll")),
+        (["unavailable", "charging", "unavailable"], (None, "open"), (None, "open")),
+        (
+            ["connect_cable", "connect_cable", "unavailable", "charging"],
+            (1, "open"),
+            (None, "open"),
+        ),
+        (
+            ["charging", "unavailable", "connect_cable", "connect_cable"],
+            (None, "open"),
+            (2, "open"),
+        ),
+    ],
+)
+def test_bounds_across_unknown_polls(states, start, end):
+    """TRP-11: the bound is the next known poll, `poll` only if adjacent."""
+    (seg,) = run([vehicle(states=states)]).segments
+    for n, basis, lo_hi, found in (
+        (*start, seg.start_lo, seg.start_basis),
+        (*end, seg.end_hi, seg.end_basis),
+    ):
+        assert (lo_hi, found) == (None if n is None else at(n), basis)
+
+
+def test_bounds_need_a_continuous_observation():
+    """TRP-07: 20 min apart at most, and no imported state beside it."""
+    lag = 1_200 * SEC
+    for apart, basis in ((lag, "poll"), (lag + 1, "open")):
+        states = points((0, "connect_cable"), (apart, "charging"))
+        (seg,) = run([VehicleInput("a", states)]).segments
+        assert seg.start_basis == basis
+    states = points((0, "connect_cable"), imported=True) + points((lag, "charging"))
+    (seg,) = run([VehicleInput("a", states)]).segments
+    assert seg.start_basis == "open" and not seg.flags
+
+
+def test_merging_of_two_runs():
+    """TRP-11: less than 30 min apart; which gap is one of the observation."""
+    gap = 1_800 * SEC
+    for apart, n in ((gap - 1, 1), (gap, 2)):
+        states = points((0, "charging"), (SEC * 900, "ready_for_charging"))
+        states += points((apart, "charging"))
+        assert len(run([VehicleInput("a", states)]).segments) == n
+    # A missing observation next to imported history is no gap of the recording.
+    own = points((0, "charging"), (gap // 2 + 600 * SEC, "charging"))
+    history = points((gap // 2, "charging"), imported=True)
+    (seg,) = run([VehicleInput("a", own + history)]).segments
+    assert seg.flags == ChargeFlag.RECONSTRUCTED
+    # The wallbox is silent while nothing changes: charging goes on, but only
+    # without another state in between.
+    for between, n in (((), 1), (((900 * SEC, "awaiting_start"),), 2)):
+        status = points((0, "charging"), *between, (2 * gap, "charging"))
+        assert len(run([], WallboxInput(status)).sessions) == n
+
+
+def test_consolidated_after_a_day():
+    """TRP-09: 24 h after the end, to the microsecond."""
+    v = VehicleInput("a", points((0, "charging"), (300 * SEC, "connect_cable")))
+    end = T0 + 300 * SEC + 86_400 * SEC
+    for as_of, state in ((end - 1, "provisional"), (end, "consolidated")):
+        assert evaluate_charging([v], None, as_of).segments[0].state == state
+
+
+def test_soc_after_begins_at_the_lag():
+    """TRP-10: a value from 10 min after the end on."""
+    for early, value in ((1, (61, False)), (0, (60, False))):
+        valid = points((600 * SEC - early, 60), (601 * SEC, 61), num=True)
+        assert soc_after(valid, T0, ChargingParams()) == value
+
+
+@pytest.mark.parametrize(
+    ("soc", "spike"),
+    [
+        ([60, 70, 60], True),
+        ([70, 60, 70], True),
+        ([60, 69, 60], False),
+        ([60, 70, 61], False),
+        ([61, 70, 60], False),
+        ([60, 70, 80], False),
+    ],
+)
+def test_size_of_a_spike(soc, spike):
+    """TRP-10: 10 points to both sides, in opposite directions."""
+    valid, found = prepare_soc(series(soc, num=True), [])
+    assert (len(valid), len(found)) == ((2, 1) if spike else (3, 0))
+
+
+def test_time_of_a_spike():
+    """TRP-10: neighbours at most 30 min apart, no charging between them."""
+    end = 1_800 * SEC
+    for late, spikes in ((0, 1), (1, 0)):
+        samples = points((0, 60), (SEC * 900, 75), (end + late, 60), num=True)
+        assert len(prepare_soc(samples, [])[1]) == spikes
+    samples = points((0, 60), (SEC * 900, 75), (end, 60), num=True)
+    for lo, hi, spikes in (
+        (end, 2 * end, 0),
+        (end + 1, 2 * end, 1),
+        (-end, 0, 0),
+        (-end, -1, 1),
+    ):
+        assert len(prepare_soc(samples, [(T0 + lo, T0 + hi)])[1]) == spikes
+
+
+def test_hidden_charge_beside_a_known_one():
+    """TRP-10: a rise that a known charge touches is explained by it."""
+    for lo, hi, hidden in (
+        (at(2), at(9), 0),
+        (at(2) + 1, at(9), 1),
+        (at(0), at(1), 0),
+        (at(0), at(1) - 1, 1),
+    ):
+        stop = PublicStop(7, lo, hi, 1, 3)
+        found = run([vehicle(soc=[50, 50, 53, 53], public_stops=(stop,))]).segments
+        assert sum(s.kind == "hidden" for s in found) == hidden, (lo, hi)
+    # From the last state before the charge until the first one after it.
+    early = ["connect_cable", *[None] * 4, "charging", "connect_cable"]
+    kinds = [
+        [s.kind for s in run([vehicle(states=early, soc=soc)]).segments]
+        for soc in ([None, 50, 53], [None] * 6 + [50, 53])
+    ]
+    assert kinds == [["reported"], ["reported"]]
+    ongoing = run([vehicle(states=early[:6], soc=[None] * 8 + [50, 53])]).segments
+    assert [s.kind for s in ongoing] == ["reported"]
+    later = run([vehicle(states=early, soc=[None] * 8 + [50, 53])]).segments
+    assert [s.kind for s in later] == ["reported", "hidden"]
+
+
+def test_hidden_charge_from_imported_values():
+    """TRP-13: reconstructed if one of its two values is imported."""
+    for first, second, flags in ((0, 0, 0), (1, 0, 4), (0, 1, 4)):
+        soc = points((0, 50), num=True, imported=bool(first))
+        soc += points((300 * SEC, 55), num=True, imported=bool(second))
+        (seg,) = run([VehicleInput("a", soc=soc)]).segments
+        assert (seg.kind, seg.flags) == ("hidden", flags)
+
+
+def test_type_and_power_of_a_charge():
+    """TRP-11: only what was reported during the charge counts."""
+    states = ["connect_cable", "charging", "charging", "charging", "connect_cable"]
+
+    def one(**kw):
+        (seg,) = run([vehicle(states=states, **kw)]).segments
+        return seg
+
+    for n, found in ((0, None), (1, "ac"), (2, "ac"), (3, "ac"), (4, None)):
+        assert one(types=[None] * n + ["ac"]).charge_type == found, n
+    assert one(types=[None, "ac", "other"]).charge_type == "ac"
+    for types, flags in ((["dc", "ac", "ac"], 0), ([None, "ac", "dc"], 2)):
+        seg = one(types=types)
+        assert (seg.charge_type, seg.flags) == (None if flags else "ac", flags)
+    for power, peak in (
+        ([None, 7], 7),
+        ([None, None, None, 7], 7),
+        ([None, 7, 9, 8], 9),
+        ([], None),
+    ):
+        assert one(power=power).peak_power_kw == peak
+    # Unavailable during the charge, and another charge with more power.
+    lost = VehicleInput(
+        "a",
+        series([*states, *states]),
+        series([None, 7], num=True)
+        + points((2 * STEP, None), num=True)
+        + series([50], num=True, start=6),
+    )
+    assert [s.peak_power_kw for s in run([lost]).segments] == [7, 50]
+
+
+def test_soc_of_a_charge():
+    """TRP-11: up to the first known poll after it; no gain without a start."""
+    states = ["charging", "unavailable", "connect_cable", "connect_cable"]
+    (seg,) = run([vehicle(states=states, soc=[50, 51, 52, 53])]).segments
+    assert (seg.soc_start, seg.soc_end) == (50, 52)
+    (seg,) = run([vehicle(states=states, soc=[None, 51])]).segments
+    assert (seg.soc_start, seg.soc_end, seg.soc_gain) == (None, 51, None)
+
+
+def test_report_right_after_an_outage():
+    """TRP-12: from the outage until 20 min after it a report proves no time."""
+    lag = 1_200 * SEC
+    online = points((0, "on"), (600 * SEC, "off"), (900 * SEC, "on"))
+    for t, known in (
+        (600 * SEC - 1, True),
+        (600 * SEC, False),
+        (900 * SEC + lag, False),
+        (900 * SEC + lag + 1, True),
+    ):
+        status = points((0, "disconnected"), (t, "charging"))
+        (sess,) = run([], WallboxInput(status, online=online)).sessions
+        assert sess.connected_at == (T0 + t if known else None), t
+
+
+def test_plug_in_time():
+    """TRP-12: seen without a gap, or by the reset of the session energy."""
+    status = points((0, "unavailable"), (300 * SEC, "disconnected"))
+    status += points((600 * SEC, "charging"))
+    assert run([], WallboxInput(status)).sessions[0].connected_at == T0 + 600 * SEC
+
+    def reset(t, value=0, **kw):
+        status = points((0, "awaiting_start"), (600 * SEC, "charging"))
+        energy = points((t - 300 * SEC, 5), num=True, **kw)
+        energy += points((t, value), num=True)
+        (sess,) = run([], WallboxInput(status, session_energy=energy)).sessions
+        return None if sess.connected_at is None else sess.connected_at - T0
+
+    # Only during the observation before the first charging report.
+    for t, found in ((-1, None), (0, 0), (600 * SEC, 600 * SEC), (601 * SEC, None)):
+        assert reset(t) == found
+    assert reset(0, value=5) is None
+    assert reset(0, imported=True) is None
+
+
+def test_session_from_imported_history():
+    """TRP-13: a single imported report is enough."""
+    status = points((0, "charging"), imported=True)
+    (sess,) = run([], WallboxInput(status)).sessions
+    assert sess.flags == ChargeFlag.RECONSTRUCTED | ChargeFlag.UNBOUNDED_START
+
+
+def test_tolerance_of_the_link():
+    """TRP-12: at most 10 min between the charge and the session."""
+    lag = 600 * SEC
+    for start, near in ((lag, True), (lag + 1, False), (-lag, True), (-lag - 1, False)):
+        v = VehicleInput("a", points((start - SEC * 60, "connect_cable"),
+                                     (start, "charging"),
+                                     (start + 60 * SEC, "connect_cable")))  # fmt: skip
+        wb = WallboxInput(points((-60 * SEC, "disconnected"), (0, "charging"),
+                                 (60 * SEC, "disconnected")))  # fmt: skip
+        assert (run([v], wb).sessions[0].link != "none") is near, start
+
+
+def test_a_charge_of_two_sessions_is_ambiguous():
+    """TRP-12: each session has one candidate, but both the same."""
+    # The bounds of both sessions fit the charge, so only the count decides.
+    status = [*[None] * 2, "charging", "disconnected", "charging", "disconnected"]
+    states = ["connect_cable", *[None] * 2, "charging", *[None] * 3, "connect_cable"]
+    res = run([vehicle(states=states)], WallboxInput(series(status)))
+    assert [s.link for s in res.sessions] == ["ambiguous"] * 2
+    assert res.segments[0].site == "unknown"
+
+
+def test_link_takes_the_narrower_bounds():
+    """TRP-12: intersection of both sides; another charge stays elsewhere."""
+    v = vehicle(
+        states=["connect_cable", None, "charging", None, "connect_cable"]
+        + [None, "connect_cable", "charging", *["connect_cable"] * 6]
+    )
+    wb = WallboxInput(
+        points((0, "disconnected"), (STEP + 5, "disconnected"))
+        + points((2 * STEP + 5, "charging"), (3 * STEP, "disconnected")),
+        online=points((0, "on")),
+    )
+    res = run([v], wb)
+    first, second = res.segments
+    assert (first.start_lo, first.start_hi) == (at(1) + 5, at(2))
+    assert (first.end_lo, first.end_hi) == (at(2) + 5, at(3))
+    assert (first.site, second.site) == ("wallbox", "elsewhere")
+    assert [s.link for s in res.sessions] == ["linked"]
+
+
+def test_elsewhere_to_the_microsecond():
+    """TRP-11, F-32: observed from the first to the last charging report."""
+    lag = 1_200 * SEC
+
+    def site(online, last, status="disconnected"):
+        v = VehicleInput("a", points((0, "charging"), (600 * SEC, "charging"),
+                                     (last, "connect_cable")))  # fmt: skip
+        wb = WallboxInput(points((-SEC, status)), online=points((online, "on")))
+        return run([v], wb).segments[0].site
+
+    assert site(0, 600 * SEC + lag) == "elsewhere"
+    assert site(1, 600 * SEC + lag) == "unknown"
+    assert site(0, 600 * SEC + lag - 1) == "unknown"
+    # A charge of a single report, observed at this instant only.
+    v = VehicleInput("a", points((0, "charging"), (lag, "connect_cable")))
+    wb = WallboxInput(points((-SEC, "disconnected")), online=points((0, "on")))
+    assert run([v], wb).segments[0].site == "elsewhere"
+    wb = replace(wb, status=points((-2 * SEC, "disconnected")))
+    # A power without a value ends the observation, an imported one does not.
+    for imported, found in ((False, "unknown"), (True, "elsewhere")):
+        power = points((-SEC // 2, None), num=True, imported=imported)
+        assert run([v], replace(wb, power=power)).segments[0].site == found
+
+
+def test_movement_while_charging():
+    """TRP-11: from 10 min after the start until before the last report."""
+    states = points(*((n * 300 * SEC, "charging") for n in range(6)))
+    end = 1_500 * SEC
+    for times, found in (
+        ((600 * SEC,), None),
+        ((600 * SEC + 1,), (600 * SEC + 1, 600 * SEC + 1)),
+        ((end - 1, 700 * SEC), (700 * SEC, end - 1)),
+        ((end,), None),
+    ):
+        increases = tuple(T0 + t for t in times)
+        v = VehicleInput("a", states, odometer_increases=increases)
+        findings = [(f.at_lo - T0, f.at_hi - T0) for f in run([v]).findings]
+        assert findings == ([] if found is None else [found])
+
+
+def test_order_of_the_findings():
+    """By vehicle, then by time."""
+    late = VehicleInput("a", soc=points((SEC * 900, 60), (SEC * 901, 80),
+                                        (SEC * 902, 60), num=True))  # fmt: skip
+    early = VehicleInput("b", soc=points((0, 60), (SEC, 80), (2 * SEC, 60), num=True))
+    assert [f.vehicle_id for f in run([early, late]).findings] == ["a", "b"]

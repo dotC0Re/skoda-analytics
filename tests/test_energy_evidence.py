@@ -756,7 +756,7 @@ def _busy() -> Story:
     for k in range(85):
         at = 200 + 50 * k
         story.at(at, climate="cool" if k % 4 else None)
-        story.at(at + (20 if k % 4 else 40 + k % 8 // 4 * 10), climate="off")
+        story.at(at + (20 if k % 4 else 40), climate="off")
         if k % 3 == 0:
             story.at(at + 10, **lost).at(at + 30, soc=70 - k // 6)
             story.at(at + 60, state=seen[0], power=seen[1], cable="off")
@@ -815,16 +815,21 @@ async def test_bounded_runs_give_the_evidence_of_a_rebuild(
     full.close()
 
 
-def test_parking_that_begins_where_a_gap_ends() -> None:
-    """T-ANA-07: ANA-08.2: the gap before decides nothing about the next one."""
+def test_parking_continued_exactly_at_the_seam() -> None:
+    """T-ANA-07: ANA-08.2: a part that ends there is kept, and the gap before
+    the parking decides nothing about the next one."""
     states = series(*((us(m), "connect_cable") for m in (10, 100, 180)))
     v = VehicleInput(CAR, charging_state=tuple(states))
-    found = Track(v, [], series((0, 60)), us(400), since=us(50))
+    climate = series((us(10), "off"), (us(400), "off"))
+    found = Track(v, climate, series((0, 60)), us(400), since=us(50))
     new = found.watch(us(100), us(400))
     # The run before knew the states up to minute 150.
     stored = new | {"gaps": [[us(100), us(150), False, None, 60, None]]}
     assert found.grown(stored, new, us(100), us(170))["gaps"] == new["gaps"]
     assert new["gaps"][0][:2] == [us(100), us(180)]
+    stored = {"climate": [], "gaps": [], "blind": [[-us(60), us(10)]]}
+    grown = found.grown(stored, found.watch(-us(60), us(400)), -us(60), us(170))
+    assert grown["blind"] == [[-us(60), us(10)], [us(10), us(400)]]
 
 
 async def test_new_history_reaches_the_evidence(tmp_path: Path) -> None:
