@@ -14,8 +14,8 @@ where the project stands and what comes next; it repeats no requirements.
 | Own operation | At least `pilot_observation` (PAR-22); T-QAS-02 | Running since 2026-12-12 |
 | General release of 0.1 | Only if needed (QAS-05) | Optional |
 | 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
-| 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed and 0.2.0 released on 2026-12-26; update on R **next** |
-| 0.2.x frontend | Read API and panel for trips, charging and data quality | Later, see the plan below |
+| 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed; 0.2.0 released and running on R since 2026-12-26 |
+| 0.2.x frontend | Read API and panel for trips, charging and data quality | **Next**: stage B of the plan below |
 | 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Later |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Later |
 | 0.5 | Statistics (chapter 18), then its frontend | Later |
@@ -86,9 +86,14 @@ Home Assistant history through the UI is up to the owner.
    role in the options (the selection is the consent, SRC-10); it does not
    act retroactively.
 3. 0.2.0 released on 2026-12-26, by the owner's decision some hours before
-   the end of `pilot_observation`. Next: the update on R with the owner's approval after a
-   current backup (QAS-06), then the read-only checks of step 13 of the
-   specification.
+   the end of `pilot_observation`, and installed on R by the owner on the
+   same day. Checked read-only (step 13 of the specification): status
+   `recording`, `user_version` 3, no log entry, repair issue, loss or gap;
+   the view is `current` and the totals equal those of T-TRP-09 on the copy;
+   the `wallbox_online` role is bound; the TRP-14 rates appear in the
+   diagnostics (recall, precision and end inside 1.0). Open: the period
+   sensors after the next local midnight, and the rates after the owner has
+   imported a current export.
 
 Until then the Home Assistant retention on R (14 days, R-12) limits what can
 still be imported; raising it is the owner's decision (HIS-01).
@@ -107,7 +112,7 @@ each new Home Assistant minor version T-SRC-08 runs first (R-10).
 
 | Stage | Release | Content | Builds on | Tests |
 |---|---|---|---|---|
-| A Trips and charging, backend | 0.2.0 | Released; the update on R is next | – | T-TRP-01 to T-TRP-09, T-ANA-01 to T-ANA-03 |
+| A Trips and charging, backend | 0.2.0 | Released and running on R since 2026-12-26 | – | T-TRP-01 to T-TRP-09, T-ANA-01 to T-ANA-03 |
 | B Frontend foundation and trips/charging views | 0.2.x | See B1–B4 | A | T-LOG-03, T-LOG-04 (read part), SEC-05 checks |
 | C Energy balance, backend | 0.3.0 | See C1–C6 | A | T-ENE-01 to T-ENE-09, T-ENE-12, T-ENE-16 |
 | D Energy views | 0.3.x | Energy per trip and charge with provenance and range, unassigned wallbox energy, energy coverage | B, C | T-LOG-04 (energy part) |
