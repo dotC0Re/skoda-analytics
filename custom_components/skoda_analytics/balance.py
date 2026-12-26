@@ -154,7 +154,7 @@ class Rows:
     """All rows of one published run."""
 
     run_id: int
-    algorithm_version: int = 0
+    algorithm_version: int
     segments: list[SegmentRow] = field(default_factory=list)
     charges: list[ChargeRow] = field(default_factory=list)
     sessions: list[SessionRow] = field(default_factory=list)
@@ -244,7 +244,7 @@ def session_energy(row: SessionRow, p: BalanceParams) -> _Session:
     lo = 0.0 if step is None else max(0.0, gained - step)
     hi = None
     if peak is not None and row.end_hi is not None:
-        hi = max(lo, gained + peak * max(0, row.end_hi - high[0]) / HOUR)
+        hi = max(lo, gained + peak * _hours(high[0], row.end_hi))
     conflict = False
     if meter is not None:
         if meter < lo - p.meter_tolerance - EPS:
@@ -271,13 +271,19 @@ def _hub(sessions: Sequence[SessionRow], energy: Mapping[int, _Session]) -> HubE
 
 def _add(ranges: Iterable[Range]) -> Range | None:
     """The sum of ranges; a missing bound makes that bound of the sum missing."""
-    lo: float | None = 0.0
-    hi: float | None = 0.0
-    n = 0
-    for n, (a, b) in enumerate(ranges, 1):  # noqa: B007 - counts
-        lo = None if lo is None or a is None else lo + a
-        hi = None if hi is None or b is None else hi + b
-    return (lo, hi) if n else None
+    pairs = list(ranges)
+    if not pairs:
+        return None
+    lows, highs = zip(*pairs, strict=True)
+    return _total(lows), _total(highs)
+
+
+def _total(values: Sequence[float | None]) -> float | None:
+    return None if None in values else sum(values)  # type: ignore[arg-type]
+
+
+def _hours(lo: float, hi: float) -> float:
+    return max(0, hi - lo) / HOUR
 
 
 # ------------------------------------------------------------------ chain
@@ -285,10 +291,9 @@ def _add(ranges: Iterable[Range]) -> Range | None:
 
 @dataclass(frozen=True, slots=True)
 class _Mark:
-    """An anchor with its kind (ENE-23)."""
+    """An anchor with its time (ENE-23)."""
 
-    kind: str  # departure, app, parked, charge_start, charge_end
-    at: int | None
+    at: int
     anchor: Anchor
 
 
@@ -305,14 +310,13 @@ class _Node:
     start_hi: int
     end_lo: int | None
     end_hi: int | None
-    km: float = 0.0
+    km: float
     begin: _Mark | None = None
     end: _Mark | None = None
     limits: Band = (-INF, INF)  # points taken from the battery
     wallbox: Band | None = None
     extra: list[Item] = field(default_factory=list)  # charges inside a trip
     possible: bool = False  # ENE-25.3 inside the trip
-    possible_after: bool = False  # ENE-25.3 in the parking after it
     assumed: bool = False
     no_value: str | None = None  # reason why a charge has no point value
     flags: set[str] = field(default_factory=set)
@@ -326,7 +330,7 @@ class _Node:
     @property
     def weight(self) -> float:
         """The share in the distribution (ENE-27.2), in km."""
-        return max(self.km + self.start_km, 0.001)
+        return self.km + self.start_km
 
 
 @dataclass(slots=True)
@@ -344,7 +348,8 @@ class _Span:
     @property
     def unbounded(self) -> bool:
         """A charge without an upper limit: only lower bounds (25.3)."""
-        return any(i.kind == CHARGE and i.lo == -INF and i.wallbox is None
+        return any(i.kind == CHARGE and i.lo == -INF
+                   and (i.wallbox is None or i.wallbox[0] == -INF)
                    for i in self.items)  # fmt: skip
 
 
@@ -357,8 +362,8 @@ class _Run:
     limits: list[Band]
     spans: list[int]  # span of each item, counted from the start of the run
     reach: list[tuple[Band, Band]]
-    first: int = 0  # earliest and latest upper start bound of its trips
-    last: int = 0
+    first: int  # earliest and latest upper start bound of its trips
+    last: int
 
 
 def _band(lo: float, hi: float, shown: float) -> Anchor:
@@ -397,7 +402,7 @@ class _Builder:
         """The upper limit of a parking in points (ENE-24.2)."""
         if lo is None or hi is None:
             return INF
-        standby = self.p.standby_max * max(0, hi - lo) / HOUR
+        standby = self.p.standby_max * _hours(lo, hi)
         return (standby + self._climate(watch)) / self.point
 
     def _gaps(self, watch: Mapping[str, Any] | None) -> tuple[bool, bool]:
@@ -427,7 +432,7 @@ class _Builder:
     def segment(self, row: SegmentRow) -> _Node:
         """A trip or an unexplained distance with its anchors (23.1 to 23.3)."""
         p, e = self.p, row.energy
-        km = (row.odo_end - row.odo_start) * _KM.get(row.unit, 1.0)
+        km = (row.odo_end - row.odo_start) * _KM[row.unit]
         kind = UNEXPLAINED if row.cls == _UNALLOCATED else TRIP
         hi = (p.trip_energy_max * km + p.trip_start_max) / self.point
         if row.cls == COMBINED_SEGMENT:
@@ -444,27 +449,24 @@ class _Builder:
                 lo, up = min(q, report[1]) - 0.5, report[1] + 0.5
             elif how == "none":
                 lo -= p.soc_settle
-            kind = "app" if how == "app" else "departure"
-            node.begin = _Mark(kind, at, _band(lo, up, q))
+            node.begin = _Mark(at, _band(lo, up, q))
         if (parked := e.get("parked")) is not None:
             at, q = parked
-            node.end = _Mark("parked", at, _band(q - 0.5 - p.soc_settle, q + 0.5, q))
+            node.end = _Mark(at, _band(q - 0.5 - p.soc_settle, q + 0.5, q))
         return node
 
     def charge(self, row: ChargeRow) -> _Node:
         """A reported or hidden charge; the start anchor follows later."""
         p, e = self.p, row.energy
-        start_hi = next(
-            t for t in (row.start_hi, row.start_lo, row.end_lo, row.end_hi, 0)
-            if t is not None
-        )  # fmt: skip
-        node = _Node(CHARGE, row, row.start_lo, start_hi, row.end_lo, row.end_hi)
+        node = _Node(
+            CHARGE, row, row.start_lo, row.start_hi, row.end_lo, row.end_hi, 0.0
+        )
         if row.kind == "hidden":  # 25.4
-            node.limits = (-INF, 1.0 - (row.soc_gain or 1))
+            node.limits = (-INF, 1.0 - row.soc_gain)
             node.possible, node.no_value = True, "charging_possible"
             if any(
-                s.start_hi <= (row.end_hi or start_hi)
-                and (s.end_hi is None or s.end_hi >= (row.start_lo or start_hi))
+                s.start_hi <= row.end_hi
+                and (s.end_hi is None or s.end_hi >= row.start_lo)
                 for s in self.free
             ):
                 node.flags.add("wallbox_candidate")
@@ -477,7 +479,7 @@ class _Builder:
                 (lo, hi), (eta_lo, eta_hi) = session.energy, p.eta_ac
                 node.wallbox = (
                     -INF if hi is None else -eta_hi * hi / self.point,
-                    -eta_lo * (lo or 0.0) / self.point,
+                    -eta_lo * lo / self.point,
                 )
         if row.soc_end is not None:
             self._charge_end(node, row, e)
@@ -485,7 +487,7 @@ class _Builder:
 
     def _power(self, row: ChargeRow) -> float:
         floor = self.p.power_floor_ac if row.charge_type == "ac" else self.p.power_floor
-        return max(floor, row.peak or 0.0)
+        return floor if row.peak is None else max(floor, row.peak)
 
     def _charge_end(self, node: _Node, row: ChargeRow, e: Mapping[str, Any]) -> None:
         """ENE-23.6 and 23.9."""
@@ -496,17 +498,16 @@ class _Builder:
             node.no_value = "end_open"
             seen = e.get("last")
             if seen is None or row.end_hi is None:
-                hi = 100.0
+                hi = INF  # cut to 100
             else:
-                hours = max(0, row.end_hi - seen[0]) / HOUR
-                hi += self._power(row) * hours / self.point
+                hi += self._power(row) * _hours(seen[0], row.end_hi) / self.point
         limit = e.get("limit")
         if q >= p.soc_full:
             lo -= p.full_settle
             node.flags.add("near_full")
         elif limit is not None and q >= limit:
             node.flags.add("near_full")
-        node.end = _Mark("charge_end", row.end_hi, _band(lo, hi, q))
+        node.end = _Mark(row.end_hi or row.end_lo, _band(lo, hi, q))
 
     def charge_start(self, node: _Node, before: _Node | None) -> None:
         """ENE-23.4 and 23.5; `before` is the item before the charge."""
@@ -520,7 +521,7 @@ class _Builder:
             """The lowest energy at the start that allows this SoC."""
             if row.start_lo is None:
                 return 0.0
-            return q[1] - 0.5 - power * max(0, q[0] - row.start_lo) / HOUR / self.point
+            return q[1] - 0.5 - power * _hours(row.start_lo, q[0]) / self.point
 
         shown = min(q0[1], q1[1])
         lo, hi = reachable(q1), shown + 0.5
@@ -537,16 +538,16 @@ class _Builder:
                 lo, hi = max(lo, reachable(q2)), min(hi, q2[1] + 0.5)
                 if row.charge_type == "ac" and row.peak and row.start_lo is not None:
                     middle = (row.start_lo + node.start_hi) / 2
-                    hours = max(0.0, q2[0] - middle) / HOUR
-                    shown = q2[1] - row.peak * hours / self.point
-        node.begin = _Mark("charge_start", node.start_hi, _band(lo, hi, shown))
+                    shown = q2[1] - row.peak * _hours(middle, q2[0]) / self.point
+        node.begin = _Mark(node.start_hi, _band(lo, hi, shown))
 
     def public(self, row: ChargeRow, nodes: Sequence[_Node]) -> bool:
         """ENE-25.5; whether the charge counts beside those of the recording."""
-        lo, hi = row.start_lo or 0, row.end_hi or 0
-        inside = [n for n in nodes if n.start_hi < hi - MINUTE
-                  and (n.end_lo or n.start_hi) > lo] if hi else []  # fmt: skip
-        own = [n for n in inside if n.kind == CHARGE]
+        lo, hi = row.start_lo, row.end_hi
+        own = [
+            n for n in nodes
+            if n.kind == CHARGE and n.start_hi < hi - MINUTE and n.end_lo > lo
+        ]  # fmt: skip
         trips = [
             n for n in nodes if n.kind != CHARGE
             and n.row.first_increase_at < hi and n.row.last_increase_at > lo
@@ -563,7 +564,6 @@ class _Builder:
             return True
         for n in trips:
             n.possible = True
-            n.possible_after |= n is not trips[-1]
             self.gaps.append((lo, hi))
         return not own
 
@@ -575,14 +575,15 @@ class _Builder:
         possible, assumed = self._gaps(watch)
         rise = 0.0
         if n.end is not None and following.begin is not None:
-            rise = following.begin.anchor.shown - n.end.anchor.shown
-            rise = rise if 0 < rise <= p.parked_rise_max else 0.0
+            rise = max(0.0, following.begin.anchor.shown - n.end.anchor.shown)
+            if rise > p.parked_rise_max:
+                rise = 0.0  # a hidden charge
         hi = self._standing(n.end_lo, following.start_hi, watch)
-        hours = max(0, following.start_hi - (n.end_lo or n.start_hi)) / HOUR
+        hours = _hours(n.end_lo or n.start_hi, following.start_hi)
         weight = max(hours * p.standby_expected / 0.2, 0.001)
         return (
             Item(PARKING, -rise, max(hi, 0.0), weight),
-            possible or n.possible_after,
+            possible,
             assumed,
         )
 
@@ -663,7 +664,7 @@ def _order(segments: Iterable[SegmentRow]) -> list[SegmentRow]:
     times = [s.first_increase_at for s in own]
 
     def key(s: SegmentRow, epoch: int) -> tuple:
-        return epoch, s.odo_start * _KM.get(s.unit, 1.0), s.first_increase_at
+        return epoch, s.odo_start * _KM[s.unit], s.first_increase_at
 
     keyed = [(key(s, epoch), s) for s, epoch in zip(own, epochs, strict=True)]
     for s in segments:
@@ -798,8 +799,6 @@ class Vehicle:
                 and s.items[0].kind == TRIP
                 and s.a is not None
                 and s.z is not None
-                and s.a.kind in ("departure", "app")
-                and s.z.kind == "parked"
                 and s.a.anchor.shown < self._p.soc_full
                 and s.nodes[0].row.cls != COMBINED_SEGMENT  # type: ignore[union-attr]
             ]
@@ -814,7 +813,7 @@ class Vehicle:
                 drop = s.a.anchor.shown - s.z.anchor.shown  # type: ignore[union-attr]
                 basis.append(
                     Basis(
-                        s.z.at or node.end_hi or node.start_hi,  # type: ignore[union-attr]
+                        s.z.at,  # type: ignore[union-attr]
                         node.km,
                         drop * self._point,
                         _temperature(node),
@@ -853,17 +852,18 @@ class Vehicle:
         for i, node in enumerate(span.nodes):
             if node is None:
                 continue
-            if k in solution.conflict:
+            limits = solution.ranges[k][i]
+            if limits is None:
                 node.reason = "conflict"
                 continue
             if (k, i) in solution.source_conflict:
                 node.flags.add("source_conflict")
             if span.assumed and node.kind != CHARGE:
                 node.flags.add("assumed_uncharged")
-            lo, hi = solution.ranges[k][i] or (0.0, 0.0)
+            lo, hi = limits
             alone = len(span.items) == 1 and None not in (span.a, span.z)
             if node.kind == CHARGE:
-                self._charge_range(node, (lo, hi), span, alone)
+                self._charge_range(node, limits, span, alone)
                 if alone and node.no_value is None:
                     node.value = _minus(solution.values[k][i])
                 continue
@@ -878,24 +878,26 @@ class Vehicle:
 
     @staticmethod
     def _charge_range(node: _Node, limits: Band, span: _Span, alone: bool) -> None:
-        if not alone and any(n is not None and n.kind != CHARGE for n in span.nodes):
+        """The range of L (ENE-28.1); without a source it stays unknown."""
+        if any(n is not None and n.kind != CHARGE for n in span.nodes):
             node.flags.add("charge_bridged")
-        known = node.wallbox is not None or alone or node.row.kind == "hidden"
-        if known and "source_conflict" in node.flags and not alone:
-            known = False
-        if known:
+        if alone:
             node.range = _positive(limits)
-            if node.row.kind == "hidden" or (
-                not alone and node.wallbox is not None and node.wallbox[0] == -INF
-            ):
-                node.range = (node.range[0], None)
+        elif node.row.kind == "hidden" or (
+            node.wallbox is not None and "source_conflict" not in node.flags
+        ):
+            lo, hi = _positive(limits)
+            node.range = (lo, None if span.unbounded else hi)
         if node.no_value is None and not alone:
             node.no_value = "no_anchor"
 
     def _run(self, chain: list[_Span], solution: Solution, a: int, z: int) -> None:
         marks = [chain[0].a, *(s.z for s in chain)]
         drop = marks[a].anchor.shown - marks[z].anchor.shown  # type: ignore[union-attr]
-        run = _Run(drop, [], [], [], [])
+        starts = [n.start_hi for s in chain[a:z] for n in s.nodes if n is not None]
+        if not starts:
+            return  # only a parking
+        run = _Run(drop, [], [], [], [], min(starts), max(starts))
         assumed = any(s.assumed for s in chain[a:z])
         for k in range(a, z):
             for i, (item, node) in enumerate(
@@ -914,8 +916,6 @@ class Vehicle:
                 if drop < self._p.point_min_drop - EPS:
                     node.reason = "below_resolution"
         run.reach = [r for r in solution.reach[a : z + 1] if r is not None]
-        starts = [n.start_hi for n in run.nodes if n is not None]
-        run.first, run.last = min(starts, default=0), max(starts, default=-1)
         self._runs.append(run)
 
     def _finish(self) -> None:
@@ -949,7 +949,7 @@ class Vehicle:
     def _estimate(self, params: StartParams) -> dict[int, float]:
         """An estimate in kWh for every trip that the runs allow one for."""
         runs: list[QualifiedRun] = []
-        number: dict[int, int] = {}
+        number: dict[int | None, int] = {}
         for i, run in enumerate(self._runs):
             trips = [n for n in run.nodes if n is not None and n.kind == TRIP]
             if not trips:
@@ -960,15 +960,14 @@ class Vehicle:
                     tuple(sorted(n.start_hi for n in trips)),
                     sum(n.km for n in trips),
                     sum(n.weight for n in trips),
-                    sum(n.value or 0.0 for n in trips) * self._point,
+                    sum(n.value for n in trips) * self._point,
                 )
             )
         result = {}
         for n in self._trips:
             if n.kind != TRIP:
                 continue
-            own = None if n.run is None else number.get(n.run)
-            c = rate(n.start_hi, own, runs, params)
+            c = rate(n.start_hi, number.get(n.run), runs, params)
             if c is None:
                 continue
             value = c * n.weight
@@ -997,7 +996,7 @@ class Vehicle:
         estimate = None if shown else self._estimates.get(n.row.segment_id)
         method = None
         if shown:
-            movers = sum(m is not None for m in self._runs[n.run or 0].nodes)
+            movers = sum(m is not None for m in self._runs[n.run].nodes)
             method = "window" if movers == 1 else "allocated"
         elif estimate is not None:
             method = "estimate"
@@ -1017,7 +1016,7 @@ class Vehicle:
         wallbox = None if session is None else session.energy
         anchored = n.begin is not None and n.end is not None
         source = None
-        if n.reason != "conflict" and n.range != (None, None):
+        if n.range != (None, None):
             if anchored:
                 narrowed = wallbox is not None and "source_conflict" not in n.flags
                 source = "soc+wallbox" if narrowed else "soc"
@@ -1062,9 +1061,9 @@ class Vehicle:
     # -- sums (ENE-30) ------------------------------------------------------
     def total(self) -> PeriodEnergy:
         """The sums of all time."""
-        return self.period(-(2**62), 2**62, True)
+        return self.period(-INF, INF, True)
 
-    def period(self, start: int, end: int, has_evidence: bool) -> PeriodEnergy:
+    def period(self, start: float, end: float, has_evidence: bool) -> PeriodEnergy:
         """The sums of [start, end) in µs UTC."""
         mine = [n for n in self._trips if start <= n.start_hi < end]
         trips = [n for n in mine if n.kind == TRIP]
@@ -1116,14 +1115,11 @@ class Vehicle:
         )
 
     def _charging(
-        self, start: int, end: int, has_evidence: bool
+        self, start: float, end: float, has_evidence: bool
     ) -> tuple[Quantity, Range | None, int, tuple[str, ...]]:
         """ENE-30.4 and 30.7, and the assigned wallbox energy."""
         charges = [n for n in self._charges if start <= n.start_hi < end]
-        public = sum(
-            counts and start <= (c.start_hi or c.start_lo or 0) < end
-            for c, counts in self._public
-        )
+        public = sum(counts and start <= c.start_hi < end for c, counts in self._public)
         valued = [n for n in charges if n.value is not None]
         flags = _flags({f for n in valued for f in n.flags if f in _SUM_FLAGS})
         wallbox = _add(
@@ -1133,7 +1129,7 @@ class Vehicle:
         )
         total = Quantity()
         if valued:
-            lo, hi = _add(n.range for n in valued) or (None, None)
+            lo, hi = _add(n.range for n in valued)  # type: ignore[misc]
             value = sum(n.value for n in valued)
             total = Quantity(self._kwh(value), self._kwh(lo), self._kwh(hi))
         elif not charges and not public:
@@ -1144,7 +1140,7 @@ class Vehicle:
                 total = Quantity(0.0, 0.0, 0.0)
         return total, wallbox, len(charges) + public - len(valued), flags
 
-    def _sum_range(self, start: int, end: int) -> Range:
+    def _sum_range(self, start: float, end: float) -> Range:
         """ENE-30.3: each unbroken series of trips from its outer anchors."""
         lo = hi = 0.0
         for run in self._runs:
