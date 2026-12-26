@@ -11,7 +11,9 @@ from custom_components.skoda_analytics.periods import (
     GRANULARITIES,
     PublishedSegment,
     compute_periods,
+    compute_windows,
     period_bounds,
+    split_period,
 )
 
 BER = ZoneInfo("Europe/Berlin")
@@ -276,3 +278,23 @@ def test_time_zone_change_recomputes_without_rebuild():
     assert t.periods["day"].current.known_distance == 10.0
     assert t.periods["day"].previous.known_distance is None
     assert t.periods["day"].current.start != run(s, now)["day"].current.start
+
+
+def test_any_window_and_the_finer_periods_inside() -> None:
+    """ANA-07: any window by the same rules, with the limits of a period."""
+    lo, hi = period_bounds("day", us(2026, 6, 10, 12), BER)
+    assert period_bounds("day", lo - 1, BER)[1] == lo
+    assert period_bounds("day", lo, BER) == (lo, hi)
+    for at, evidence, distance in (  # the upper start bound decides
+        (lo - 1, [], None),
+        (lo, [], 10.0),
+        (hi - 1, [], 10.0),
+        (hi, [], None),
+        (hi, [lo], 0.0),
+    ):
+        [got] = compute_windows([seg(None, at)], evidence, [(lo, hi)])
+        assert got.known_distance == distance, (at - lo, evidence)
+    week = period_bounds("week", lo, BER)
+    days = split_period("day", *week, BER)
+    assert len(days) == 7 and (days[0][0], days[-1][1]) == week
+    assert [end for _, end in days[:-1]] == [start for start, _ in days[1:]]

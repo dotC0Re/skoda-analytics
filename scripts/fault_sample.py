@@ -46,6 +46,10 @@ _EPS = "a difference only at the rounding tolerance of the arithmetic"
 _SAME = "both sides are equal where the two conditions differ"
 _HELD = "the set already holds both ends of the part"
 _FACTOR = "every factor there gives the same values of the items"
+_UNREAD = "no code reads this field"
+_SLICE = "a wider slice; the nearest start is one of the two anyway"
+_MOVES = "the loop of _bounds moves on to the period of the instant"
+_PASSED = "every column is passed (evidence.read_trips_page)"
 EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
     "energy": {
         "EPS: Final = 1e-6": {"EPS: Final = 1e-06 -> EPS: Final = 2e-06": _EPS},
@@ -90,7 +94,93 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "q <= x <= p -> q < x <= p": _FACTOR,
             "q <= x <= p -> q <= x < p": _FACTOR,
         },
-    }
+    },
+    "start_distance": {
+        "_EPS: Final = 1e-9  # rounding of the arithmetic, for limits that include"
+        " a value": {"_EPS: Final = 1e-09 -> _EPS: Final = 2e-09": _EPS},
+        "soc_full: float = 98.0  # PAR-53, percent; the caller selects the basis"
+        " by it": {"soc_full: float = 98.0 -> soc_full: float = 196.0": _UNREAD},
+        "temperature_max_age: int = 3 * _HOUR  # PAR-82, applied where it is read": {
+            "3 * _HOUR -> 4 * _HOUR": _UNREAD
+        },
+        "rows = [[spread[i] ** -2 if i == j else 0.0 for j in range(3)]"
+        " for i in range(3)]": {
+            "range(3) -> range(4)": "a column of zeros more, which is never read"
+        },
+        "if one.energy_kwh + point_kwh >= lo * one.distance_km - _EPS": {
+            "one.energy_kwh + point_kwh >= lo * one.distance_km - _EPS"
+            " -> one.energy_kwh + point_kwh > lo * one.distance_km - _EPS": _EPS
+        },
+        "and one.energy_kwh - point_kwh <= hi * one.distance_km + _EPS": {
+            "one.energy_kwh - point_kwh <= hi * one.distance_km + _EPS"
+            " -> one.energy_kwh - point_kwh < hi * one.distance_km + _EPS": _EPS
+        },
+        "gap = min(abs(start - at) for start in starts[max(i - 1, 0) : i + 1])": {
+            "i - 1 -> i - 2": _SLICE,
+            "i + 1 -> i + 2": _SLICE,
+        },
+        "if distance >= params.estimate_distance - _EPS:": {
+            "distance >= params.estimate_distance - _EPS"
+            " -> distance > params.estimate_distance - _EPS": _EPS
+        },
+    },
+    "periods": {
+        "self.allocated += 1": {
+            "self.allocated += 1 -> self.allocated += 2": "only above 0 counts"
+        },
+        "granularity, _first_day(granularity, first - timedelta(days=1)), tz,"
+        " cur[0] - 1": {
+            "first - timedelta(days=1) -> first + timedelta(days=1)": _MOVES,
+            "days=1 -> days=2": _MOVES,
+            "cur[0] - 1 -> cur[0] - 2": "any instant of the previous period serves",
+        },
+        "for _ in range(4):": {"range(4) -> range(5)": "a break ends the loop"},
+        "first = _first_day(granularity, first - timedelta(days=1))": {
+            "days=1 -> days=2": _MOVES
+        },
+        "elif at_us >= end:": {
+            "at_us >= end -> at_us > end": "the next midnight has the next date"
+        },
+    },
+    "validation": {
+        "START_TIME_FLAGS: Final = 1 | 2": {"1 | 2 -> 1 | 3": "both are 3"},
+        "driving_min: int = 0": {
+            "driving_min: int = 0 -> driving_min: int = 1": _PASSED
+        },
+        "public_soc_gain: int = 0": {
+            "public_soc_gain: int = 0 -> public_soc_gain: int = 1": _PASSED
+        },
+        "while i >= 0 and self._max_hi[i] > lo:": {
+            "self._max_hi[i] > lo -> self._max_hi[i] >= lo": (
+                "a section that ends there overlaps by nothing"
+            )
+        },
+        "if union and sp.lo <= union[-1][1]:": {
+            "sp.lo <= union[-1][1] -> sp.lo < union[-1][1]": (
+                "two touching ranges leave the same gaps"
+            )
+        },
+        "if t.distance_km <= 0 or t.odo_end_km <= t.odo_start_km:": {
+            "t.odo_end_km <= t.odo_start_km -> t.odo_end_km < t.odo_start_km": (
+                "an empty range adds no piece"
+            )
+        },
+        "for a, b in covered[max(bisect_right(starts, cur) - 1, 0) :]:": {
+            "bisect_right(starts, cur) - 1 -> bisect_right(starts, cur) - 2": (
+                "an earlier range changes nothing"
+            )
+        },
+        "if a >= end:": {"a >= end -> a > end": "the same piece follows the loop"},
+        "if ov <= 0:": {"ov <= 0 -> ov < 0": "an overlap of 0 is half of no range"},
+        "if lo is not None and app + MINUTE + p.clock_offset <= lo:": {
+            "app + MINUTE + p.clock_offset <= lo"
+            " -> app + MINUTE + p.clock_offset < lo": "both branches give 0 there"
+        },
+        "return round(part / whole, 3) if whole else 0.0": {
+            "round(part / whole, 3) if whole else 0.0"
+            " -> round(part / whole, 3) if whole else 1.0": "no caller passes 0"
+        },
+    },
 }
 
 SWAPPED = {

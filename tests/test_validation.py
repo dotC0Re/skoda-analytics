@@ -108,6 +108,7 @@ def test_ambiguous_and_conservative_links() -> None:
     g = section(311, 320, at(22), at(23))
     k = section(400, 410, at(30), at(31))
     near = section(500, 510, at(40), at(41))
+    edge = section(600, 610, at(50), at(51))
     trips = [
         trip(1, 0, 10, at(1) - 5 * MINUTE, at(1.5)),
         trip(2, 10, 30, at(2), at(3) - 3 * MINUTE),
@@ -116,9 +117,11 @@ def test_ambiguous_and_conservative_links() -> None:
         trip(5, 310, 320, at(22) - 5 * MINUTE, at(23) - 3 * MINUTE),
         trip(6, 400, 410, at(30) - 5 * MINUTE, at(31) - 3 * MINUTE, inconsistent=1),
         trip(7, 500, 510, at(40) + MINUTE // 2, at(41) - 11 * MINUTE),
+        trip(8, 600, 610, at(50), at(51) - 3 * MINUTE),
     ]
-    result = link(V, [combined, late, f, g, k, near], trips, now=at(100))
-    c2, late2, f2, g2, k2, near2 = result.segments
+    sections = [combined, late, f, g, k, near, edge]
+    result = link(V, sections, trips, now=at(100))
+    c2, late2, f2, g2, k2, near2, edge2 = result.segments
 
     # One section for two app trips: ambiguous, not narrowed.
     shared, outside = result.findings
@@ -139,6 +142,8 @@ def test_ambiguous_and_conservative_links() -> None:
     assert bounds(near2)[:3] == (at(40) - MINUTE // 2, at(40), MYSKODA)
     # The app minute ends where the own end interval begins: no common time.
     assert bounds(near2)[3:] == (at(41) - 10 * MINUTE, at(41) - 9 * MINUTE)
+    # The app minute begins where the own start interval ends: that instant.
+    assert bounds(edge2)[:3] == (at(50), at(50), MYSKODA)
     assert result.imported == ()
 
 
@@ -217,3 +222,148 @@ def test_no_rates_without_a_comparable_trip() -> None:
     sections = [section(0, 10, at(0), at(1)), section(10, 12, at(4), at(5))]
     rates = link(V, sections, [trip(1, 8, 100, at(0.5), at(9))], now=at(100)).rates
     assert rates == {"validation.app_journeys": 0, "validation.own_journeys": 1}
+
+
+# Two own sections: [100, 110] km from 10 to 11 h, [130, 140] km from 20 to 21 h.
+END = 11.0 - 1 / 60  # the app minute after it is at the end of the first section
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "odo", "flags", "mismatch"),
+    [
+        (1, 2, (90, 101), 0, False),  # before all: up to the lowest later start
+        (1, 2, (90, 102), 0, True),
+        (12, 13, (109, 120), 0, False),  # from the highest earlier end on
+        (12, 13, (108, 120), 0, True),
+        (9, END, (90, 108), 0, True),  # the end value one minute after its time
+        (9, END - 1 / 3_600_000_000, (90, 108), 0, False),
+        (22, 23, (139, 150), 0, False),
+        (22, 23, (138, 150), 0, True),
+        # A daylight-saving flag (bits 1, 2: start; 4, 8: end) leaves out its side.
+        (12, 13, (105, 120), 0, True),
+        (12, 13, (105, 120), 1, False),
+        (12, 13, (105, 120), 2, False),
+        (12, 13, (105, 120), 4, True),
+        (12, 13, (105, 120), 8, True),
+        (12, 13, (110, 135), 0, True),
+        (12, 13, (110, 135), 1, True),
+        (12, 13, (110, 135), 2, True),
+        (12, 13, (110, 135), 4, False),
+        (12, 13, (110, 135), 8, False),
+    ],
+)
+def test_app_values_against_the_own_odometer(start, end, odo, flags, mismatch) -> None:
+    """TRP-13: a value outside the own bounds at its time by more than 1 km."""
+    sections = [section(100, 110, at(10), at(11)), section(130, 140, at(20), at(21))]
+    app = Trip(1, at(start), at(end), *odo, 1, time_flags=flags)
+    findings = link(V, sections, [app], now=at(100)).findings
+    assert any(f.kind == SOURCE_MISMATCH for f in findings) is mismatch
+
+
+def test_links_in_km_from_every_unit() -> None:
+    """TRP-13: the overlap in km to three digits; touching is no overlap."""
+    before_reset = replace(section(15, 20, at(1), at(2)), chain="before")
+    plain = section(10, 30, at(5), at(6))
+    miles = replace(section(100, 110, at(10), at(11)), unit="mi")  # 160.9344 km on
+    other = replace(section(200, 210, at(20), at(21)), unit="")  # counts as km
+    trips = [
+        trip(1, 20, 40, at(5), at(6)),
+        trip(2, 150, 177, at(10), at(11)),
+        trip(3, 200, 210, at(20), at(21)),
+    ]
+    links = link(V, [before_reset, plain, miles, other], trips, now=at(100)).links
+    assert [(x.segment_key[3], x.trip_id, x.overlap_km) for x in links] == [
+        (10.0, 1, 10.0),
+        (100.0, 2, 16.066),
+        (200.0, 3, 10.0),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("own", "apps", "imported"),
+    [  # apps as (distance, odometer start, end)
+        ([], [(0, 10, 20)], []),
+        ([], [(1, 10, 11)], [(10, 11)]),
+        ([], [(10, 0, 10), (10, 5, 15)], [(0, 10), (10, 15)]),  # counted once
+        ([(10, 15), (20, 25)], [(40, 0, 40)], [(0, 10), (15, 20), (25, 40)]),
+    ],
+)
+def test_imported_ranges(own, apps, imported) -> None:
+    """TRP-13: the uncovered parts of the app trips, none for 0 km."""
+    sections = [
+        section(lo, hi, at(10 * k), at(10 * k + 1)) for k, (lo, hi) in enumerate(own, 1)
+    ]
+    trips = [Trip(k, at(1), at(30), lo, hi, km) for k, (km, lo, hi) in enumerate(apps)]
+    result = link(V, sections, trips, now=at(100))
+    assert [(s.odo_start, s.odo_end) for s, _ in result.imported] == imported
+    if not own:
+        assert result.rates["validation.app_journeys"] == 0
+
+
+@pytest.mark.parametrize(
+    ("own", "app", "counts"),
+    [  # compared: an odometer midpoint in the range of both, limits included
+        ((10, 30), (0, 20), (1, 1)),
+        ((10, 30), (0, 18), (0, 0)),
+        ((0, 20), (10, 30), (1, 1)),
+        ((0, 20), (12, 30), (0, 0)),
+        ((0, 30), (10, 11), (1, 0)),  # 1 km is a journey, 0 km below is none
+    ],
+)
+def test_validation_range(own, app, counts) -> None:
+    """TRP-14: only where both own sections and app trips exist."""
+    none = Trip(2, at(5), at(5.5), 12, 14, 0)
+    trips = [trip(1, *app, at(5), at(5.5))] + [none] * (app == (10, 11))
+    rates = link(V, [section(*own, at(5), at(6))], trips, now=at(100)).rates
+    assert (
+        rates["validation.app_journeys"],
+        rates["validation.own_journeys"],
+    ) == counts
+
+
+@pytest.mark.parametrize(("gap", "journeys"), [(2 * HOUR - 1, 1), (2 * HOUR, 2)])
+def test_journey_gap(gap, journeys) -> None:
+    """TRP-14: legs less than `journey_gap` apart are one journey."""
+    sections = [section(0, 10, at(1), at(2)), section(10, 20, at(2) + gap, at(9))]
+    rates = link(V, sections, [trip(1, 0, 20, at(1), at(9))], now=at(100)).rates
+    assert rates["validation.own_journeys"] == journeys
+
+
+@pytest.mark.parametrize(
+    ("app", "precision"),
+    [  # one own journey of [100, 140] km: half of the app trip must lie in it
+        ((130, 150), 1.0),
+        ((131, 150), 0.667),
+        ((139, 140), 1.0),  # 1 km
+    ],
+)
+def test_validation_matches_by_half_of_the_app_trip(app, precision) -> None:
+    """TRP-14: related by at least half of the app trip."""
+    legs = [(0, 10), (100, 140), (200, 210)]
+    sections = [section(*x, at(4 * k + 1), at(4 * k + 2)) for k, x in enumerate(legs)]
+    trips = [
+        trip(k, *x, at(4 * k + 1), at(4 * k + 2) - 3 * MINUTE)
+        for k, x in enumerate([(0, 10), app, (200, 210)])
+    ]
+    rates = link(V, sections, trips, now=at(100)).rates
+    assert rates["validation.precision"] == precision
+
+
+@pytest.mark.parametrize(
+    ("offset", "before", "after", "median"),
+    [  # app start minus the upper bound of the own start interval of 10 minutes
+        (-12 * MINUTE - 1, 1.0, 0.0, 0.0),
+        (-12 * MINUTE, 0.0, 0.0, 0.0),
+        (-11 * MINUTE, 0.0, 0.0, 0.0),
+        (MINUTE, 0.0, 0.0, 0.0),
+        (MINUTE + 1, 0.0, 1.0, 0.0),
+        (MINUTE + 7_000_000, 0.0, 1.0, 0.1),
+    ],
+)
+def test_start_deviation(offset, before, after, median) -> None:
+    """TRP-14, F-31: an app minute within 1 min of the interval is inside."""
+    app = trip(1, 0, 10, at(10) + offset, at(11) - 3 * MINUTE)
+    rates = link(V, [section(0, 10, at(10), at(11))], [app], now=at(100)).rates
+    assert rates["validation.start_before"] == before
+    assert rates["validation.start_after"] == after
+    assert rates["validation.start_median_min"] == median

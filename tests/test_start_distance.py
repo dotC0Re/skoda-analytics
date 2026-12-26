@@ -94,6 +94,9 @@ def test_rate_not_positive() -> None:
     a, _, b = fit(basis(zero + 0.01), P)
     assert 0 < b < 0.001
     assert a != pytest.approx(0.2)
+    # Exactly 0: a prior of 0 and trips without distance leave b there.
+    flat = [Basis(0, 0.0, 1.0, 5.0)]
+    assert fit(flat, P, StartParams(rate_prior=0.0)) == (0.2, 0.02, 0.0)
 
 
 @pytest.mark.parametrize(
@@ -239,7 +242,7 @@ def run(days: list[float], km: float = 100.0, energy: float = 25.0) -> Qualified
     return QualifiedRun(tuple(int(d * DAY) for d in days), km, 1.25 * km, energy)
 
 
-AFTER = 1 / 1440  # a minute, in days
+AFTER = 1e-9  # in days: 86 µs, just above
 
 
 @pytest.mark.parametrize(
