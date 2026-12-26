@@ -215,6 +215,11 @@ its energy part is open until the update of R.
 
 ### E Learning vehicle model, backend (0.3.x)
 
+Draft specification [`spec-0.3-model.md`](spec-0.3-model.md), reviewed twice by
+an independent reviewer; nothing is built before the owner's approval. It
+narrows the list below: no data sheet values, no learned standby loss, one
+relation a(T) + b · distance fitted over the sections between two charges.
+
 1. Vehicle profile as a prior in the vehicle settings (ENE-19), versioned
    (ANA-02).
 2. Parameter learning in SoC percent from single-trip, standby (over the
