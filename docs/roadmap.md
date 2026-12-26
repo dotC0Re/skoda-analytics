@@ -16,7 +16,7 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
 | 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed; 0.2.0 released and running on R since 2026-12-26 |
 | 0.2.x frontend | Read API and panel for trips, charging and data quality | Stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) independently reviewed and approved on 2026-12-26; 0.2.1 and 0.2.2 (corrections) released on 2026-12-26, open: update and T-LOG-04 on R |
-| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | In preparation: stage C of the plan below; R-09 decided, [`spec-0.3.md`](spec-0.3.md) drafted and independently reviewed on 2026-12-26, open: approval by the owner. No implementation before it |
+| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | In preparation: stage C of the plan below; R-09 decided, [`spec-0.3.md`](spec-0.3.md) drafted and reviewed by two independent reviewers on 2026-12-26, open: approval by the owner. No implementation before it |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Later |
 | 0.5 | Statistics (chapter 18), then its frontend | Later |
 | Optional | Driver assignment (chapter 19), then its frontend | Optional |
@@ -115,7 +115,7 @@ each new Home Assistant minor version T-SRC-08 runs first (R-10).
 |---|---|---|---|---|
 | A Trips and charging, backend | 0.2.0 | Released and running on R since 2026-12-26 | – | T-TRP-01 to T-TRP-09, T-ANA-01 to T-ANA-03 |
 | B Frontend foundation and trips/charging views | 0.2.x | See B1–B4 | A | T-LOG-03, T-LOG-04 (read part), SEC-05 checks |
-| C Energy balance, backend | 0.3.0 | See C1–C6 | A | T-ENE-01, T-ENE-02, T-ENE-05 to T-ENE-09, T-ENE-12, T-ENE-16 to T-ENE-19, T-QAS-04 |
+| C Energy balance, backend | 0.3.0 | See C1–C6 | A | T-ENE-01, T-ENE-02, T-ENE-05 to T-ENE-09, T-ENE-12, T-ENE-16 to T-ENE-21, T-QAS-04 |
 | D Energy views | 0.3.x | Energy per trip and charge with provenance and range, unassigned wallbox energy, energy coverage | B, C | T-LOG-04 (energy part) |
 | E Learning vehicle model, backend | 0.3.x | See E1–E5 | C | T-ENE-03, T-ENE-04, T-ENE-10, T-ENE-11, T-ENE-13 to T-ENE-15 |
 | F Vehicle model views | 0.3.x | Vehicle profile, coefficients with uncertainty and history, curves over temperature, drift notices | D, E | T-LOG-04 (model part) |
@@ -162,8 +162,8 @@ on 2026-12-26: a page of its own in the sidebar (F-33).
 
 ### C Energy balance, backend (0.3.0)
 
-Details in [`spec-0.3.md`](spec-0.3.md) (draft 0.3, revised after an
-independent review).
+Details in [`spec-0.3.md`](spec-0.3.md) (draft 0.6, revised after two
+independent reviews).
 
 1. Developer decision R-09, made on 2026-12-26: closed-form interval
    arithmetic in pure Python, no solver and no `numpy` (D-51, D-52), tried against
@@ -186,7 +186,8 @@ independent review).
 1. Vehicle profile as a prior in the vehicle settings (ENE-19), versioned
    (ANA-02).
 2. Parameter learning in SoC percent from single-trip, standby and
-   multi-trip windows, including imported trips (ENE-15).
+   multi-trip windows, including imported trips (ENE-15). It replaces the
+   start distance of stage C (ENE-33).
 3. Pseudo-window validation and the activation rule for B3 (ENE-16, ENE-14).
 4. Adaptation over time and drift detection (ENE-20); charging diagnosis C/η
    (ENE-17).
