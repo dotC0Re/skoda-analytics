@@ -52,6 +52,7 @@ _UNREAD = "no code reads this field"
 _SLICE = "a wider slice; the nearest start is one of the two anyway"
 _MOVES = "the loop of _bounds moves on to the period of the instant"
 _PASSED = "every column is passed (evidence.read_trips_page)"
+_ORDER = "only own before ha_history matters here"
 EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
     "energy": {
         "EPS: Final = 1e-6": {"EPS: Final = 1e-06 -> EPS: Final = 2e-06": _EPS},
@@ -237,6 +238,49 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "run.last < start or run.first >= end"
             " -> run.last < start and run.first >= end": _SKIP,
             "run.first >= end -> run.first > end": _SKIP,
+        },
+    },
+    "segments": {
+        "_RANK: Final = {OWN: 0, HA_HISTORY: 1, MYSKODA: 2}": {
+            "{OWN: 0, HA_HISTORY: 1, MYSKODA: 2}"
+            " -> {OWN: 0, HA_HISTORY: 2, MYSKODA: 2}": _ORDER,
+            "{OWN: 0, HA_HISTORY: 1, MYSKODA: 2}"
+            " -> {OWN: 0, HA_HISTORY: 1, MYSKODA: 3}": _ORDER,
+        },
+        "elif r.value < level:": {
+            "r.value < level -> r.value <= level": (
+                "an equal value is taken by the branch before"
+            )
+        },
+        "gaps.append(hi - at)": {
+            "hi - at -> hi + at": "not reached: the reading at hi ends the coverage"
+        },
+        "return self.cov[k - 1][1] if k > 0 else None": {
+            "k > 0 -> k >= 0": "an increase has an earlier reading, so k is above 0"
+        },
+        "nxt = groups[k + 1][0].new if k + 1 < len(groups) else None": {
+            "k + 1 -> k - 1": "only whether a next group exists is used"
+        },
+        "longest = max(gaps, default=0)": {
+            "default=0 -> default=1": "without a gap any small number serves"
+        },
+        "first.prev.source, first.new.source, key=lambda s: _RANK.get(s, 3)": {
+            "_RANK.get(s, 3) -> _RANK.get(s, 4)": "the readings have no third source"
+        },
+        "if a.source == OWN and b.source == OWN:": {
+            "a.source == OWN and b.source == OWN"
+            " -> a.source == OWN or b.source == OWN": (
+                "a mixed pair has no common session: not continuous either way"
+            )
+        },
+        "return [(max(a, lo), min(b, hi)) for a, b in pieces if a <= hi and b >= lo]": {
+            "b >= lo -> b > lo": "such a piece has no length",
+            "a <= hi -> a < hi": "no length, and the same gap follows",
+        },
+        "if change.at > prev_at and self._proof(prev_at, None, until=change.at):": {
+            "change.at > prev_at -> change.at >= prev_at": (
+                "no parking is proven at the instant of the increase"
+            )
         },
     },
 }

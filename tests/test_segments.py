@@ -6,21 +6,24 @@ All data is synthetic: a simulated vehicle polled every 301 s.
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass, field
+from dataclasses import astuple, dataclass, field
 
 import pytest
 
 from custom_components.skoda_analytics.segments import (
     CANDIDATE_TRIP,
+    CHARGING_CONFLICT,
     COMBINED_SEGMENT,
     CONFLICT,
     CONSOLIDATED,
+    CONTAINS_STOPS,
     COVERAGE_GAP,
     DEPARTURE_REPORT,
     FIRST_POLL,
     HA_HISTORY,
     HOUR,
     MINUTE,
+    MYSKODA_BOUNDS,
     ODOMETER_JUMP,
     ODOMETER_REGRESSION,
     OPEN,
@@ -31,8 +34,10 @@ from custom_components.skoda_analytics.segments import (
     UNALLOCATED,
     Change,
     Interval,
+    Params,
     Reading,
     Result,
+    StartContext,
     evaluate,
 )
 
@@ -147,6 +152,9 @@ def test_identical_end_points_give_no_trip_count() -> None:
     segment = hidden.segments[0]
     assert segment.flags & COVERAGE_GAP and segment.end_basis == OPEN
     assert segment.end_lo == Car().park(12).at
+    # A drive observed after the gap ends with its first poll.
+    later = Car().park(12).missing(3 * HOUR).park(12).drive(2).park(12)
+    assert later.run().segments[0].end_basis == FIRST_POLL
 
 
 def test_restart_and_failed_poll_while_driving() -> None:
@@ -172,7 +180,8 @@ def test_restart_and_failed_poll_while_driving() -> None:
     ],
 )
 def test_coverage_gap_during_movement(gap: int, cls: str) -> None:
-    car = Car().park(12).drive(3).missing(gap - POLL).drive(3).park(12)
+    car = Car().park(12).drive(3).missing(gap - POLL).drive(1)
+    car.missing(10 * MINUTE).drive(2).park(12)
     assert _classes(car.run()) == [(cls, 12)]
 
 
@@ -212,7 +221,9 @@ def test_state_follows_parking_proof_and_age() -> None:
     assert car.run(now=car.at).segments[0].state == OPEN
     car.park(7)
     assert car.run(now=car.at).segments[0].state == PROVISIONAL
-    assert car.run(now=car.at + 24 * HOUR).segments[0].state == CONSOLIDATED
+    last = car.readings[14].at  # the last increase
+    for age, state in ((24 * HOUR - 1, PROVISIONAL), (24 * HOUR, CONSOLIDATED)):
+        assert car.run(now=last + age).segments[0].state == state
     gap = Car().park(12).drive(3).park(1)
     assert gap.run(now=gap.at + 2 * HOUR).segments[0].state == OPEN
 
@@ -320,3 +331,134 @@ def test_unit_change_starts_a_new_epoch() -> None:
     result = car.run()
     assert result.known_distance == {"km": 4, "mi": 4}
     assert [s.unit for s in result.segments] == ["km", "mi"]
+
+
+def test_parameters_and_stored_bits() -> None:
+    """PAR-30 to PAR-37 in µs and the bits of `segment.flags` as stored."""
+    s = 1_000_000
+    assert astuple(Params()) == (
+        *(1200 * s, 86400 * s, 250.0, 1800 * s),
+        *(86400 * s, 1200 * s, 600 * s, 86400 * s),
+    )
+    bits = COVERAGE_GAP, RECONSTRUCTED, CONTAINS_STOPS, MYSKODA_BOUNDS
+    assert (*bits, CHARGING_CONFLICT) == (1, 2, 4, 8, 16)
+
+
+@pytest.mark.parametrize(
+    ("unit", "seconds", "step", "jump"),
+    [  # 250 km/h over the time since the level plus 10 minutes, plus one unit
+        ("km", 301, 63, False),
+        ("km", 301, 64, True),
+        ("km", 840, 101, False),  # exactly 100 km plus one
+        ("km", 840, 102, True),
+        ("mi", 301, 39, False),
+        ("mi", 301, 40, True),
+        ("", 301, 63, False),  # anything else counts as km
+        ("", 301, 64, True),
+    ],
+)
+def test_jump_limit(unit: str, seconds: int, step: int, jump: bool) -> None:
+    """TRP-08: faster than `max_speed` with `boundary_lag` is a jump."""
+    car = Car(unit=unit).park(1)
+    assert car.run().segments == ()  # a single reading is a chain of its own
+    car.at += seconds * 1_000_000 - POLL
+    car.odo += step
+    findings = car.park(1).run().findings
+    assert [f.state for f in findings] == ([QUARANTINED] if jump else [])
+
+
+@pytest.mark.parametrize(
+    ("lower_for", "state"),
+    [(24 * HOUR - 1, QUARANTINED), (24 * HOUR, CONFLICT)],
+)
+def test_regression_is_confirmed_after_a_day(lower_for: int, state: str) -> None:
+    """TRP-08: lower for `quarantine_confirm` replaces the level."""
+    car = Car().park(3)
+    car.odo = 500
+    car.park(1)
+    car.at += lower_for - POLL
+    (finding,) = car.park(1).run().findings
+    assert (finding.state, finding.keys) == (state, ("s:3", "s:4"))
+
+
+def test_driving_on_after_a_jump() -> None:
+    """TRP-08, TRP-09: every later increase counts; only the newest is open."""
+    car = Car().park(3)
+    car.odo = 1500
+    result = car.park(1).drive(2).run()
+    assert result.increases == tuple(r.at for r in car.readings[3:])
+    assert [f.state for f in result.findings] == [CONFLICT]
+    assert [s.state for s in result.segments] == [PROVISIONAL, OPEN]
+
+
+@pytest.mark.parametrize(
+    ("odo", "unit", "continued"),
+    [(1000, "km", True), (999, "km", False), (1000, "mi", False)],
+)
+def test_a_bounded_run_continues_the_chain(odo, unit: str, continued: bool) -> None:
+    """ANA-05, D-39: the settled chain goes on only at its level and unit."""
+    car = Car().park(3).drive(2).park(12)
+    since = T0 - 24 * HOUR
+    start = StartContext(odo, unit, "s:settled", since)
+    result = evaluate("vehicle-synthetic-a", car.readings, now=car.at, start=start)
+    (segment,) = result.segments
+    expected = ("s:settled", since) if continued else ("s:0", car.readings[0].at)
+    assert (segment.chain, segment.start_lo) == expected
+
+
+@pytest.mark.parametrize("cable", [False, True])
+@pytest.mark.parametrize(
+    ("after", "basis"),
+    [(30 * MINUTE - 1, OPEN), (30 * MINUTE, DEPARTURE_REPORT)],
+)
+def test_departure_needs_a_parking_proof(cable: bool, after: int, basis: str) -> None:
+    """TRP-09: a report counts if `park_min` of parking was proven by then."""
+    car = Car().park(12).drive(3)
+    stop = car.at
+    if cable:  # the mileage is not observed while the cable is connected
+        car.missing(35 * MINUTE)
+        parking = (Interval(stop, stop + HOUR),)
+    else:
+        car.park(7)
+        parking = ()
+    car.drive(3).park(12)
+    car.changes = [Change(stop + after, "s:r0")]
+    assert car.run(parking).segments[-1].start_basis == basis
+
+
+def test_history_next_to_own_readings() -> None:
+    """TRP-07, TRP-13: history holds up to now, but not up to an own reading."""
+    history = Car(source=HA_HISTORY).park(1).drive(1)
+    (segment,) = history.run(now=history.at + HOUR).segments
+    assert segment.state == PROVISIONAL  # unchanged, so parked
+    own = Car(odo=history.odo, at=history.at + 3 * HOUR).park(1)
+    readings = history.readings + own.readings
+    (segment,) = evaluate("vehicle-synthetic-a", readings, now=own.at).segments
+    assert segment.state == OPEN  # nothing covers the time between
+    # An increase between the sources has the lower-ranked one.
+    own = Car().park(1)
+    later = Car(odo=1007, at=own.at + HOUR, source=HA_HISTORY).park(1)
+    readings = own.readings + later.readings
+    (segment,) = evaluate("vehicle-synthetic-a", readings, now=later.at).segments
+    assert (segment.cls, segment.source) == (UNALLOCATED, HA_HISTORY)
+
+
+@pytest.mark.parametrize(("parked", "trips"), [(30 * MINUTE - 1, 1), (30 * MINUTE, 2)])
+def test_parking_counts_up_to_the_last_reading(parked: int, trips: int) -> None:
+    """TRP-09: `park_min` up to the last observation before the next increase."""
+    car = Car().park(12).drive(3)
+    stop = car.at
+    car.park(5)
+    car.at = stop + parked - POLL
+    car.park(1).drive(3).park(12)
+    assert len(car.run().segments) == trips
+
+
+@pytest.mark.parametrize(
+    ("lead", "basis"), [(MINUTE, DEPARTURE_REPORT), (MINUTE - 1, OPEN)]
+)
+def test_departure_before_the_poll_of_the_increase(lead: int, basis: str) -> None:
+    """TRP-09: a change closer than a minute belongs to that poll."""
+    car = Car().park(12).drive(3).park(12)
+    car.changes = [Change(car.readings[12].at - lead, "s:r0")]
+    assert car.run().segments[0].start_basis == basis
