@@ -162,7 +162,7 @@ on 2026-12-26: a page of its own in the sidebar (F-33).
 
 ### C Energy balance, backend (0.3.0)
 
-Details in [`spec-0.3.md`](spec-0.3.md) (draft 0.7, revised after two
+Details in [`spec-0.3.md`](spec-0.3.md) (draft 0.8, revised after two
 independent reviews).
 
 1. Developer decision R-09, made on 2026-12-26: closed-form interval
