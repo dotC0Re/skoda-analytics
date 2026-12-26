@@ -8,7 +8,7 @@ minor version count as tested (D-26).
 
 | Component | Target | Reference installation (23.1) |
 |---|---|---|
-| Home Assistant Core | 2026.12.x | 2026.12.2 |
+| Home Assistant Core | 2026.12.x | 2026.12.3 |
 | Home Assistant OS | – | 18.4 |
 | Python | 3.14 (Core 2026.12 needs ≥ 3.14.2) | 3.14.10 |
 | SQLite | ≥ 3.37 (STRICT tables, DBS-02) | 3.53.4 |
@@ -43,8 +43,8 @@ Pinned in `requirements_test.txt`:
 
 | Package | Version |
 |---|---|
-| `homeassistant` | 2026.12.2 |
-| `pytest-homeassistant` | 2026.12.2 (pins pytest 9.2.0, pytest-asyncio 1.5.0) |
+| `homeassistant` | 2026.12.3 |
+| `pytest-homeassistant[bluetooth]` | 2026.12.3 (pins pytest 9.2.0, pytest-asyncio 1.5.0; the extra pins `habluetooth` to the version of Core, which its fixtures patch: a newer one broke every test on 2026-12-21) |
 | `ruff` | 0.17.7 |
 
 Tests run on Linux only: in CI on `ubuntu-latest` with Python 3.14, locally in
