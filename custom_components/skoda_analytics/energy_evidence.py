@@ -42,6 +42,7 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 from typing import Any, Final, NamedTuple
 
 from . import charging
@@ -285,9 +286,6 @@ class Track:
         self._climate = _climate_on(climate)
         self._blind = self._unobserved(own)
 
-    def _silent(self, last: int) -> bool:
-        return self.as_of - last > self.cp.obs_max_interval
-
     def _charging_gaps(self, polls: Sequence[Any]) -> list[_Gap]:
         """Parts between two known states without a continuous observation."""
         gaps: list[_Gap] = []
@@ -304,31 +302,19 @@ class Track:
             prev, clean = x, True
         if prev is None:
             gaps.append(_Gap(-FAR, FAR, None, None))
-        elif self._silent(prev.t_end):
+        elif self.as_of - prev.t_end > self.cp.obs_max_interval:
             gaps.append(_Gap(prev.t_end, FAR, prev.act == Activity.CHARGING, None))
         return gaps
 
     def _unobserved(self, own: Sequence[Sample]) -> list[_Piece]:
-        pieces: list[_Piece] = []
-        prev, clean = None, True
-        for s in own:
-            if s.text is None:
-                clean = False
-                continue
-            if prev is None:
-                pieces.append(_Piece(-FAR, s.t))
-            elif (
-                not clean
-                or s.session != prev.session
-                or s.t - prev.t > self.cp.obs_max_interval
-            ):
-                pieces.append(_Piece(prev.t, s.t))
-            prev, clean = s, True
-        if prev is None:
-            pieces.append(_Piece(-FAR, FAR))
-        elif self._silent(prev.t):
-            pieces.append(_Piece(prev.t, FAR))
-        return pieces
+        """Parts between two known states that are longer than PAR-59.
+
+        Vehicles report far more often, so a restart needs no rule of its own.
+        """
+        times = [-FAR, *(s.t for s in own if s.text is not None), FAR]
+        return [
+            _Piece(a, b) for a, b in pairwise(times) if b - a > self.p.charge_gap_max
+        ]
 
     def _before(self, t: int) -> int | None:
         found = _last(self.valid, t + POLL_CLUSTER_US)
@@ -700,7 +686,8 @@ def _session_energy(
 
     Values from `start` to `until`; a decrease before the energy has risen is
     the reset of this session, a later one belongs to the next plug-in. A value
-    that never rises counts from `start` on. Without a value before the start
+    that never rises counts from `start` on. The start value of a reset is the
+    value at that moment; the caller counts it as 0. Without a value before the start
     and without a reset there is no start value.
     """
     first = _value(_last(energy, start))
@@ -713,7 +700,8 @@ def _session_energy(
             over = risen or (sess.end_hi is not None and s.t > sess.end_hi)
             if over and s.t > sess.start_hi + POLL_CLUSTER_US:
                 break
-            first, high, reset, risen = [s.t, 0.0], _value(s), True, False
+            first = high = _value(s)
+            reset, risen = True, False
         elif high is None or s.num > high[1]:  # type: ignore[operator]
             risen = high is not None
             high = _value(s)

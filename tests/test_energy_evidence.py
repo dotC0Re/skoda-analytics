@@ -26,9 +26,12 @@ from custom_components.skoda_analytics.energy_evidence import (
     Thermometer,
     Track,
     _charge,
+    charge_order,
+    charge_park,
     convert,
     departure,
     parked,
+    segment_order,
     session_evidence,
     soc_start,
     temperature,
@@ -98,6 +101,9 @@ def charge(start: int, end: int, **changes: Any) -> ChargingSegment:
         (us(40), [(us(40, 40 * MS), 78)], "soc", 78, None, 78),
         (us(40), [(us(40, SEC), 78)], "soc", 78, None, 78),
         (us(40), [(us(40, SEC + 1), 78)], "range", 78, 80, 80),
+        # What the poll of the report says is no value before it.
+        (us(40), [(us(40, -SEC), 78)], "soc", 78, None, 78),
+        (us(40), [(us(40, -SEC - 1), 78)], "range", 78, 78, 78),
         # Two values in the poll: the last one.
         (us(40), [(us(40), 79), (us(40, 40 * MS), 78)], "soc", 78, None, 78),
         # Unchanged at the report, but lower before the first increase.
@@ -147,6 +153,9 @@ def test_parked() -> None:
         assert value(charges=[charge(at, us(200))]) == expected, shift
         hidden = charge(at, us(75), kind="hidden", end_hi=at)
         assert value(charges=[hidden]) == expected, shift
+    # The earlier one counts.
+    both = [trip(us(79), us(200))], [charge(us(95), us(200))]
+    assert value(*both) is None and value(both[0]) is None
     # A charge from before the end of the trip bounds nothing, a public one is
     # inside the trip; one reported before the late last increase follows it.
     assert value(charges=[charge(us(60), us(65))]) == 60
@@ -176,7 +185,8 @@ def test_charge_anchors() -> None:
     c = charge(us(100), us(130), peak_power_kw=11.0, vehicle_bounds=(1, 2, 3, None))
     points = [(us(95), 60), (us(100, 40 * MS), 63), (us(110), 62), (us(130, SEC), 70)]
     valid = series((0, 64), *points, (us(130, SEC + 1), 71))
-    limits = series((0, 90), (us(120), 80), (us(135), 100))
+    end = us(130, SEC)
+    limits = series((0, 90), (end, 80), (end + 1, 85), (us(136), 100))
 
     def of(trip_end: int | None = None, c: ChargingSegment = c) -> dict:
         return _charge(c, valid, limits, trip_end, CP)
@@ -197,8 +207,9 @@ def test_charge_anchors() -> None:
         assert of(q1 - 10 * MIN + early)["q2"] == q2, early
     assert of(us(125))["q2"] is None  # no value late enough while charging
     # The poll of the start is during the charge, from 1 s before it.
-    for early, value in ((SEC, 63), (SEC + 1, 62)):
-        assert of(c=replace(c, start_hi=q1 + early))["q1"][1] == value, early
+    for early, q0, value in ((SEC, 60, 63), (SEC + 1, 63, 62)):
+        found = of(c=replace(c, start_hi=q1 + early))
+        assert (found["q0"][1], found["q1"][1]) == (q0, value), early
     hidden = of(c=replace(c, kind="hidden", end_hi=us(136)))
     assert hidden["q0"] == [us(95), 60] and hidden["limit"] == 100
     assert (hidden["q1"], hidden["q2"], hidden["last"]) == (None, None, None)
@@ -206,6 +217,35 @@ def test_charge_anchors() -> None:
     empty = _charge(replace(c, vehicle_bounds=None), [], [], us(99), CP)
     assert (empty["q0"], empty["q1"], empty["limit"]) == (None, None, None)
     assert empty["end"] == [us(130), us(135)]
+
+
+def test_anchors_belong_to_the_neighbours() -> None:
+    """T-ENE-01: ENE-23.3, 23.4, 24.1: which trip a rest or a charge follows."""
+    lost = dict.fromkeys(("state", "power", "cable"))
+    story = Story(400).drive(30, 70).at(55, soc=None).at(100, **lost)
+    story.at(130, soc=68, km=None)
+    story.at(145, km=1030.0).at(150, km=1040.0, soc=64).charge(155, 68, box=False)
+    outcome = evaluate(story)
+    first, second = (s.evidence["energy"] for s, _ in outcome.segments)
+    # The first SoC after the rest is already the one of the next departure.
+    assert second["departure"] == {"kind": "soc", "soc": [us(130, 40 * MS), 68]}
+    assert first["parked"] is None
+    # The watch of the trip begins at the last mileage before; the SoC of its
+    # gap is that of the departure, not the older one of that moment.
+    (gap, *_) = second["trip"]["gaps"]
+    assert (gap[0], gap[4]) == (us(125), 68)
+    # The charge follows the second trip by less than `soc_lag`.
+    energy = outcome.charges[0].evidence["energy"]
+    assert energy["q1"] == [us(155, 40 * MS), 64]
+    assert energy["q2"] == [us(160, 40 * MS), 65]
+
+
+def test_order_and_begin_of_a_parking() -> None:
+    """ANA-08.2: a trip comes before a charge that begins at the same time; a
+    hidden charge is over at its second SoC value."""
+    assert segment_order(5, 1000.0) < charge_order(5, "s:1") < segment_order(6, 0.0)
+    assert charge_park("hidden", 1, 5) == 5
+    assert charge_park("hidden", 1, None) == 1 == charge_park("reported", 1, 5)
 
 
 def test_no_quarantined_value_is_an_anchor() -> None:
@@ -264,6 +304,14 @@ def track(
         ([(0, "off"), (100, "cool")], (50, 300), [(95, 300)], []),
         ([(0, "off"), (100, "cool"), (130, "off")], (110, 120), [(110, 120)], []),
         ([(0, "off"), (100, "cool"), (130, "off")], (130, 300), [], []),
+        ([(0, "off"), (100, "cool"), (130, "off")], (110, 110), [], []),
+        # A single `off` in between: one part.
+        (
+            [(0, "off"), (100, "cool"), (110, "off"), (115, "cool"), (125, "off")],
+            (50, 300),
+            [(95, 125)],
+            [],
+        ),
         # Never reported, or only later: not observed.
         ([], (50, 300), [], [(50, 300)]),
         (
@@ -358,6 +406,32 @@ def test_what_observes_charging() -> None:
     assert gaps([]) == [[us(50), us(300), None, None, 60, 60]]
 
 
+def test_soc_at_the_ends_of_a_gap() -> None:
+    """T-ENE-07: ENE-25.2: the poll at the begin counts, a known SoC beyond."""
+    a, b = us(100), us(200)
+    states = series((us(90), "charging"), (a, "charging"), (b, "connect_cable"))
+    late = series((us(90), 62), (a + SEC, 61), (a + SEC + 1, 60), (b, 55))
+    found = track(states, soc=late)
+    assert found.watch(us(90), us(300))["gaps"][0][4:] == [61, 55]
+    for shift, first, last in ((0, 61, 55), (SEC, 60, 55), (SEC + 1, 99, 98)):
+        # The watch begins later, or ends earlier, than the gap.
+        (gap, *_) = found.watch(a + shift, us(150), 99, None)["gaps"]
+        assert gap[4] == first, shift
+        (*_, gap) = found.watch(us(90), b - shift, None, 98)["gaps"]
+        assert (gap[3], gap[5]) == (None if shift > SEC else False, last), shift
+
+
+def test_end_of_the_recording() -> None:
+    """T-ENE-07: ENE-25.1: 20 min without a report at the end are observed."""
+    for early, state, before in ((0, "charging", None), (1, "charging", True),
+                                 (1, "connect_cable", False)):  # fmt: skip
+        last = us(400) - CP.obs_max_interval - early
+        found = track(series((last - 1, state), (last, state)), soc=series((0, 60)))
+        gaps = found.watch(last, us(400))["gaps"]
+        expected = [[last, us(400), before, None, 60, None]]
+        assert gaps == (expected if early else []), (early, state)
+
+
 def test_soc_after_a_gap() -> None:
     """T-ENE-07: ENE-25.2: the next SoC, not the old one, within a day."""
     states = polled((0, "connect_cable"), (100, ""), (200, "connect_cable"))
@@ -448,6 +522,7 @@ def session(start: int, end: int | None, start_lo: int | None = None) -> Wallbox
 
 
 ALWAYS = [(-(2**60), 2**60)]
+S = 1 / 60  # a second in minutes
 
 
 @pytest.mark.parametrize(
@@ -464,6 +539,19 @@ ALWAYS = [(-(2**60), 2**60)]
         # The last step comes after the end, the next plug-in resets.
         ([(10, 12), (110, 13), (140, 14), (200, 0)], False, (10, 12), (140, 14)),
         ([(10, 12), (200, 0), (210, 0.5)], False, (10, 12), (95, 12)),
+        ([(10, 12), (110, 13), (125, 0.5)], False, (10, 12), (110, 13)),
+        ([(10, 12), (110, 13), (115, 13), (120, 14)], False, (10, 12), (120, 14)),
+        # Without a rise the reset may come until the end.
+        ([(10, 12), (130, 0), (131, 1)], True, (130, 0), (131, 1)),
+        ([(10, 12), (131, 0), (132, 1)], False, (10, 12), (95, 12)),
+        # A late last step of the session before, then the reset at the start.
+        ([(10, 12), (96, 13), (100 + S, 0), (110, 1)], True, (100 + S, 0), (110, 1)),
+        ([(10, 12), (96, 13), (100 + 2 * S, 0)], False, (10, 12), (96, 13)),
+        # Reset between the two sessions: below the highest value before.
+        ([(10, 0.5), (110, 1)], True, (10, 0), (110, 1)),
+        # A step up to 22 h after the end.
+        ([(10, 12), (130 + 22 * 60, 14)], False, (10, 12), (130 + 22 * 60, 14)),
+        ([(10, 12), (131 + 22 * 60, 14)], False, (10, 12), (95, 12)),
         # Never a value before the start: no start value.
         ([(110, 13), (120, 14)], False, None, (120, 14)),
         ([], False, None, None),
@@ -495,6 +583,11 @@ def test_what_a_session_hides_from_the_next() -> None:
     assert second["first"] == [us(120), 2]
     assert second["missing"] == pytest.approx(11 / 6)  # 10 min
     assert session_evidence(runs, energy, [], [], ALWAYS)[1]["missing"] is None
+    # A session before without any energy value hides nothing that is known.
+    (found,) = session_evidence(
+        runs[:1], energy, [], [], ALWAYS, PreviousSession(None, 6.0, us(20))
+    )
+    assert found["reset"] and found["missing"] == 0
     # The start lies at most 2 h before its upper bound, however old the state.
     old = session(us(300), us(330), start_lo=0)
     (found,) = session_evidence([old], energy, power, [], ALWAYS)
@@ -539,6 +632,9 @@ def test_units() -> None:
             (273.15, "K"), (5, "°C"), (70, "%"), (None, "Wh"),
         )
     ] == [1.5, 1500, 7.4, 7.4, -10, 0, 5, 70, None]  # fmt: skip
+    # Without the noise of the arithmetic.
+    noise = ((0.0015, "Wh"), (1.5e-9, "MWh"), (14.5, "°F"), (273.1234, "K"))
+    assert [convert(v, u) for v, u in noise] == [2e-6, 2e-6, -9.722, -0.027]
     units = {"power": "W", "box_power": "W", "box_energy": "Wh", "meter": "MWh"}
     box = WALLBOX | {"meter": 0.5}
     story = Story(500, units=units | {"outside": "°F"}, outside=14.0, **box)
@@ -575,6 +671,8 @@ def test_outdoor_temperature() -> None:
         assert at(series((three + early, 5), (t - 1, None))) == across, early
         assert at(series((three + early, 5), imported=True)) == across, early
     assert at(series((t, 5), (t + 1, 9))) == 5 and at(series((t + 1, 9))) is None
+    assert at(series((t, None))) is None  # never a value
+    assert at(series((day, 5), session=2)) is None  # a session without its end
     # Of several sensors the lowest; what is impossible does not count.
     assert at(series((0, 9), (t, 7)), series((t, 4)), series((t, 6))) == 4
     for value, counts in ((-41, 0), (-40, 1), (50, 1), (51, 0)):
@@ -650,10 +748,30 @@ def _sessions() -> Story:
     return story.down(6 * day, 9 * day).drive(9 * day + 120, 55)
 
 
+def _busy() -> Story:
+    """Three days of parking in which every state changes all the time."""
+    story = Story(5 * 24 * HOUR, step=10, outside=3.0, **WALLBOX).drive(60, 70)
+    lost, seen = dict.fromkeys(("state", "power", "cable")), ("connect_cable", 0.0)
+    for k in range(85):
+        at = 200 + 50 * k
+        story.at(at, climate="cool" if k % 4 else None)
+        story.at(at + (20 if k % 4 else 40), climate="off")
+        if k % 3 == 0:
+            story.at(at + 10, **lost).at(at + 30, soc=70 - k // 6)
+            story.at(at + 60, state=seen[0], power=seen[1], cable="off")
+    return story.at(2 * 24 * HOUR, climate="cool").at(3 * 24 * HOUR, climate="off")
+
+
+def _unknown() -> Story:
+    """A parking of five days without climate control and charging state."""
+    lost = dict.fromkeys(("climate", "state", "power", "cable"))
+    return Story(5 * 24 * HOUR, step=10, **lost).drive(60, 70)
+
+
 @pytest.mark.parametrize(
     "story",
-    [_parkings(False), _parkings(True), _sessions()],
-    ids=["after a trip", "after a charge", "sessions"],
+    [_parkings(False), _parkings(True), _sessions(), _busy(), _unknown()],
+    ids=["after a trip", "after a charge", "sessions", "busy", "unknown"],
 )
 async def test_bounded_runs_give_the_evidence_of_a_rebuild(
     tmp_path: Path, story: Story
@@ -690,7 +808,8 @@ async def test_bounded_runs_give_the_evidence_of_a_rebuild(
         assert sessions[1]["missing"] == pytest.approx(11 / 60, abs=1e-5)
         assert any(g[2] for p in parks for g in p["gaps"])
     else:
-        assert any(p["climate"] and p["gaps"] for p in parks)
+        climate = any(name == "climate" and value for _, name, value in story.changes)
+        assert any(p["gaps"] and p["climate" if climate else "blind"] for p in parks)
     db.close()
     full.close()
 
