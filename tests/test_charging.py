@@ -278,6 +278,18 @@ def test_unplugging_inside_restart_stays_unknown():
     assert sess.disconnected_at is None and sess.end_hi == at(2)
 
 
+def test_unplugging_counts_until_the_session_is_settled():
+    """TRP-12, ANA-05: up to 24 h after the end; a later one is unknown."""
+    day = 24 * 60 * MINUTE_US
+    *charge, last = series(["disconnected", "charging", "completed", "disconnected"])
+    for late, known in ((-1, True), (0, True), (1, False)):
+        unplugged = at(2) + day + late
+        status = (*charge, replace(last, t=unplugged))
+        (sess,) = run([], WallboxInput(status=status)).sessions
+        assert sess.end_hi == at(2)
+        assert sess.disconnected_at == (unplugged if known else None)
+
+
 def test_idle_power_report_is_no_plug_in():
     """A power report of 0 (as after a wallbox reconnect) leaves the status
     `disconnected`; plug-in is when the status leaves it (TRP-12)."""

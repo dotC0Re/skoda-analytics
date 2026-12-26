@@ -184,7 +184,8 @@ Details in [`spec-0.3.md`](spec-0.3.md) (1.0, approved on
 
 Status 2026-12-26: implemented on `main` with the tests of section 7 of the
 specification; T-ENE-18 passed on a copy of a backup. The energy of a
-synthetic year takes 0.15 s, the longest read job 17 ms (T-ANA-06). On the
+synthetic year takes 0.15 s, the longest read job 17 ms (T-ANA-06); a rebuild
+of that year takes 16 s and about 660 MiB with the roles added in 0.3. On the
 copy, runs of half a day each first gave other rows than a rebuild: older
 imported history moved the start of the window (since 0.2.0, only the earliest
 start of a trip) and hid the outdoor temperature. Both are fixed, the rows are
