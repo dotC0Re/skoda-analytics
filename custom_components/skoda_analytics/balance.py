@@ -507,7 +507,7 @@ class _Builder:
             node.flags.add("near_full")
         elif limit is not None and q >= limit:
             node.flags.add("near_full")
-        node.end = _Mark(row.end_hi or row.end_lo, _band(lo, hi, q))
+        node.end = _Mark(row.end_lo, _band(lo, hi, q))
 
     def charge_start(self, node: _Node, before: _Node | None) -> None:
         """ENE-23.4 and 23.5; `before` is the item before the charge."""

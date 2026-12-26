@@ -1,4 +1,6 @@
-"""Load tests T-TRP-08 and T-LOG-08 on a synthetic year (ANA-05, QAS-03, LOG-05).
+"""Load tests T-TRP-08, T-LOG-08 and T-ANA-06 on a synthetic year.
+
+ANA-05, ANA-08.8, QAS-03, LOG-05.
 
 Not part of the default run (marker `load`); run it with
 `scripts/check.ps1 -m load -s` before a release.
@@ -8,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import resource
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -17,13 +20,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.skoda_analytics import api, backup, evaluation, evidence
-from custom_components.skoda_analytics.const import CONF_WALLBOX, DOMAIN
+from custom_components.skoda_analytics import api, backup, balance, evaluation, evidence
+from custom_components.skoda_analytics.const import CONF_CAPACITY, CONF_WALLBOX, DOMAIN
 from custom_components.skoda_analytics.runtime import db_path
 
 from .conftest import flushed, rows, setup_hub, until, vehicle
 from .synthetic import VIN_B, add_easee_charger, add_skoda_vehicle
-from .synthetic_year import fill_year
+from .synthetic_year import DAY_US, YEAR_START_US, fill_year
 
 pytestmark = pytest.mark.load
 
@@ -49,11 +52,10 @@ async def test_rebuild_of_a_year(
         "wallbox_status": reg_id("status"),
         "wallbox_online": reg_id("online", "binary_sensor"),
     }
-    entry = await setup_hub(
-        hass,
-        [vehicle(a.device_id), vehicle(b.device_id, "Synthetic B")],
-        options={CONF_WALLBOX: wallbox},
-    )
+    vehicles = [vehicle(a.device_id), vehicle(b.device_id, "Synthetic B")]
+    for v in vehicles:
+        v["data"][CONF_CAPACITY] = 77.0
+    entry = await setup_hub(hass, vehicles, options={CONF_WALLBOX: wallbox})
     await flushed(hass, entry)
     assert await hass.config_entries.async_unload(entry.entry_id)
     started = time.monotonic()
@@ -81,6 +83,37 @@ async def test_rebuild_of_a_year(
         return result
 
     monkeypatch.setattr(evaluation, "publish", publish)
+    computations: list[tuple[float, bool]] = []
+    original_compute = balance.compute
+
+    def compute(*args: Any) -> Any:
+        begin = time.monotonic()
+        result = original_compute(*args)
+        in_loop = threading.get_ident() == hass.loop_thread_id
+        computations.append((time.monotonic() - begin, in_loop))
+        return result
+
+    monkeypatch.setattr(balance, "compute", compute)
+    jobs: list[float] = []
+    original_read = balance.async_read_rows
+
+    async def read_rows(runtime: Any, version: int) -> Any:
+        original_query = runtime.async_query
+
+        async def query(job: Any, *args: Any, **kwargs: Any) -> Any:
+            def timed(db: Any) -> Any:
+                begin = time.monotonic()
+                result = job(db)
+                jobs.append(time.monotonic() - begin)
+                return result
+
+            return await original_query(timed, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(runtime, "async_query", query)
+            return await original_read(runtime, version)
+
+    monkeypatch.setattr(balance, "async_read_rows", read_rows)
 
     started = time.monotonic()
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -137,9 +170,20 @@ async def test_rebuild_of_a_year(
         f" publication {max(publications):.1f} s, segments {segments},"
         f" charging {charges}"
     )
-    monkeypatch.setattr(runtime, "capacity", lambda _vehicle: 77.0)
-    runtime.evaluator.async_capacity_changed()  # the read jobs with energy
-    await until(hass, lambda: runtime.energy and runtime.energy.vehicles, 900)
+    print(  # noqa: T201
+        f"T-ANA-06: energy {max(t for t, _ in computations):.2f} s,"
+        f" read job {max(jobs) * 1000:.0f} ms"
+    )
+    assert runtime.energy.error is None
+    assert max(jobs) <= 0.25  # PAR-51
+    assert all(t < 1 and not in_loop for t, in_loop in computations)
+    for vehicle_id, km in driven.items():  # 1 point for 4 km
+        year = runtime.energy.vehicles[vehicle_id].period(
+            YEAR_START_US, YEAR_START_US + 365 * DAY_US, True
+        )
+        # The balance expects 2 W while standing, which these vehicles lack.
+        standing = km / 4 * 0.77 - year.driving.value
+        assert -0.77 <= standing <= 0.002 * 24 * 365 + 0.77
     await _measure_api(hass, runtime, mileage)
     for vehicle_id, distance, _count in segments:
         # the burst adds one implausible jump to vehicle A, nothing else

@@ -85,6 +85,7 @@ def _vehicle(
         "sensor.charging_state": "connect_cable",
         "sensor.charging_power": 0.0,
         "sensor.charge_type": charge,
+        "climate.air_conditioning": "off",
     }
     trips: set[int] = set()
     for day in range(days):
@@ -141,7 +142,8 @@ def _vehicle(
         state["sensor.remaining_electric_range"] = soc * 4
         state["sensor.mileage"] = mileage
         for role, value in state.items():  # policy `all`: every role every poll
-            w.observe(roles[role], at, value)
+            if role in roles:
+                w.observe(roles[role], at, value)
         yield
     return driven
 

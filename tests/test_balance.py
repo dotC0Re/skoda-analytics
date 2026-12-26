@@ -6,19 +6,25 @@ minutes after `T0`, energies kWh, the capacity 77 kWh.
 
 from __future__ import annotations
 
+import asyncio
+import json
 import random
+import sqlite3
+from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from custom_components.skoda_analytics.balance import (
+    _TABLES,
     BalanceParams,
     ChargeRow,
     Rows,
     SegmentRow,
     SessionRow,
     _Builder,
+    async_read_rows,
     compute,
     session_energy,
 )
@@ -240,6 +246,9 @@ def test_charge_start(before_end, charge: dict, expected: tuple) -> None:
          "end_open", False),
         ({"end_": [169, 200]}, (79.5, 100, 80), "end_open", False),
         ({"end_": [200, None], "end": None}, (79.5, 100, 80), "end_open", False),
+        # The wallbox gave a narrower end; that of the vehicle decides.
+        ({"end_": [169, 200], "link": 200}, (79.5, 100, 80), "end_open", False),
+        ({"end_": None, "end_lo": 169}, (79.5, 100, 80), "end_open", False),
         ({"soc_end": 97}, (96.5, 97.5, 97), None, False),
         ({"soc_end": 98}, (95.5, 98.5, 98), None, True),
         ({"soc_end": 100}, (97.5, 100, 100), None, True),
@@ -250,11 +259,14 @@ def test_charge_start(before_end, charge: dict, expected: tuple) -> None:
 def test_charge_end(charge: dict, expected, reason, near_full: bool) -> None:
     """T-ENE-01: ENE-23.6 and 23.9 as numbers."""
     args = {"start": 100, "end": 200, "q0": 50, "q1": 50, "soc_end": 80} | charge
-    if (raw := args.pop("end_", None)) is not None:
-        args["end_lo"] = raw[0]
+    raw, link = args.pop("end_", [100, 100]), args.pop("link", None)
+    if raw is not None and raw != [100, 100]:
+        args["end_lo"] = link or raw[0]
     log = Log()
     log.charge(**args)
-    if raw is not None:
+    if raw is None:
+        del log.rows.charges[0].energy["end"]
+    else:
         log.rows.charges[0].energy["end"] = [us(x) for x in raw]
     node = _Builder(C, {}, (), BalanceParams()).charge(log.rows.charges[0])
     assert (bands(node)[1], node.no_value) == (expected, reason)
@@ -355,6 +367,44 @@ def test_weights() -> None:
     log.trip(30, 50, 10, 47, 44, cls="unallocated")
     a, b = log.vehicle().trips.values()
     assert a.value / b.value == pytest.approx(1.1, rel=1e-3)
+
+
+def test_rows_are_read_in_pages() -> None:
+    """T-ENE-16: ANA-08.5, QAS-03: every row once, whatever the page size."""
+    log = _pair(q=60)
+    log.trip(400, 420, 20, 56, 52)
+    log.charge(100, 200, 47, 47, 60, gain=13)
+    for start in (100, 500):
+        log.session(start, start + 50, {"peak": 11.0})
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE meta (key, value)")
+    conn.execute("INSERT INTO meta VALUES ('eval_published_run', '1')")
+    for name, _type, table, key, columns in _TABLES:
+        conn.execute(f"CREATE TABLE {table} ({columns.replace(key, key + ' INTEGER')})")
+        for row in getattr(log.rows, name):
+            evidence = {"other": 1, "energy": row.energy}
+            conn.execute(
+                f"INSERT INTO {table} VALUES ({', '.join('?' * len(row))})",  # noqa: S608
+                (*row[:-1], json.dumps(evidence)),
+            )
+    pages: list[int] = []
+
+    async def query(read: Any) -> Any:
+        result = read(SimpleNamespace(conn=conn))
+        if isinstance(result, list):
+            pages.append(len(result))
+        return result
+
+    for size in (1, 2, 3, 100):
+        runtime = SimpleNamespace(
+            async_query=query, params=SimpleNamespace(eval_page_rows=size)
+        )
+        assert asyncio.run(async_read_rows(runtime, 4)) == log.rows  # type: ignore[arg-type]
+        assert max(pages) <= size
+        pages.clear()
+    conn.execute("UPDATE segment SET evidence = '{}'")  # an older algorithm
+    rows = asyncio.run(async_read_rows(runtime, 4))  # type: ignore[arg-type]
+    assert [s.energy for s in rows.segments] == [{}] * 3
 
 
 # ------------------------------------------------------------ T-ENE-06
@@ -490,8 +540,7 @@ def test_order_of_the_segments() -> None:
     log.odo = 0.5
     log.trip(-100, -50, 5, 81, 80, kind="app", source="myskoda", chain="myskoda")
     v = log.vehicle()
-    order = [n.row.segment_id for n in v._nodes]
-    assert order == [6, 1, 3, 2, 4, 5, 7][:0] + [7, 1, 3, 2, 4, 5, 6]
+    assert [n.row.segment_id for n in v._nodes] == [7, 1, 3, 2, 4, 5, 6]
     assert v.conflicts == 0
     assert sum(t.value for t in v.trips.values()) == near(22 * P, 0.03)
 
@@ -617,6 +666,18 @@ def test_two_series_in_a_run() -> None:
     assert rng(day.driving) == (near((3 + 3) * P, 0.01), near((5 + 7) * P, 0.01))
 
 
+def test_series_after_an_uncertain_departure() -> None:
+    """T-ENE-02: ENE-30.3: what the day before leaves bounds the series."""
+    log = Log()
+    log.trip(0, 20, 20, 74, 70)
+    # At the departure 60 or up to 70, but standing takes at most 1 point.
+    log.trip(DAY, DAY + 20, 20, 60, 62, kind="range", report=70)
+    log.trip(DAY + 100, DAY + 120, 20, 62, 55)
+    day = log.vehicle().period(us(DAY), us(2 * DAY), True)
+    standing = 0.02 * (DAY - 20) / 60
+    assert day.driving.lo == near((67.5 - 55.5) * P - standing, 0.03)
+
+
 @pytest.mark.parametrize(
     ("km", "drop", "value", "shown", "use"),
     [
@@ -668,6 +729,44 @@ def test_period_without_value() -> None:
     assert day(3)[:2] == (0.0, None)  # a charge is possible
     assert day(-1, False) == (None, None, None, None)
     assert v.period(us(DAY), us(2 * DAY), True).consumption.value is None
+
+    def none_or_zero(start: float, end: float, evidence: bool = False):
+        e = v.period(us(start), us(end), evidence)
+        return e.charging.value, e.charging.lo, e.charging.hi
+
+    # From the first trip on it is known that nothing was charged.
+    assert none_or_zero(0, DAY) == (0, 0, 0)
+    assert none_or_zero(-1, DAY) == (None, None, None)
+    # The possible charge lies between these minutes.
+    lo, hi = 3 * DAY + 60, 3 * DAY + 120
+    assert none_or_zero(lo - 9, lo) == none_or_zero(hi, hi + 9) == (0, 0, 0)
+    assert none_or_zero(lo - 9, lo + 1)[0] is none_or_zero(hi - 1, hi + 9)[0] is None
+
+
+def test_bounds_of_a_period() -> None:
+    """T-ENE-02: ENE-30.1, 30.4, 30.8: from its first instant to before its end."""
+    log = _pair(q=60)
+    log.charge(100, 200, 47, 47, 60, gain=13)
+    log.trip(DAY, DAY + 20, 10, 56, 53)
+    log.rows.charges[0].energy["limit"] = 60
+    v = log.vehicle()
+    assert v.charges[1].flags == ("near_full",)
+    assert "near_full" in v.trips[2].flags
+    for start, end, trips, charge in (
+        (0, 100, 1, False),
+        (0, 100.1, 1, True),
+        (100, 300, 0, True),
+        (100.1, 300, 0, False),
+        (100.1, 300.1, 1, False),
+        (300, DAY, 1, False),
+        (0, DAY + 1, 3, True),
+    ):
+        e = v.period(us(start), us(end), False)
+        assert (e.charging.value or 0) == (near(13 * P) if charge else 0)
+        km = [20, 20, 10][:trips] if start == 0 else [20][:trips]
+        assert (e.coverage or 0) == bool(km)
+        # A sum names only what makes it uncertain.
+        assert e.charging_flags == () and set(e.flags) <= {"provisional"}
 
 
 class Sim:
@@ -887,12 +986,13 @@ def test_hidden_charge() -> None:
 @pytest.mark.parametrize(
     ("gain", "stops", "own", "lo", "hi", "reason", "charges"),
     [
-        (30, 1, None, 22.33, 23.87, "charge_bridged", 1),
+        (30, None, None, 22.33, 23.87, "charge_bridged", 1),
+        (1, 1, None, 0, 1.54, "charge_bridged", 1),
         (30, 2, None, 21.56, 24.64, "charge_bridged", 1),
         (None, 1, None, None, None, "charging_possible", 1),
         (30, 1, 30, None, None, None, 0),
         (30, 1, 29, None, None, None, 0),
-        (30, 1, 28, None, None, "charging_possible", 0),
+        (30, None, 28, None, None, "charging_possible", 0),
         (30, 2, 28, None, None, None, 0),
     ],
 )
@@ -909,12 +1009,15 @@ def test_public_charge(gain, stops, own, lo, hi, reason, charges) -> None:
                stops=stops, start_lo=0.0, peak=None)  # fmt: skip
     v = log.vehicle()
     public = v.charges[max(v.charges)]
-    assert (rng(public) == (near(lo), near(hi))) if lo else rng(public) == (None, None)
+    assert rng(public) == ((None, None) if lo is None else (near(lo), near(hi)))
     assert {t.reason for t in v.trips.values()} == {reason}
     # Without the own charge: 40 points and the gain, or no upper bound.
     if reason == "charge_bridged":
         assert rng(v.trips[1]) == (near(10 * P + lo - 0.77), near(10 * P + hi + 2.31))
     left = v.total().charges_without_energy
+    for start, end, inside in ((300, 301, 1), (299, 300, 0), (300.1, 400, 0)):
+        day = v.period(us(start), us(end), True)
+        assert day.charges_without_energy == inside * charges
     assert left == charges and (own is None or v.total().charging.value is not None)
 
 
@@ -934,6 +1037,76 @@ def test_two_public_stops_one_recorded() -> None:
     again = log.vehicle()
     assert {t.reason for t in again.trips.values()} == {"charging_possible"}
     assert again.charges[1] == v.charges[1]
+
+
+def test_what_an_imported_charge_overlaps() -> None:
+    """T-ENE-07: ENE-25.5: from its start to 1 min before its end."""
+
+    def day(start: float, end: float, gain: int | None = 30, public: int = 30):
+        log = Log()
+        log.trip(0, 100, 100, 80, 70)
+        log.trip(200, 300, 100, 70, 60)
+        log.charge(start, end, None, None, None, gain=gain)
+        log.charge(150, 150, None, None, None, kind="imported_public", gain=public,
+                   start_lo=100.0, peak=None)  # fmt: skip
+        nodes = [n for n in log.vehicle()._charges]
+        assert len(nodes) == 1
+        return log.vehicle().total().charges_without_energy
+
+    # The charge itself, and the imported one if it is another.
+    assert (day(110, 140), day(100, 100.1), day(99, 100)) == (1, 1, 2)
+    assert (day(148.9, 160), day(149, 160)) == (1, 2)
+    # An own charge without a gain does not replace a public one.
+    log = Log()
+    log.trip(0, 100, 100, 80, 60)
+    log.charge(110, 140, 60, None, None)
+    log.trip(150, 300, 100, 61, 50)
+    log.charge(300, 300, None, None, None, kind="imported_public", gain=2,
+               start_lo=0.0, peak=None)  # fmt: skip
+    assert {t.reason for t in log.vehicle().trips.values()} == {"charging_possible"}
+
+    # A trip that only touches it does not count: then it lies in the other.
+    for before, after, reason in (
+        (100, 200, "charge_bridged"),
+        (100.1, 200, "charging_possible"),
+        (100, 199.9, "charging_possible"),
+    ):
+        log = Log()
+        log.trip(0, before, 100, 80, 70)
+        log.trip(110, 190, 100, 70, 60)
+        log.trip(after, 300, 100, 60, 50)
+        log.charge(200, 200, None, None, None, kind="imported_public", gain=30,
+                   start_lo=100.0, peak=None)  # fmt: skip
+        assert log.vehicle().trips[2].reason == reason
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "candidate"),
+    [
+        (250, 260, True),
+        (250.1, 260, False),
+        (10, 30, True),
+        (10, 29.9, False),
+        (10, None, True),
+        (251, None, False),
+    ],
+)
+def test_wallbox_candidate(start, end, candidate: bool) -> None:
+    """T-ENE-07: ENE-28.5: a session that touches the time of a hidden charge."""
+    log = _pair(q=57)
+    log.charge(250, 250, None, None, None, kind="hidden", gain=10, start_lo=30.0)
+    log.session(start, end, {}, link="none")
+    flags = log.vehicle().charges[1].flags
+    assert flags == (("wallbox_candidate",) if candidate else ())
+
+
+def test_assumed_share() -> None:
+    """T-ENE-07: ENE-25.3: of the distance of trips with a value."""
+    log = _pair()
+    log.rows.segments[0].energy["park"] = {"gaps": [gap(40, 80, False, False, 47, 47)]}
+    log.trip(330, 340, 10, 43, 42, cls="unallocated")
+    log.trip(400, 420, 10, 42, None)
+    assert log.vehicle().assumed_share == 1
 
 
 def test_odometer_chain() -> None:
@@ -997,6 +1170,7 @@ def test_outage_while_charging() -> None:
          (10, 11.1), False),
         ({"reset": True, "high": 10.0, "counter": [100, 1]}, 106, (10, 11.1), False),
         ({"counter": [100, 107]}, 106, (7, 7), False),
+        ({"counter": [100, 100]}, 106, (0, 0), False),
         ({}, 106, None, False),
     ],
 )  # fmt: skip
@@ -1046,6 +1220,9 @@ def test_energy_without_a_vehicle() -> None:
     hub, _ = day(counters=([100, None], [109, 120]))
     assert hub.outside is None
     log = _pair()
+    result = compute(log.rows, {"v": C}, TZ)
+    assert (rng(result.hub.unassigned), result.hub.outside) == ((0, 0), None)
+    assert result.revision == 0
     assert compute(log.rows, {"v": C}, TZ, wallbox=False).hub is None
     assert compute(log.rows, {}, TZ).vehicles == {}
 

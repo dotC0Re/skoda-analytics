@@ -21,7 +21,11 @@ from custom_components.skoda_analytics import (
     evaluation,
     segments,
 )
-from custom_components.skoda_analytics.const import DOMAIN
+from custom_components.skoda_analytics.const import (
+    CONF_CAPACITY,
+    CONF_WALLBOX,
+    DOMAIN,
+)
 from custom_components.skoda_analytics.evaluation import (
     FAILURES_FOR_ISSUE,
     ISSUE_FAILED,
@@ -40,7 +44,8 @@ from custom_components.skoda_analytics.runtime import Runtime, db_path
 from custom_components.skoda_analytics.validation import Trip
 
 from .conftest import flushed, rows, setup_hub, until, vehicle
-from .synthetic import add_skoda_vehicle
+from .synthetic import VIN_B, add_easee_charger, add_skoda_vehicle
+from .synthetic_year import DAY_US, YEAR_START_US, fill_year
 
 MIN = 60_000_000
 MILEAGE = RoleBinding(1, "vehicle", "car", "sensor.mileage", "km", 0, None)
@@ -282,6 +287,56 @@ async def test_energy_with_every_publication(
     assert not [r for r in caplog.records if "77.0" in r.getMessage()]
     # No notice ever named a run without its energy.
     assert notices and all(a in (0, b) for a, b in notices)
+
+
+async def test_energy_of_a_simulated_recording(hass: HomeAssistant) -> None:
+    """T-ANA-05: ANA-08.1, 08.5: from the recording to the energy, all modules.
+
+    The vehicles use 1 point for 4 km and lose nothing while they stand; A
+    charges at the wallbox, B elsewhere.
+    """
+    a = add_skoda_vehicle(hass)
+    b = add_skoda_vehicle(hass, VIN_B, "synthetic_b")
+    charger = add_easee_charger(hass)
+    wallbox = {
+        role: er.async_get(hass).async_get(charger.entity_ids[(domain, key)]).id
+        for role, domain, key in (
+            ("wallbox_session_energy", "sensor", "session_energy"),
+            ("wallbox_power", "sensor", "power"),
+            ("wallbox_status", "sensor", "status"),
+            ("wallbox_online", "binary_sensor", "online"),
+        )
+    }
+    vehicles = [vehicle(a.device_id), vehicle(b.device_id, "Synthetic B")]
+    for v in vehicles:
+        v["data"][CONF_CAPACITY] = 77.0
+    entry = await setup_hub(hass, vehicles, options={CONF_WALLBOX: wallbox})
+    await flushed(hass, entry)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    driven = await hass.async_add_executor_job(fill_year, db_path(hass), 16)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    evaluator = entry.runtime_data.evaluator
+    await until(hass, lambda: evaluator.published_run, 60)
+    energy = entry.runtime_data.energy
+    assert (energy.error, energy.run_id) == (None, evaluator.published_run)
+    for vehicle_id, km in driven.items():
+        v = energy.vehicles[vehicle_id]
+        # Without the jump to the mileage that the test states of today have.
+        days = v.period(YEAR_START_US, YEAR_START_US + 16 * DAY_US, True)
+        assert (v.conflicts, days.coverage, days.charges_without_energy) == (0, 1, 0)
+        assert days.driving.lo <= km / 4 * 0.77 <= days.driving.hi
+        # What stays open: 4 points between two charges and standing at 20 W.
+        width = days.driving.hi - days.driving.lo
+        assert width <= 4 * 0.77 * (len(v.charges) + 1) + 16 * 24 * 0.02
+        assert days.driving.value == pytest.approx(km / 4 * 0.77, abs=2 * 0.77)
+        # The battery began at 80 % and is charged to 80 % again.
+        used = days.driving.value - days.charging.value
+        assert -0.77 <= used <= 25 * 0.77
+        assert (days.wallbox is None) is (vehicle_id == "vehicle-synthetic-b")
+        for t in v.trips.values():
+            assert t.value is None or t.lo <= t.value <= t.hi
+    # Every session belongs to A: 0.8 kWh at the wallbox for 0.77 kWh.
+    assert energy.hub.unassigned.value == 0
 
 
 async def test_failing_runs_raise_an_issue(

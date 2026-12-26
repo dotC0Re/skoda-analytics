@@ -45,6 +45,8 @@ MEMORY = 4 * 1024**3  # per test run, so that a runaway fault cannot take all
 _EPS = "a difference only at the rounding tolerance of the arithmetic"
 _SAME = "both sides are equal where the two conditions differ"
 _HELD = "the set already holds both ends of the part"
+_CHARGE = "no charge is distributed, so its weight counts nowhere"
+_SKIP = "it only saves the way through a run without a trip of the period"
 _FACTOR = "every factor there gives the same values of the items"
 _UNREAD = "no code reads this field"
 _SLICE = "a wider slice; the nearest start is one of the two anyway"
@@ -179,6 +181,62 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
         "return round(part / whole, 3) if whole else 0.0": {
             "round(part / whole, 3) if whole else 0.0"
             " -> round(part / whole, 3) if whole else 1.0": "no caller passes 0"
+        },
+    },
+    "balance": {
+        "if meter < lo - p.meter_tolerance - EPS:": {
+            "meter < lo - p.meter_tolerance - EPS"
+            " -> meter <= lo - p.meter_tolerance - EPS": _EPS
+        },
+        "elif hi is not None and meter > hi + p.meter_tolerance + EPS:": {
+            "meter > hi + p.meter_tolerance + EPS"
+            " -> meter >= hi + p.meter_tolerance + EPS": _EPS
+        },
+        "_OPEN: Final = Anchor(0.0, 100.0, 50.0)": {
+            "Anchor(0.0, 100.0, 50.0) -> Anchor(0.0, 100.0, 100.0)": (
+                "no run begins or ends at a missing anchor"
+            )
+        },
+        "CHARGE, row, row.start_lo, row.start_hi, row.end_lo, row.end_hi, 0.0": {
+            "_Node(CHARGE, row, row.start_lo, row.start_hi, row.end_lo, row.end_hi,"
+            " 0.0) -> _Node(CHARGE, row, row.start_lo, row.start_hi, row.end_lo,"
+            " row.end_hi, 1.0)": _CHARGE
+        },
+        "trip.extra.append(Item(CHARGE, *limits, 0.0, c.wallbox))": {
+            "Item(CHARGE, *limits, 0.0, c.wallbox)"
+            " -> Item(CHARGE, *limits, 1.0, c.wallbox)": _CHARGE
+        },
+        "if drop < self._p.point_min_drop - EPS:": {
+            "drop < self._p.point_min_drop - EPS"
+            " -> drop <= self._p.point_min_drop - EPS": _EPS
+        },
+        "run.reach = [r for r in solution.reach[a : z + 1] if r is not None]": {
+            "z + 1 -> z + 2": "nothing reads beyond the end of the run"
+        },
+        "p.plausible_band[0] - EPS <= use <= p.plausible_band[1] + EPS": {
+            f"p.plausible_band[0] - EPS <= use <= p.plausible_band[1] + EPS"
+            f" -> p.plausible_band[0] - EPS {a} use {b} p.plausible_band[1] + EPS": _EPS
+            for a, b in (("<", "<="), ("<=", "<"))
+        },
+        "if lo * self._point > limit + EPS:": {
+            "lo * self._point > limit + EPS -> lo * self._point >= limit + EPS": _EPS
+        },
+        "or n.km < self._p.trip_min_distance - EPS": {
+            "n.km < self._p.trip_min_distance - EPS"
+            " -> n.km <= self._p.trip_min_distance - EPS": _EPS
+        },
+        "if drop >= self._p.point_min_drop - EPS:": {
+            "drop >= self._p.point_min_drop - EPS"
+            " -> drop > self._p.point_min_drop - EPS": _EPS
+        },
+        "if value is not None and km >= self._p.period_min_distance - EPS:": {
+            "km >= self._p.period_min_distance - EPS"
+            " -> km > self._p.period_min_distance - EPS": _EPS
+        },
+        "if run.last < start or run.first >= end:": {
+            "run.last < start or run.first >= end"
+            " -> run.last < start and run.first >= end": _SKIP,
+            "run.first >= end -> run.first > end": _SKIP,
         },
     },
 }
