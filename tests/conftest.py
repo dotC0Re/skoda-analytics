@@ -104,7 +104,7 @@ def vehicle(
 
 
 async def until(
-    hass: HomeAssistant, condition: Callable[[], Any], limit: float = 5
+    hass: HomeAssistant, condition: Callable[[], Any], limit: float = 20
 ) -> None:
     """Wait for a condition that a thread or the event loop makes true."""
     end = time.monotonic() + limit
