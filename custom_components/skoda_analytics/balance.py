@@ -1,4 +1,4 @@
-"""Energy balance over the published rows (ENE-23 to ENE-33, ANA-08; D-52 to D-54).
+"""Energy balance over the published rows (ENE-23 to ENE-34, ANA-08; D-52 to D-54).
 
 Turns the rows of one published run into the chain of `energy.py` and its
 solution into the results of `energy_model.py`. `compute` is a pure function of
@@ -339,6 +339,20 @@ class _Node:
 
 
 @dataclass(slots=True)
+class _Park:
+    """The parking between two trips or charges (ENE-34)."""
+
+    start: int
+    end: int
+    watch: Mapping[str, Any] | None
+    open: bool = False  # its begin is unknown, so it has no upper limit (23.10)
+    range: Band | None = None  # points; None in a conflict
+    value: float | None = None
+    run: int | None = None  # index in `_drops`, if it has a value
+    flags: set[str] = field(default_factory=set)
+
+
+@dataclass(slots=True)
 class _Span:
     """The items between two neighbouring anchors; a mark may be missing."""
 
@@ -346,6 +360,7 @@ class _Span:
     z: _Mark | None = None
     items: list[Item] = field(default_factory=list)
     nodes: list[_Node | None] = field(default_factory=list)
+    parks: dict[int, _Park] = field(default_factory=dict)  # by index in `items`
     possible: bool = False
     assumed: bool = False
     ends_run: bool = False  # the odometer chain changes at `z` (25.6)
@@ -364,6 +379,7 @@ class _Run:
 
     drop: float
     nodes: list[_Node | None]
+    parks: list[_Park]
     limits: list[Band]
     spans: list[int]  # span of each item, counted from the start of the run
     reach: list[tuple[Band, Band]]
@@ -401,7 +417,7 @@ class _Builder:
         unseen = self.p.climate_unseen_max if watch.get("blind") else 0.0
         return self.p.climate_max * on / HOUR + unseen
 
-    def _standing(
+    def standing(
         self, lo: int | None, hi: int | None, watch: Mapping[str, Any] | None
     ) -> float:
         """The upper limit of a parking in points (ENE-24.2)."""
@@ -409,6 +425,21 @@ class _Builder:
             return INF
         standby = self.p.standby_max * _hours(lo, hi)
         return (standby + self._climate(watch)) / self.point
+
+    def share(self, park: _Park, lo: int, hi: int) -> float:
+        """The part of a parking in [lo, hi], by the energy possible (34.2)."""
+        seen = park.watch or {}
+        blind = _within(seen.get("blind", ()), park.start, park.end)
+
+        def possible(a: int, b: int) -> float:
+            unseen = _within(seen.get("blind", ()), a, b) / blind if blind else 0.0
+            return (
+                self.p.standby_max * _hours(a, b)
+                + self.p.climate_max * _within(seen.get("climate", ()), a, b) / HOUR
+                + self.p.climate_unseen_max * unseen
+            )
+
+        return possible(lo, hi) / possible(park.start, park.end)
 
     def _gaps(
         self, watch: Mapping[str, Any] | None, reported: float = 0.0
@@ -451,7 +482,7 @@ class _Builder:
         kind = UNEXPLAINED if row.cls == _UNALLOCATED else TRIP
         hi = (p.trip_energy_max * km + p.trip_start_max) / self.point
         if row.cls == COMBINED_SEGMENT:
-            hi += self._standing(row.start_lo, row.end_hi, e.get("trip"))
+            hi += self.standing(row.start_lo, row.end_hi, e.get("trip"))
         node = _Node(kind, row, row.start_lo, row.start_hi, row.end_lo, row.end_hi, km)
         node.park = row.energy.get("park")
         node.limits = (-p.trip_recovery_max * km / self.point, hi)
@@ -532,12 +563,24 @@ class _Builder:
         node.end = _Mark(row.end_lo, _band(lo, hi, q))
 
     def charge_start(
-        self, node: _Node, before: _Node | None, inside: bool = False
+        self, node: _Node, trip: _Node | None, inside: bool = False
     ) -> None:
-        """ENE-23.4 and 23.5; `before` is the item before the charge."""
+        """ENE-23.4 to 23.6; `trip` is the last one before the charge."""
         p, row, e = self.p, node.row, node.row.energy
         q0, q1, q2 = e.get("q0"), e.get("q1"), e.get("q2")
-        if row.kind != "reported" or q0 is None or q1 is None:
+        if row.kind != "reported":
+            return
+        settled = -INF  # when the display has settled after the trip
+        if trip is not None:
+            settled = (node.start_hi if inside else trip.end_hi) + p.soc_lag
+            if inside or min(row.end_hi or INF, q1[0] if q1 else INF) < settled:
+                node.flags.add("start_unsettled")
+                trip.flags.add("start_unsettled")
+        if node.end is not None and (row.end_hi or INF) < settled:
+            a = node.end.anchor  # not settled at the end either (23.6)
+            early = a.lo - p.soc_settle - p.soc_unsettled
+            node.end = _Mark(node.end.at, _band(early, a.hi, a.shown))
+        if q0 is None or q1 is None:
             return
         power = self._power(row)
 
@@ -549,22 +592,7 @@ class _Builder:
 
         shown = min(q0[1], q1[1])
         lo, hi = reachable(q1), shown + 0.5
-        arrived = None
-        if inside:
-            arrived = node.start_hi
-        elif before is not None and before.kind != CHARGE:
-            arrived = before.end_hi
-        if (
-            before is not None
-            and arrived is not None
-            and (inside or q1[0] < arrived + p.soc_lag)
-        ):
-            if node.end is not None and (row.end_hi or INF) < arrived + p.soc_lag:
-                a = node.end.anchor  # the display is not settled at the end either
-                early = a.lo - p.soc_settle - p.soc_unsettled
-                node.end = _Mark(node.end.at, _band(early, a.hi, a.shown))
-            node.flags.add("start_unsettled")
-            before.flags.add("start_unsettled")
+        if inside or q1[0] < settled:
             lo -= p.soc_settle + p.soc_unsettled
             if q2 is not None:
                 lo, hi = max(lo, reachable(q2)), min(hi, q2[1] + 0.5)
@@ -572,6 +600,20 @@ class _Builder:
                     middle = (row.start_lo + node.start_hi) / 2
                     shown = q2[1] - row.peak * _hours(middle, q2[0]) / self.point
         node.begin = _Mark(node.start_hi, _band(lo, hi, shown))
+
+    def leaves(self, n: _Node, following: _Node) -> int:
+        """The end of the parking after `n` (ENE-24.2).
+
+        The evidence reaches to the first increase if climate control ran on
+        after the departure report.
+        """
+        end = following.start_hi
+        climate = (n.park or {}).get("climate", ())
+        if following.kind != CHARGE and any(
+            b > end - POLL_CLUSTER_US for _, b in climate
+        ):
+            end = max(end, following.row.first_increase_at)
+        return end
 
     def public(self, row: ChargeRow, nodes: Sequence[_Node]) -> bool:
         """ENE-25.5; whether the charge counts beside those of the recording."""
@@ -611,8 +653,9 @@ class _Builder:
             rise = max(0.0, following.begin.anchor.shown - n.end.anchor.shown)
             if rise > p.parked_rise_max:
                 rise = 0.0  # a hidden charge
-        hi = self._standing(n.end_lo, following.start_hi, watch)
-        hours = _hours(n.end_lo or n.start_hi, following.start_hi)
+        end = self.leaves(n, following)
+        hi = self.standing(n.end_lo, end, watch)
+        hours = _hours(n.end_lo or n.start_hi, end)
         weight = max(hours * p.standby_expected / 0.2, 0.001)
         return (
             Item(PARKING, -rise, max(hi, 0.0), weight),
@@ -662,6 +705,15 @@ class _Builder:
                 break
             following = nodes[i + 1]
             item, charged, assumed = self.parking(n, following)
+            start = n.end_lo or n.start_hi
+            if n.kind == CHARGE and n.row.kind == "hidden":
+                start = n.end_hi or start  # the one before reaches to here
+            end = max(start, self.leaves(n, following))
+            span.parks[len(span.items)] = _Park(start, end, n.park, n.end_lo is None)
+            if following.kind == CHARGE:
+                span.parks[len(span.items)].flags |= following.flags & {
+                    "start_unsettled"
+                }
             span.items.append(item)
             span.nodes.append(None)
             span.assumed |= assumed
@@ -773,6 +825,25 @@ def _joined(trip: _Node, charge: _Node) -> Mapping[str, Any] | None:
     }  # fmt: skip
 
 
+def _within(parts: Iterable[Sequence[float]], lo: float, hi: float) -> float:
+    """The time of the parts inside [lo, hi]."""
+    return sum(max(0.0, min(b, hi) - max(a, lo)) for a, b in parts)
+
+
+def _clipped(
+    watch: Mapping[str, Any] | None, lo: float, hi: float
+) -> Mapping[str, Any] | None:
+    """The part of the evidence of climate control inside [lo, hi]."""
+    if watch is None:
+        return None
+    return {
+        key: [
+            [max(a, lo), min(b, hi)] for a, b in watch.get(key, ()) if a < hi and b > lo
+        ]
+        for key in ("climate", "blind")
+    }
+
+
 def _positive(limits: Band) -> Range:
     """Limits of a withdrawal as the range of what a charge brings."""
     lo, hi = limits
@@ -798,8 +869,10 @@ class Vehicle:
         self._p = p
         self._point = capacity / 100
         self._sessions = sessions
+        self._parks: list[_Park] = []
+        self._drops: list[float] = []  # of every run, also of only a parking
         free = [s for s in rows.sessions if s.link != "linked"]
-        builder = _Builder(capacity, sessions, free, p)
+        self._builder = builder = _Builder(capacity, sessions, free, p)
         trips = [
             builder.segment(s)
             for s in _order([s for s in rows.segments if s.vehicle_id == vehicle_id])
@@ -823,9 +896,12 @@ class Vehicle:
                 builder.charge_end(before, n.row.first_increase_at)
                 if "near_full" in before.flags:
                     n.flags.add("near_full")
-        for before, n in pairs:
-            if n.kind == CHARGE:
-                builder.charge_start(n, before)
+        trip = None
+        for n in self._nodes:
+            if n.kind != CHARGE:
+                trip = n
+                continue
+            builder.charge_start(n, trip)
         self._runs: list[_Run] = []
         self.conflicts = 0
         if self._nodes:
@@ -917,11 +993,16 @@ class Vehicle:
             tail = {last}
             if last.run is not None:
                 tail |= {n for n in self._runs[last.run].nodes if n is not None}
+                for park in self._runs[last.run].parks:
+                    park.flags.add("provisional")
             for n in tail:
                 n.flags.add("provisional")
 
     def _span(self, k: int, span: _Span, solution: Solution) -> None:
         charged = any(i.kind == CHARGE for i in span.items)
+        for i, park in span.parks.items():
+            park.range = solution.ranges[k][i]
+            self._parks.append(park)
         for i, node in enumerate(span.nodes):
             if node is None:
                 continue
@@ -968,10 +1049,18 @@ class Vehicle:
         marks = [chain[0].a, *(s.z for s in chain)]
         drop = marks[a].anchor.shown - marks[z].anchor.shown  # type: ignore[union-attr]
         starts = [n.start_hi for s in chain[a:z] for n in s.nodes if n is not None]
+        assumed = any(s.assumed for s in chain[a:z])
+        parks = []
+        for k in range(a, z):
+            for i, park in chain[k].parks.items():
+                park.value, park.run = solution.values[k][i], len(self._drops)
+                if assumed:
+                    park.flags.add("assumed_uncharged")
+                parks.append(park)
+        self._drops.append(drop)
         if not starts:
             return  # only a parking
-        run = _Run(drop, [], [], [], [], min(starts), max(starts))
-        assumed = any(s.assumed for s in chain[a:z])
+        run = _Run(drop, [], parks, [], [], [], min(starts), max(starts))
         for k in range(a, z):
             for i, (item, node) in enumerate(
                 zip(chain[k].items, chain[k].nodes, strict=True)
@@ -1185,7 +1274,44 @@ class Vehicle:
             reason,
             _flags({f for n in qualified for f in n.flags if f in _SUM_FLAGS}),
             charge_flags,
+            *self._standby(start, end),
         )
+
+    def _standby(
+        self, start: float, end: float
+    ) -> tuple[Quantity, float | None, tuple[str, ...]]:
+        """ENE-34: the energy of the parkings, their time with a value, flags."""
+        value = lo = hi = hours = known = 0.0
+        flags: set[str] = set()
+        runs: set[int | None] = set()
+        for park in self._parks:
+            a, b = max(park.start, start), min(park.end, end)
+            if a >= b and not start <= park.start < end:
+                continue
+            hours += _hours(a, b)
+            if park.value is None or park.range is None:
+                continue
+            runs.add(park.run)
+            known += _hours(a, b)
+            flags |= park.flags
+            if (a, b) == (park.start, park.end):
+                value += park.value
+                lo += park.range[0]
+                hi += park.range[1]
+                continue
+            # 34.2: a part of it; all or nothing can lie in the other parts.
+            value += park.value * self._builder.share(park, a, b)
+            lo += min(park.range[0], 0.0)
+            limit = self._builder.standing(a, b, _clipped(park.watch, a, b))
+            hi += min(max(park.range[1], 0.0), INF if park.open else limit)
+        total = Quantity()
+        if runs:
+            drop = sum(self._drops[r] for r in runs if r is not None)
+            shown = drop >= self._p.point_min_drop - EPS
+            total = Quantity(
+                self._kwh(value) if shown else None, self._kwh(lo), self._kwh(hi)
+            )
+        return total, known / hours if hours else None, _flags(flags)
 
     def _charging(
         self, start: float, end: float, has_evidence: bool

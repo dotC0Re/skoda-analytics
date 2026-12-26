@@ -315,6 +315,34 @@ def test_charge_end_soon_after_a_trip(end, leaves, expected) -> None:
     assert bands(log.vehicle()._charges[0])[1] == expected
 
 
+@pytest.mark.parametrize("missing", ["q0", "q1", None])
+def test_short_charge_after_a_trip(missing: str | None) -> None:
+    """T-ENE-01: ENE-23.6: the end is unsettled also without a charging start."""
+    log = Log()
+    log.trip(0, 100, 40, 80, None)
+    args = {"q0": 55, "q1": 55} | ({missing: None} if missing else {})
+    log.charge(101, 106, soc_end=56, **args)
+    log.trip(300, 320, 20, 53, 50)
+    v = log.vehicle()
+    assert v.conflicts == 0 and bands(v._charges[0])[1] == (50.5, 56.5, 56)
+    assert all("start_unsettled" in x.flags for x in (v.trips[1], v.charges[1]))
+    assert "start_unsettled" not in v.trips[2].flags
+
+
+def test_second_charge_right_after_a_trip() -> None:
+    """T-ENE-01: ENE-23.5: the end of the trip counts, not the charge between."""
+    for start, unsettled in ((109, True), (110, False)):
+        log = Log()
+        log.trip(0, 100, 10, 80, None)
+        log.charge(101, 104, 79, 79, 79)
+        log.charge(start, 200, 79, 79, 90, q2=[us(111), 76])
+        log.trip(400, 420, 20, 90, 86)
+        v = log.vehicle()
+        assert ("start_unsettled" in v.charges[2].flags) is unsettled
+        # q2 shows that it began lower than displayed.
+        assert bands(v._charges[1])[0][1] == (76.5 if unsettled else 79.5)
+
+
 def test_near_full_marks_both_neighbours() -> None:
     """T-ENE-01: ENE-23.9: the charge and the trip after it, no other one."""
     log = Log()
@@ -532,7 +560,9 @@ def test_charge_inside_a_trip() -> None:
             s = log.session(start, start + 20, {"reset": True, "high": [us(70), 10.0],
                                                 "peak": 11.0})  # fmt: skip
         args = {"q0": 65, "q1": 65, "soc_end": 78, "gain": 13} | charge
+        ends = args.pop("ends", {})
         log.charge(start, start + 20, session=s, **args)
+        log.rows.charges[0].energy.update(ends)
         log.trip(200, 220, 20, 70, 66)
         v = log.vehicle()
         return v, v.trips[1], v.charges[1]
@@ -548,6 +578,9 @@ def test_charge_inside_a_trip() -> None:
         ("charge_bridged", "start_unsettled"),
         ("charge_bridged", "start_unsettled", "power_conflict"),
     )
+    # Nothing reported the SoC at the end, 5 min after the last one: 1.19 points.
+    ends = {"last": [us(65), 78], "end": [us(65), us(70)]}
+    assert rng(day(50, ends=ends)[2]) == (near(12 * P), near(19 * P + 11 / 12))
     # Only the wallbox: 0.80 to 0.98 of 10 to 10 kWh (the last report at the end).
     _, t, c = day(50, True, q0=None)
     assert (rng(c), c.source) == ((8.0, 9.8), "wallbox")
@@ -1368,6 +1401,172 @@ def test_efficiency_and_meter_conflict() -> None:
         assert c.efficiency == (
             None if gain < 10 else tuple(near(x, 1e-6) for x in expected)
         )
+
+
+# ------------------------------------------------------------ T-ENE-22
+
+
+def test_standby_energy() -> None:
+    """T-ENE-22: ENE-34.1 to 34.3, 27.2: with the trips it is what the display lost."""
+    log = Log()
+    log.trip(0, 20, 10, 50, 48)
+    log.trip(3 * DAY - 40, 3 * DAY - 20, 10, 42, 40)
+    log.charge(3 * DAY + 60, 3 * DAY + 90, 40, 40, 60, gain=20)
+    log.rows.segments[0].energy["park"] = {
+        "climate": [[us(DAY + 100), us(DAY + 130)]],
+        "blind": [[us(2 * DAY + 100), us(2 * DAY + 200)]],
+    }
+    v = log.vehicle()
+    total = v.total()
+    first, second = v._parks
+    assert total.standby.value + total.driving.value == near(10 * P, 1e-9)
+    assert total.standby.value == near((first.value + second.value) * P, 1e-9)
+    assert total.standby.lo <= total.standby.value <= total.standby.hi
+    assert (total.standby_coverage, total.standby_flags) == (1, ())
+    # A parking over several days counts in each by the energy possible there.
+    days = [v.period(us(i * DAY), us((i + 1) * DAY), True) for i in range(4)]
+    assert sum(d.standby.value for d in days) == near(total.standby.value, 1e-9)
+    possible = 0.02 * (3 * 24 - 1) + 3.5 + 3
+    assert days[1].standby.value == near(first.value * P * 3.98 / possible, 1e-9)
+    assert days[2].standby.value > 5 * days[0].standby.value > 0
+    # At most 20 W, 7 kW with climate control and 3 kWh unseen, on its own day.
+    use = 0.02 * 24
+    assert [d.standby.hi for d in days[:2]] == [
+        near(0.02 * (24 - 1 / 3)),
+        near(use + 3.5),
+    ]
+    assert days[2].standby.hi == near(use + 3 + 0.02 / 3 - 0.02 * 40 / 60)
+    assert [d.standby.lo for d in days[:3]] == [0, 0, 0]
+    assert days[3].standby.hi == near(0.02, 1e-9)  # one hour
+    # A part that only touches the unobserved time has none of it.
+    for lo, hi in ((2 * DAY, 2 * DAY + 100), (2 * DAY + 200, 2 * DAY + 300)):
+        part = v.period(us(lo), us(hi), True)
+        assert part.standby.hi == near(0.02 * 100 / 60, 1e-9)
+    # Nothing ended or began there, or it still lasts.
+    empty = v.period(us(5 * DAY), us(6 * DAY), True)
+    assert (empty.standby, empty.standby_coverage) == (Quantity(), None)
+
+
+def test_standby_until_the_first_increase() -> None:
+    """T-ENE-22: ENE-24.2, 34.2: climate control on after the departure report."""
+
+    def days(off: float, first: float = DAY + 20) -> list:
+        log = Log()
+        log.trip(DAY - 200, DAY - 180, 10, 60, 58)
+        log.trip(DAY - 10, DAY + 40, 10, 55, 53, kind="none")
+        log.rows.segments[1] = log.rows.segments[1]._replace(
+            first_increase_at=us(first)
+        )
+        on = [[us(DAY - 20), us(off)]]
+        log.rows.segments[0].energy["park"] = {"climate": on}
+        v = log.vehicle()
+        assert v.conflicts == 0
+        return [v.period(us(i * DAY), us((i + 1) * DAY), True).standby for i in (0, 1)]
+
+    # Half of the 40 min of climate control lie after midnight.
+    before, after = days(DAY + 20)
+    assert after.hi == near(0.02 / 3 + 7 / 3, 1e-6)
+    assert after.value == near(
+        before.value * after.hi / (after.hi + 0.02 * 160 / 60), 0.01
+    )
+    assert after.lo <= after.value <= after.hi
+    # Off before the report: the parking ends with the report.
+    before, after = days(DAY - 11)
+    assert after == Quantity() and before.value > 0
+
+
+def test_time_of_a_parking() -> None:
+    """T-ENE-22: ENE-23.10, 34.5: a hidden charge, and an unknown begin."""
+    log = Log()
+    log.trip(0, 20, 10, 60, 58)
+    log.trip(100, 120, 10, 58, 56)
+    log.charge(800, 800, None, None, None, kind="hidden", gain=10, start_lo=200)
+    log.rows.charges[0] = log.rows.charges[0]._replace(end_lo=us(200))
+    log.trip(1000, 1020, 10, 66, 64)
+    log.trip(1200, 1220, 10, 64, 62)
+    # 80 and 180 min with a value, 680 and 200 without; none counts twice.
+    assert log.vehicle().total().standby_coverage == near(260 / 1140, 1e-6)
+    log = Log()
+    log.trip(DAY - 60, DAY - 40, 5, 60, 58)
+    log.rows.segments[0] = log.rows.segments[0]._replace(end_lo=None)
+    log.trip(DAY + 600, DAY + 620, 10, 40, 38)
+    day = log.vehicle().period(us(DAY), us(2 * DAY), True).standby
+    assert day.lo <= day.value <= day.hi and day.value > 10 * P
+
+
+def test_standby_between_two_charges() -> None:
+    """T-ENE-22: ENE-34.2, 34.3: bounds of a whole parking and of its parts."""
+
+    def days(change: float, *periods: tuple, **park: Any) -> list:
+        log = Log()
+        log.charge(0, 60, 50, 50, 80, gain=30)
+        log.charge(DAY + 60, DAY + 120, 80 + change, 80 + change, 95, gain=15)
+        log.rows.charges[0].energy["park"] = park
+        v = log.vehicle()
+        return [v.period(us(a), us(b), True).standby for a, b in periods]
+
+    whole, first, second = (60, DAY + 60), (0, DAY), (DAY, 2 * DAY)
+    on = [[us(DAY - 60), us(DAY)]]  # climate control in the first day
+    a, b, c = days(-5, whole, first, second, climate=on)
+    assert rng(a) == (near(4 * P), near(6 * P))
+    assert rng(b) == (0, near(6 * P)) and rng(c) == (0, 0.02)
+    assert a.value == near(b.value + c.value, 1e-9) and c.value < b.value / 100
+    # The display rose: the parts can be negative, but nothing was gained.
+    a, b, c = days(2, whole, first, second)
+    assert rng(a) == (near(-2 * P), near(-P))
+    assert rng(b) == rng(c) == (near(-2 * P), 0) and a.value is None
+    # A stop without duration counts once, and what only touches it not at all.
+    log = Log()
+    log.trip(DAY - 60, DAY, 10, 80, None)
+    log.trip(DAY, DAY + 60, 10, 80, 75)
+    log.trip(DAY + 70, DAY + 90, 10, 75, 70)
+    v = log.vehicle()
+    assert v.period(us(DAY), us(DAY + 60), True).standby.value == 0
+    for lo, hi in ((0, DAY), (DAY + 1, DAY + 60), (DAY + 70, 2 * DAY)):
+        assert v.period(us(lo), us(hi), True).standby == Quantity(), lo
+
+
+def test_standby_without_a_value() -> None:
+    """T-ENE-22: ENE-34.4, 34.5: unknown instead of 0, and what is left out."""
+
+    def day(*drops: float, gaps: Any = (), between: int = 600, end: float = EVER):
+        log, soc = Log(), 90.0
+        for i, drop in enumerate(drops):
+            log.trip(i * between, i * between + 20, 10, soc, soc - drop)
+            soc -= drop
+        log.charge(len(drops) * between, len(drops) * between + 60, soc, soc,
+                   soc + 5, gain=5)  # fmt: skip
+        log.rows.segments[0].energy["park"] = {"gaps": list(gaps)}
+        return log.vehicle().period(0, end, True)
+
+    # 30.8: a display that hardly moved says nothing.
+    for drops, shown in (((1, 0), False), ((1, 1), True), ((1, 2), True)):
+        total = day(*drops)
+        assert (total.standby.value is not None) is shown, drops
+        assert total.standby.hi > 0 and total.standby_coverage == 1
+    # A possible charge in the first of two parkings of 580 min.
+    total = day(5, 5, gaps=[gap(30, 590, True, False, 85, 80)])
+    assert total.standby_coverage == near(0.5) and total.standby.value > 0
+    assert total.standby_flags == ()
+    total = day(5, gaps=[gap(30, 590, True, False, 85, 80)])
+    assert (total.standby, total.standby_coverage) == (Quantity(), 0)
+    total = day(5, 5, gaps=[gap(30, 590, False, False, 85, 85)])
+    assert total.standby_flags == ("assumed_uncharged",)
+    # The start of the charge right after the arrival is not settled.
+    assert day(5, 5).standby_flags == ()
+    assert day(5, 5, between=25).standby_flags == ("start_unsettled",)
+    early = day(5, 5, between=25, end=us(26))  # the parking before that trip
+    assert early.standby.value is not None and early.standby_flags == ()
+    # A conflict in the first of two: 20 points while parked.
+    log = Log()
+    log.trip(0, 20, 10, 90, 88)
+    log.trip(600, 620, 10, 68, 66)
+    log.trip(1200, 1220, 10, 66, 64)
+    total = log.vehicle().total()
+    assert total.standby.hi < 1 and total.standby_coverage == near(0.5)
+    # The newest values can still change.
+    log = _pair()
+    assert log.vehicle().total().standby_flags == ("provisional",)
 
 
 # ------------------------------------------------------------ T-ENE-12, 16

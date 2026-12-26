@@ -747,6 +747,9 @@ def _session_energy(
         # After a restart the value can have been there since the one before.
         since = s.t
         if before is not None and before.session != s.session:
+            ended = sess.end_hi is not None and s.t > sess.end_hi
+            if ended and s.num > before.num:  # type: ignore[operator]
+                break  # by a session that nobody saw
             since = max(before.t, start)
             unseen |= s.num > before.num  # type: ignore[operator]
         before = s

@@ -1346,6 +1346,178 @@
           }
         }
       },
+      "standby_energy": {
+        "name": "Standverbrauch",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "time_coverage": {
+            "name": "Zeitabdeckung"
+          }
+        }
+      },
+      "standby_energy_day": {
+        "name": "Standverbrauch heute",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "time_coverage": {
+            "name": "Zeitabdeckung"
+          }
+        }
+      },
+      "standby_energy_week": {
+        "name": "Standverbrauch diese Woche",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "time_coverage": {
+            "name": "Zeitabdeckung"
+          }
+        }
+      },
+      "standby_energy_month": {
+        "name": "Standverbrauch diesen Monat",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "time_coverage": {
+            "name": "Zeitabdeckung"
+          }
+        }
+      },
+      "standby_energy_year": {
+        "name": "Standverbrauch dieses Jahr",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "assumed_uncharged": {
+            "name": "Kein Laden angenommen"
+          },
+          "start_unsettled": {
+            "name": "Ladebeginn unsicher"
+          },
+          "provisional": {
+            "name": "Vorläufig"
+          },
+          "previous": {
+            "name": "Vorheriger Zeitraum"
+          },
+          "time_coverage": {
+            "name": "Zeitabdeckung"
+          }
+        }
+      },
       "unassigned_wallbox_energy": {
         "name": "Wallbox-Energie ohne Fahrzeug",
         "state_attributes": {

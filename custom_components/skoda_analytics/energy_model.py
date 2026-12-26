@@ -148,6 +148,9 @@ class PeriodEnergy:
     reason: str | None = None  # why `driving` has no value
     flags: tuple[str, ...] = ()
     charging_flags: tuple[str, ...] = ()  # those of `charging`
+    standby: Quantity = Quantity()  # parked, climate control included (ENE-34)
+    standby_coverage: float | None = None  # share of the parked time, 0 to 1
+    standby_flags: tuple[str, ...] = ()
 
 
 class VehicleEnergy(Protocol):

@@ -50,7 +50,12 @@ RECORDING = "sensor.skoda_analytics_recording_status"
 CAPACITY = 63.7  # distinctive: must not appear in a log or the diagnostics
 KEYS = [
     f"{quantity}{suffix}"
-    for quantity in ("driving_energy", "charging_energy", "consumption")
+    for quantity in (
+        "driving_energy",
+        "charging_energy",
+        "consumption",
+        "standby_energy",
+    )  # fmt: skip
     for suffix in ("", "_day", "_week", "_month", "_year")
 ]
 _HA_ATTRIBUTES = {
@@ -72,9 +77,15 @@ FULL = PeriodEnergy(
     charges_without_energy=2,
     flags=("assumed_uncharged", "start_unsettled", "near_full"),
     charging_flags=("provisional",),
+    standby=Quantity(0.75, 0.0, 5.5),
+    standby_coverage=0.625,
+    standby_flags=("assumed_uncharged",),
 )
 PREVIOUS = PeriodEnergy(
-    driving=Quantity(3.0), charging=Quantity(4.0), consumption=Quantity(17.0)
+    driving=Quantity(3.0),
+    charging=Quantity(4.0),
+    consumption=Quantity(17.0),
+    standby=Quantity(0.5),
 )
 
 
@@ -177,7 +188,16 @@ async def test_sensors_show_the_energy(hass: HomeAssistant) -> None:
         "upper_bound": 21.5,
         "energy_coverage": 0.875,
     }
+    standby = {
+        "view": "current",
+        "assumed_uncharged": True,
+        "lower_bound": 0.0,
+        "upper_bound": 5.5,
+        "time_coverage": 0.625,
+    }
     for key, value, attributes in (
+        ("standby_energy", "0.75", standby),
+        ("standby_energy_month", "0.75", standby | {"previous": 0.5}),
         ("driving_energy", "11.5", driving),
         ("driving_energy_week", "11.5", driving | {"previous": 3.0}),
         ("charging_energy", "20.0", charging),
@@ -495,6 +515,7 @@ def test_texts_of_the_energy() -> None:
                 "Driving energy",
                 "Energy into battery this week",
                 "Consumption this year",
+                "Standby consumption today",
                 "Wallbox energy without vehicle",
                 "Usable battery capacity",
                 "Battery capacity missing",
@@ -507,6 +528,7 @@ def test_texts_of_the_energy() -> None:
                 "Fahrenergie",
                 "Energie in den Akku diese Woche",
                 "Verbrauch dieses Jahr",
+                "Standverbrauch heute",
                 "Wallbox-Energie ohne Fahrzeug",
                 "Nutzbare Akkukapazität",
                 "Akkukapazität fehlt",
@@ -523,11 +545,12 @@ def test_texts_of_the_energy() -> None:
             sensors["driving_energy"]["name"],
             sensors["charging_energy_week"]["name"],
             sensors["consumption_year"]["name"],
+            sensors["standby_energy_day"]["name"],
             sensors["unassigned_wallbox_energy"]["name"],
             steps["settings"]["data"][CONF_CAPACITY],
             issue["title"],
         ) == names
-        assert steps["consents"]["data"][CONF_CAPACITY] == names[4]
+        assert steps["consents"]["data"][CONF_CAPACITY] == names[5]
         context = texts["options"]["step"]["context"]
         assert shade in context["data_description"]["temperature"]
         assert not any(c.isdigit() for c in issue["description"])

@@ -1346,6 +1346,178 @@
           }
         }
       },
+      "standby_energy": {
+        "name": "Standby consumption",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "time_coverage": {
+            "name": "Time covered"
+          }
+        }
+      },
+      "standby_energy_day": {
+        "name": "Standby consumption today",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "time_coverage": {
+            "name": "Time covered"
+          }
+        }
+      },
+      "standby_energy_week": {
+        "name": "Standby consumption this week",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "time_coverage": {
+            "name": "Time covered"
+          }
+        }
+      },
+      "standby_energy_month": {
+        "name": "Standby consumption this month",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "time_coverage": {
+            "name": "Time covered"
+          }
+        }
+      },
+      "standby_energy_year": {
+        "name": "Standby consumption this year",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "assumed_uncharged": {
+            "name": "No charging assumed"
+          },
+          "start_unsettled": {
+            "name": "Charge start uncertain"
+          },
+          "provisional": {
+            "name": "Provisional"
+          },
+          "previous": {
+            "name": "Previous period"
+          },
+          "time_coverage": {
+            "name": "Time covered"
+          }
+        }
+      },
       "unassigned_wallbox_energy": {
         "name": "Wallbox energy without vehicle",
         "state_attributes": {

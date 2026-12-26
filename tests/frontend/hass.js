@@ -24,6 +24,8 @@ const PERIOD_ENERGY = {
   driving: quantity(41),
   charging: quantity(52),
   consumption: quantity(17),
+  standby: quantity(2),
+  standby_coverage: 0.97,
   estimated: 1.2,
   unexplained: 0,
   wallbox: range(55, 57),

@@ -283,11 +283,13 @@ def _sums(
     if vehicle is None:
         return None
     e = vehicle.period(*window, value.known_distance is not None)
-    flags = {*e.flags, *e.charging_flags}
+    flags = {*e.flags, *e.charging_flags, *e.standby_flags}
     return {
         "driving": _quantity(e.driving),
         "charging": _quantity(e.charging),
         "consumption": _quantity(e.consumption),
+        "standby": _quantity(e.standby),
+        "standby_coverage": _round(e.standby_coverage),
         "estimated": _round(e.estimated),
         "unexplained": _round(e.unexplained),
         "wallbox": _range(e.wallbox),

@@ -172,6 +172,8 @@ def test_departure_and_charges_of_a_recording() -> None:
     # The poll after the charge has the mileage: nothing seen before it.
     assert day(150, (100, 150))["soc"] is None
     assert day(155, (100, 150))["soc"] == [us(150, 40 * MS), 64]
+    # The mileage rises while the vehicle still reports charging.
+    assert day(150, (100, 160))["soc"] is None
     # The latest charge counts.
     assert day(200, (100, 120), (160, 200))["soc"] is None
     # A charge that begins in the poll of the mileage follows the departure,
@@ -648,6 +650,10 @@ def test_session_energy(energy: list, reset: bool, first: Any, high: Any) -> Non
         # Higher: from 0 or from 12, and there since the start at the latest.
         ([(115, 14)], False, (10, 0), (95, 14), 13),
         ([(115, 14), (120, 15)], False, (10, 0), (120, 15), 13),
+        # Higher after the end: from a session that nobody saw.
+        ([(130, 14)], False, (10, 0), (95, 14), 13),
+        ([(130 + 1e-6, 14)], False, (10, 12), (95, 12), 1),
+        ([(120, 13), (131, 14)], False, (10, 0), (131, 14), 13),
         # The same value: nothing has changed.
         ([(115, 12), (120, 13)], False, (10, 12), (120, 13), 1),
     ],

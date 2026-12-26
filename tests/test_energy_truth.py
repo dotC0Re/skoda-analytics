@@ -7,6 +7,7 @@ with interruptions. Everything is invented (GRD-06).
 
 from __future__ import annotations
 
+import math
 from bisect import bisect_right
 from pathlib import Path
 from random import Random
@@ -22,6 +23,7 @@ from .test_bounded import _run, _Runtime
 
 CAPACITY = 77.0
 POINT = CAPACITY / 100
+HOUR = 60 * MIN
 SETTLED = 9.9  # minutes until the display has settled (PAR-52 less a poll)
 
 
@@ -116,6 +118,12 @@ class World:
             drawn = None  # elsewhere
         self.charges.append((start, self.t, energy, power, fast, drawn))
 
+    def level(self, minute: float) -> float:
+        """The true SoC; between two points it changes evenly."""
+        i = bisect_right(self.points, minute + 1e-6, key=lambda p: p[0])
+        (a, x, *_), (b, y, *_) = (*self.points, self.points[-1])[i - 1 : i + 1]
+        return x + (y - x) * max(minute - a, 0) / (b - a) if b > a else x
+
     def at(self, minute: float) -> tuple[float, float]:
         """The shown SoC and the mileage."""
         i = min(
@@ -165,10 +173,20 @@ class World:
         return story
 
 
+def _part(vehicle, park, start: int, end: int):
+    """The standby energy that this parking alone has in [start, end)."""
+    every, vehicle._parks = vehicle._parks, [park]
+    drops, vehicle._drops = vehicle._drops, [100.0] * len(vehicle._drops)
+    try:
+        return vehicle.period(start, end, True).standby
+    finally:
+        vehicle._parks, vehicle._drops = every, drops
+
+
 @pytest.mark.parametrize("outages", [False, True])
 @pytest.mark.parametrize("seed", range(12))
 async def test_true_energy(tmp_path: Path, seed: int, outages: bool) -> None:
-    """T-ENE-17: ENE-23, 24, 26.3, 28 to 29 for simulated weeks."""
+    """T-ENE-17: ENE-23, 24, 26.3, 28, 29 and 34 for simulated weeks."""
     world = World(seed)
     db = data_set(tmp_path / "observations.db")
     runtime = _Runtime(db)
@@ -206,7 +224,45 @@ async def test_true_energy(tmp_path: Path, seed: int, outages: bool) -> None:
             checked += 1
             if not inside(vehicle.charges[row.charge_id], same[0][2]):
                 wrong.append((same, vehicle.charges[row.charge_id]))
+    used = standing = 0.0
+    events = sorted([t[:2] for t in world.trips] + [c[:2] for c in world.charges])
+    for park in vehicle._parks:
+        # The true parking whose ends the polls saw up to 16 min later.
+        same = [
+            (a, b)
+            for (_, a), (b, _) in zip(events, events[1:], strict=False)
+            if abs(a - park.start / MIN) < 16 and abs(b - park.end / MIN) < 16
+        ]
+        clear = len(same) == 1 and "assumed_uncharged" not in park.flags
+        if park.range is None:
+            continue
+        if clear:
+            energy = (world.level(same[0][0]) - world.level(same[0][1])) * POINT
+            checked += 1
+            lo, hi = (x * POINT for x in park.range)
+            if not lo - 1e-6 <= energy <= hi + 1e-6:
+                wrong.append((same, energy, park))
+            if park.value is not None:
+                used, standing = used + park.value * POINT, standing + energy
+        # Cut at any hour, both parts and their values lie inside their ranges.
+        for at in range(park.start // HOUR + 1, math.ceil(park.end / HOUR)):
+            if park.value is None:
+                break
+            cuts = [(0, at * HOUR), (at * HOUR, 2**62)]
+            parts = [_part(vehicle, park, *cut) for cut in cuts]
+            assert sum(p.value for p in parts) == pytest.approx(park.value * POINT)
+            for n, part in enumerate(parts):
+                true = [part.value]
+                if clear:
+                    a, b = same[0]
+                    lo, hi = (max(a, at * 60), b) if n else (a, min(b, at * 60))
+                    lost = world.level(lo) - world.level(max(lo, hi))
+                    true.append(lost * POINT)
+                if not all(part.lo - 1e-6 <= x <= part.hi + 1e-6 for x in true):
+                    wrong.append((park, at, n, true, part))
     assert (wrong, vehicle.conflicts) == ([], 0)
+    total = vehicle.total().standby
+    assert total.lo <= standing <= total.hi and 0 < used <= total.value + 1e-6
     # An outage can hide a charge from the wallbox alone.
     assert outages or vehicle.source_conflicts == 0
     assert checked > len(world.trips) / 2

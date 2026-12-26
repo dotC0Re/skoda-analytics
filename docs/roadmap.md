@@ -162,14 +162,15 @@ on 2026-12-26: a page of its own in the sidebar (F-33).
 
 ### C Energy balance, backend (0.3.0)
 
-Details in [`spec-0.3.md`](spec-0.3.md) (1.0, approved on
-2026-12-26 after two independent reviews).
+Details in [`spec-0.3.md`](spec-0.3.md) (1.1; 1.0 approved on
+2026-12-26 after two independent reviews, standby energy added by the owner
+the same day).
 
 1. Developer decision R-09, made on 2026-12-26: closed-form interval
    arithmetic in pure Python, no solver and no `numpy` (D-51, D-52), tried against
    an enumeration of random cases and the examples of ENE-05, ENE-10 and
    ENE-14. Then the implementation specification with the owner decisions
-   F-37 to F-43 (approved on 2026-12-26).
+   F-37 to F-44 (approved on 2026-12-26).
 2. Quantization model and balance windows with anchors (ENE-02, ENE-03,
    ENE-22; level B0).
 3. Charging in the balance: bracket anchors, bridging and abstention
@@ -189,14 +190,25 @@ of that year takes 16 s and about 660 MiB with the roles added in 0.3. On the
 copy, runs of half a day each first gave other rows than a rebuild: older
 imported history moved the start of the window (since 0.2.0, only the earliest
 start of a trip) and hid the outdoor temperature. Both are fixed, the rows are
-equal, and T-TRP-02 covers it. The update to 0.3.0 rebuilds all rows. Open:
+equal, and T-TRP-02 covers it. The update to 0.3.0 rebuilds all rows. Three
+independent code reviews found faults with charges next to and inside trips,
+climate control before a departure and wallbox energy across an outage; they
+are fixed, and simulated weeks with known energy are now a test
+(`tests/test_energy_truth.py`). Known limits: a trip with a charge inside has
+a range and an estimate, but no value; if a long outage ends just before a
+departure at the edge of a bounded run, that run can miss the departure report
+that a rebuild finds; climate control that ran only during an outage of up to
+30 min is not seen, so a trip or parking next to it can use slightly more or
+less than its range says (1 of 380 simulated weeks); climate control while parked gets hardly any energy of
+its own, because its power is not known yet (stage E). Open:
 the release and the update on R, each with the owner's approval.
 
 ### E Learning vehicle model, backend (0.3.x)
 
 1. Vehicle profile as a prior in the vehicle settings (ENE-19), versioned
    (ANA-02).
-2. Parameter learning in SoC percent from single-trip, standby and
+2. Parameter learning in SoC percent from single-trip, standby (over the
+   temperature, with the power of climate control while parked) and
    multi-trip windows, including imported trips (ENE-15). It replaces the
    start distance of stage C (ENE-33).
 3. Pseudo-window validation and the activation rule for B3 (ENE-16, ENE-14).

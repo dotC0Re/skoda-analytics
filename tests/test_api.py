@@ -670,12 +670,15 @@ def fake_march() -> FakeVehicle:
                 driving=Quantity(3.14159, 2.5, 4.0004),
                 charging=Quantity(12.34567, 11.0, 13.0),
                 consumption=Quantity(18.66666, None, 22.22222),
+                standby=Quantity(0.44444, 0.0, None),
+                standby_coverage=0.98765,
+                standby_flags=("provisional",),
                 estimated=0.56789,
                 unexplained=0.0,
                 wallbox=(12.99999, None),
                 coverage=0.76923,
                 charges_without_energy=1,
-                flags=("provisional", "start_unsettled"),
+                flags=("start_unsettled",),
                 charging_flags=(
                     "assumed_uncharged", "start_unsettled", "meter_conflict"
                 ),
@@ -733,6 +736,7 @@ async def test_energy_in_the_answers(
         "driving": quantity(3.142, 2.5, 4.0),
         "charging": quantity(12.346, 11.0, 13.0),
         "consumption": quantity(18.667, None, 22.222),
+        "standby": quantity(0.444, 0.0, None), "standby_coverage": 0.988,
         "estimated": 0.568, "unexplained": 0.0, "wallbox": bounds(13.0),
         "coverage": 0.769, "charges_without_energy": 1, "reason": None,
         "flags": [
@@ -743,6 +747,7 @@ async def test_energy_in_the_answers(
         "driving": quantity(None, None, None),
         "charging": quantity(0.0, 0.0, 0.0),
         "consumption": quantity(None, None, None),
+        "standby": quantity(None, None, None), "standby_coverage": None,
         "estimated": None, "unexplained": None, "wallbox": bounds(),
         "coverage": None, "charges_without_energy": 0,
         "reason": "charging_possible", "flags": [],

@@ -48,9 +48,13 @@ Energy (in development on `main`, not released yet):
   under hub → the vehicle → reconfigure → "Label, capacity and consents".
   Without it there are no energy values from the battery level, and a repair
   issue asks for it. A new capacity recalculates all past values.
-- Sensors per vehicle: driving energy, energy into the battery and consumption,
-  in total and per day, week, month and year; at the hub the wallbox energy
-  without a vehicle. The page does not show energy yet.
+- Sensors per vehicle: driving energy, energy into the battery, consumption and
+  standby consumption, in total and per day, week, month and year; at the hub
+  the wallbox energy without a vehicle. The page does not show energy yet.
+- Standby consumption is what the vehicle used while parked, climate control
+  included. It is mostly smaller than one step of the battery level, so its
+  range is wide, and energy used by climate control while parked is for now
+  mostly counted to the trips around it.
 - A value is a share of the battery level change, allocated by a model, not a
   measurement. Its range holds every value that fits the reported battery
   levels and the assumed limits. An estimate, taken from other trips, stands in

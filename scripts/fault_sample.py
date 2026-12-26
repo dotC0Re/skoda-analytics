@@ -218,6 +218,10 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "Item(CHARGE, *limits, 0.0, c.wallbox)"
             " -> Item(CHARGE, *limits, 1.0, c.wallbox)": _CHARGE
         },
+        "shown = drop >= self._p.point_min_drop - EPS": {
+            "drop >= self._p.point_min_drop - EPS"
+            " -> drop > self._p.point_min_drop - EPS": _EPS
+        },
         "if both[0] <= both[1] + EPS:": {
             "both[0] <= both[1] + EPS -> both[0] < both[1] + EPS": _EPS
         },

@@ -502,6 +502,7 @@ ENERGY_QUANTITIES = {
     "driving_energy": "driving",
     "charging_energy": "charging",
     "consumption": "consumption",
+    "standby_energy": "standby",
 }
 _ENERGY_FLAGS = ("assumed_uncharged", "start_unsettled", "provisional")
 
@@ -511,7 +512,7 @@ def _round(value: float | None) -> float | None:
 
 
 class EnergySensor(_DomainSensor):
-    """Driving energy, charging energy or consumption, of all time or a period.
+    """Driving, charging or standby energy or consumption, in total or a period.
 
     Never `total_increasing`: a later charge or import may lower a value
     (ANA-09.4).
@@ -575,7 +576,10 @@ class EnergySensor(_DomainSensor):
             "upper_bound": _round(quantity.hi),
         }
         charging = self._quantity == "charging_energy"
+        standby = self._quantity == "standby_energy"
         flags = current.charging_flags if charging else current.flags
+        if standby:
+            flags = current.standby_flags
         attributes |= {flag: True for flag in _ENERGY_FLAGS if flag in flags}
         if previous is not None:
             attributes["previous"] = _round(getattr(previous, field).value)
@@ -586,6 +590,8 @@ class EnergySensor(_DomainSensor):
                 "wallbox_upper_bound": _round(hi),
                 "charges_without_energy": current.charges_without_energy,
             }
+        if standby:
+            return attributes | {"time_coverage": _round(current.standby_coverage)}
         attributes["energy_coverage"] = _round(current.coverage)
         if self._quantity == "driving_energy":
             attributes["estimated_energy"] = _round(current.estimated)
@@ -646,7 +652,7 @@ def _utc(us: int | None) -> datetime | None:
 
 
 def domain_sensors(view: VehicleView, subentry: ConfigSubentry) -> list[SensorEntity]:
-    """The 31 domain sensors of one vehicle."""
+    """The domain sensors of one vehicle."""
     result: list[SensorEntity] = [
         TotalSensor(view, subentry, key) for key in QUANTITIES
     ]
