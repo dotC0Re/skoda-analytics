@@ -574,10 +574,12 @@ class EnergySensor(_DomainSensor):
             "lower_bound": _round(quantity.lo),
             "upper_bound": _round(quantity.hi),
         }
-        attributes |= {flag: True for flag in _ENERGY_FLAGS if flag in current.flags}
+        charging = self._quantity == "charging_energy"
+        flags = current.charging_flags if charging else current.flags
+        attributes |= {flag: True for flag in _ENERGY_FLAGS if flag in flags}
         if previous is not None:
             attributes["previous"] = _round(getattr(previous, field).value)
-        if self._quantity == "charging_energy":
+        if charging:
             lo, hi = current.wallbox or (None, None)
             return attributes | {
                 "wallbox_lower_bound": _round(lo),

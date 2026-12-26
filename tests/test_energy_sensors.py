@@ -70,7 +70,8 @@ FULL = PeriodEnergy(
     wallbox=(22.0, 23.5),
     coverage=0.875,
     charges_without_energy=2,
-    flags=("assumed_uncharged", "start_unsettled", "provisional", "near_full"),
+    flags=("assumed_uncharged", "start_unsettled", "near_full"),
+    charging_flags=("provisional",),
 )
 PREVIOUS = PeriodEnergy(
     driving=Quantity(3.0), charging=Quantity(4.0), consumption=Quantity(17.0)
@@ -154,12 +155,7 @@ async def test_sensors_show_the_energy(hass: HomeAssistant) -> None:
     fake = Fake(FULL, PREVIOUS)
     _publish(entry, {VID: fake})
     await until(hass, lambda: _state(hass, "driving_energy").state == "11.5")
-    common = {
-        "view": "current",
-        "assumed_uncharged": True,
-        "start_unsettled": True,
-        "provisional": True,
-    }
+    common = {"view": "current", "assumed_uncharged": True, "start_unsettled": True}
     driving = common | {
         "lower_bound": 10.0,
         "upper_bound": 13.25,
@@ -167,7 +163,9 @@ async def test_sensors_show_the_energy(hass: HomeAssistant) -> None:
         "estimated_energy": 1.25,
         "unexplained_energy": 0.75,
     }
-    charging = common | {
+    charging = {  # the flags of the charges, not those of the trips
+        "view": "current",
+        "provisional": True,
         "lower_bound": 19.0,
         "upper_bound": 21.0,
         "wallbox_lower_bound": 22.0,
