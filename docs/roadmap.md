@@ -148,6 +148,18 @@ on 2026-12-26: a page of its own in the sidebar (F-33).
 4. Setup, unload and frontend lifecycle tested; the R part of T-LOG-04 (read
    only) with the owner's approval.
 
+* 2026-12-26, corrections after 0.2.1 (on `main`, not released):
+  * `soc_after` (TRP-10) ignored its limit and could take the SoC of a later
+    trip or charge. Now it ends at the next departure or charging start; the
+    algorithm version is 3, so the first start evaluates everything again.
+  * The distance sensors showed 0 without a unit between their first start and
+    the first evaluation. Home Assistant's statistics kept "no unit" and raised
+    a repair per sensor (observed on R). Now there is no number before the
+    first evaluation, and never one without its unit. Existing statistics are
+    not repaired by the update: the repair is done once in Home Assistant.
+  * The first evaluation after a start could miss a part of the start snapshot
+    until the next run, at most 15 minutes later. A second run follows.
+
 ### C Energy balance, backend (0.3.0)
 
 Details in [`spec-0.3.md`](spec-0.3.md) (draft 0.3, revised after an

@@ -476,6 +476,16 @@ def read_published_page(
 _EVIDENCE_SLACK: Final = 3_600_000_000
 
 
+def read_mileage_unit(db: Database, vehicle_id: str) -> str | None:
+    """The unit of the newest mileage binding of a vehicle."""
+    row = db.conn.execute(
+        "SELECT unit FROM binding WHERE vehicle_id = ? AND role = 'sensor.mileage'"
+        " ORDER BY valid_from DESC, binding_id DESC LIMIT 1",
+        (vehicle_id,),
+    ).fetchone()
+    return None if row is None else row[0]
+
+
 def mileage_evidence(
     db: Database, vehicle_id: str, windows: Sequence[tuple[int, int]]
 ) -> tuple[bool, list[int]]:

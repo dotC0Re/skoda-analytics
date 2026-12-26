@@ -25,7 +25,13 @@ from homeassistant.util import dt as dt_util
 from . import SkodaAnalyticsConfigEntry, segments
 from .const import CONF_HUB_UUID, CONF_LABEL, CONF_VEHICLE_ID, DOMAIN, TITLE
 from .db import now_us
-from .evidence import PublishedRow, mileage_evidence, read_published_page
+from .evidence import (
+    PublishedRow,
+    mileage_evidence,
+    read_input_state,
+    read_mileage_unit,
+    read_published_page,
+)
 from .monitor import RECORDING_STATES, SOURCE_STATES, signal_status
 from .periods import (
     GRANULARITIES,
@@ -234,11 +240,20 @@ class VehicleView:
         ever, evidence = await runtime.async_query(
             lambda db: mileage_evidence(db, vehicle, windows(now, tz))
         )
-        if not (ever or rows):
+        state = await runtime.async_query(read_input_state)
+        evaluated = state is not None and state.published_run != 0
+        if not rows and not (ever and evaluated):
             self.unit = self.totals = self.last = self.periods = None
             return
+        # Home Assistant's statistics keep the unit of the first number: never
+        # a number without its unit.
         if rows:
             self.unit = max(rows, key=lambda r: (r.start_hi, r.segment_id)).unit
+        else:
+            self.unit = (
+                await runtime.async_query(lambda db: read_mileage_unit(db, vehicle))
+                or "km"
+            )
         mine = [r for r in rows if r.unit == self.unit]
         self.totals = {
             "known_distance": sum(r.distance for r in mine),

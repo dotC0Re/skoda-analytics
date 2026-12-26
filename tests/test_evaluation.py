@@ -9,9 +9,11 @@ import time
 from pathlib import Path
 
 import pytest
+from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from pytest_homeassistant.common import async_capture_events
 
 from custom_components.skoda_analytics import charging, evaluation, segments
 from custom_components.skoda_analytics.const import DOMAIN
@@ -165,6 +167,7 @@ async def test_domain_sensors(
 ) -> None:
     """ANA-06, ANA-07: totals, last trip and period sensors per vehicle."""
     car = add_skoda_vehicle(hass)
+    changes = async_capture_events(hass, EVENT_STATE_CHANGED)
     entry = await setup_hub(hass, [vehicle(car.device_id)])
     runtime = entry.runtime_data
     vehicle_id = next(iter(runtime.vehicle_subentries())).data["vehicle_id"]
@@ -177,7 +180,19 @@ async def test_domain_sensors(
         return hass.states.get(entity_id)
 
     await until(hass, lambda: runtime.evaluator.view == "current")
-    assert float(state("known_distance").state) == 0.0  # evidence, no movement
+    await until(hass, lambda: state("known_distance").state == "0")
+    # Evidence, but no movement. The statistics keep the unit of the first
+    # number, so no number comes without its unit or before the first run.
+    numbers = [
+        new.attributes.get("unit_of_measurement")
+        for new in (e.data["new_state"] for e in changes)
+        if new is not None
+        and new.attributes.get("device_class") == "distance"
+        and "synthetic_a_" in new.entity_id
+        and "view" in new.attributes
+        and new.state not in ("unknown", "unavailable")
+    ]
+    assert numbers and set(numbers) == {"km"}
     mileage = car.entity_ids[("sensor", "mileage")]
     start = float(hass.states.get(mileage).state)
     for value in (start + 1, start + 2):  # within max_speed plus one unit
