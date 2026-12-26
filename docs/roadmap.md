@@ -16,7 +16,7 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
 | 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed; 0.2.0 released and running on R since 2026-12-26 |
 | 0.2.x frontend | Read API and panel for trips, charging and data quality | Stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) independently reviewed and approved on 2026-12-26; 0.2.1 and 0.2.2 (corrections) released on 2026-12-26, open: update and T-LOG-04 on R |
-| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Stage C of the plan below in implementation along [`spec-0.3.md`](spec-0.3.md) (1.0, reviewed by two independent reviewers and approved by the owner on 2026-12-26, F-37 to F-43) |
+| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Stage C of the plan below: 0.3.0 released on 2026-12-26, open: update and check on R; along [`spec-0.3.md`](spec-0.3.md) (1.1; 1.0 reviewed by two independent reviewers and approved by the owner on 2026-12-26, F-37 to F-44) |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Later |
 | 0.5 | Statistics (chapter 18), then its frontend | Later |
 | Optional | Driver assignment (chapter 19), then its frontend | Optional |
@@ -183,7 +183,7 @@ the same day).
    0.3 domain sensors (ANA-04).
 6. Read API extended for stage D; read-only check on R, release.
 
-Status 2026-12-26: implemented on `main` with the tests of section 7 of the
+Status 2026-12-26: released as 0.3.0 with the tests of section 7 of the
 specification; T-ENE-18 passed on a copy of a backup. The energy of a
 synthetic year takes 0.15 s, the longest read job 17 ms (T-ANA-06); a rebuild
 of that year takes 16 s and about 660 MiB with the roles added in 0.3. On the
@@ -199,9 +199,10 @@ a range and an estimate, but no value; if a long outage ends just before a
 departure at the edge of a bounded run, that run can miss the departure report
 that a rebuild finds; climate control that ran only during an outage of up to
 30 min is not seen, so a trip or parking next to it can use slightly more or
-less than its range says (1 of 380 simulated weeks); climate control while parked gets hardly any energy of
-its own, because its power is not known yet (stage E). Open:
-the release and the update on R, each with the owner's approval.
+less than its range says (1 of 380 simulated weeks); climate control while
+parked gets hardly any energy of its own, because its power is not known yet
+(stage E). Open: the update on R with the owner's approval, then the check on
+R.
 
 ### E Learning vehicle model, backend (0.3.x)
 

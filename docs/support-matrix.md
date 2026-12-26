@@ -24,6 +24,7 @@ minor version count as tested (D-26).
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.2.0 | All 0.1 tests, T-HIS-01 to T-HIS-06, T-TRP-01 to T-TRP-08 and T-ANA-01 to T-ANA-04 of place P passed, including the migration of schema 1 and 2 data sets (T-TRP-05); T-TRP-09 passed on a copy of a backup |
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.2.1 | As 0.2.0, and T-LOG-03 to T-LOG-11 of the places P, N and B passed (B on 2026-12-26 in the browser of the Claude desktop app, Chromium); T-LOG-04 (R) open |
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.2.2 | As 0.2.1 for the places P and N; B not repeated, because the page is unchanged; T-LOG-04 (R) open |
+| 2026.12.3 | 3.14.10 | 3.46.1 | 0.3.0 | As 0.2.2 for the places P and N, and all energy tests of `spec-0.3.md` of place P passed (T-ENE, T-LOG-12, T-ANA-05, T-ANA-06), with a rule test and a fault sample without open faults (T-QAS-04); B on 2026-12-26, the page is unchanged; T-ENE-18 passed on a copy of a backup, its part on R and T-LOG-04 (R) open |
 
 ## Test helpers (QAS-01, D-21)
 
