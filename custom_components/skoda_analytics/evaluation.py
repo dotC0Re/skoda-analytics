@@ -814,7 +814,11 @@ class Evaluator:
 
     @callback
     def async_start(self, entity_ids: Sequence[str]) -> None:
-        """Triggers: start, changes of read roles, the periodic tick."""
+        """Triggers: start, changes of read roles, the periodic tick.
+
+        The first run may read before the writer has stored the whole start
+        snapshot; a second one after the debounce sees all of it.
+        """
         params = self.runtime.params
         self._unsub.append(
             async_track_time_interval(
@@ -824,6 +828,7 @@ class Evaluator:
             )
         )
         self._follow(entity_ids)
+        self._on_change(None)
         self.async_schedule()
 
     @callback
@@ -888,6 +893,10 @@ class Evaluator:
     @callback
     def _fire(self, _now: Any) -> None:
         self._debounce = None
+        self.async_schedule()
+
+    @callback
+    def _on_retry(self, _now: Any) -> None:
         self._retry = None
         self.async_schedule()
 
@@ -982,7 +991,7 @@ class Evaluator:
             if self._retry is not None:
                 self._retry()
             self._retry = async_call_later(
-                self.hass, self.runtime.params.retry_backoff_max, self._fire
+                self.hass, self.runtime.params.retry_backoff_max, self._on_retry
             )
             return
         if run_id is None:

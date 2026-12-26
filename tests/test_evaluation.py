@@ -125,6 +125,8 @@ async def test_runs_publish_and_discard(hass: HomeAssistant) -> None:
     car = add_skoda_vehicle(hass)
     entry = await setup_hub(hass, [vehicle(car.device_id)])
     runtime = entry.runtime_data
+    # The first run may read before the start snapshot is stored: one follows.
+    assert runtime.evaluator._debounce is not None
     hass.states.async_set(
         car.entity_ids[("sensor", "mileage")], "1000", {"unit_of_measurement": "km"}
     )
@@ -292,6 +294,8 @@ async def test_binding_change_triggers_a_run(hass: HomeAssistant) -> None:
     registry = er.async_get(hass)
     mileage = car.entity_ids[("sensor", "mileage")]
 
+    evaluator._debounce()  # the second run after the start
+    evaluator._debounce = None
     registry.async_update_entity(mileage, new_entity_id="sensor.renamed_mileage")
     await hass.async_block_till_done()
     assert evaluator._debounce is None  # the same binding: no run
@@ -325,6 +329,8 @@ async def test_restart_in_a_rebuild_and_restored_copy(
         return None if state is None else state.state
 
     async def drive(km: float) -> None:
+        # Earlier, the value would be part of the start snapshot (ANA-05).
+        await until(hass, lambda: entry.runtime_data.activated)
         hass.states.async_set(mileage, str(start + km), {"unit_of_measurement": "km"})
         await flushed(hass, entry)
         entry.runtime_data.evaluator.async_schedule()
