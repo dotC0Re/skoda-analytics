@@ -171,7 +171,9 @@ def _charge(
     """The anchors of a charge (ENE-23.4 to 23.6, 23.9)."""
     lo, hi = c.start_hi, c.end_lo
     assert lo is not None and hi is not None
-    limit = _last(limits, hi + POLL_CLUSTER_US)
+    # A hidden charge ended at its second SoC value at the latest.
+    end = c.end_hi if c.kind == "hidden" and c.end_hi is not None else hi
+    limit = _last(limits, end + POLL_CLUSTER_US)
     bounds = c.vehicle_bounds or (c.start_lo, c.start_hi, c.end_lo, c.end_hi)
     result: dict[str, Any] = {
         "q0": _soc(_last(valid, lo - POLL_CLUSTER_US - 1)),
