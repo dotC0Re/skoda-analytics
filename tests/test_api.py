@@ -38,6 +38,7 @@ from custom_components.skoda_analytics.energy_model import (
 )
 from custom_components.skoda_analytics.evaluation import Evaluator, config_hash
 from custom_components.skoda_analytics.evidence import read_bindings
+from custom_components.skoda_analytics.sensor import ENERGY_QUANTITIES
 
 from .conftest import flushed, setup_hub, until, vehicle
 from .synthetic import VIN_A, VIN_B, add_skoda_vehicle
@@ -426,7 +427,15 @@ async def test_equal_to_the_sensors(
             == view["current"]["known_distance"]
         )
 
-    driven = [PeriodEnergy(driving=Quantity(v, v - 1, v + 1)) for v in (41.25, 7.5)]
+    driven = [
+        PeriodEnergy(
+            driving=Quantity(v, v - 1, v + 1), charging=Quantity(v + 2, v, v + 3),
+            consumption=Quantity(v + 4, v + 3, v + 5), standby=Quantity(0.5, 0.0, v),
+            standby_coverage=0.25, estimated=1.5, unexplained=0.75, coverage=0.875,
+            wallbox=(v + 6, None), charges_without_energy=3,
+        )
+        for v in (41.25, 7.5)
+    ]  # fmt: skip
     runtime.energy = EnergyResult(run, 1, {A: FakeVehicle(*driven)})
     for usable, expected in ((61.234, ("41.25", 7.5)), (None, ("unknown", None))):
         capacity[0] = usable
@@ -445,6 +454,26 @@ async def test_equal_to_the_sensors(
             expected[1] and {"value": v} | bounds(v - 1, v + 1) for v in (41.25, 7.5)
         ], usable
         assert state("driving_energy_month").attributes.get("previous") == expected[1]
+        if not expected[1]:
+            continue
+        energy, before = view["current"]["energy"], view["previous"]["energy"]
+        shown = {}
+        for key, name in ENERGY_QUANTITIES.items():
+            sensor = state(f"{key}_month")
+            shown |= sensor.attributes
+            bound = {"lo": shown["lower_bound"], "hi": shown["upper_bound"]}
+            assert energy[name] == {"value": float(sensor.state)} | bound, key
+            assert before[name]["value"] == shown["previous"], key
+        for key, name in {
+            "coverage": "energy_coverage",
+            "standby_coverage": "time_coverage",
+            "estimated": "estimated_energy",
+            "unexplained": "unexplained_energy",
+            "charges_without_energy": "charges_without_energy",
+        }.items():
+            assert energy[key] == shown[name], key
+        box = bounds(shown["wallbox_lower_bound"], shown["wallbox_upper_bound"])
+        assert energy["wallbox"] == box
 
 
 async def test_quality(hass: HomeAssistant, hub: Any, client: Client) -> None:
@@ -837,12 +866,17 @@ async def test_no_energy_without_a_result_for_the_run(
     """
     runtime = hub.runtime_data
     capacity: list[float | None] = [61.234]
-    monkeypatch.setattr(runtime, "capacity", lambda _vehicle: capacity[0])
+
+    def usable_of(owner: str) -> float | None:  # the other vehicle: the opposite
+        return capacity[0] if owner == A else None if capacity[0] else 50.0
+
+    monkeypatch.setattr(runtime, "capacity", usable_of)
     run = await march(runtime)
     fake = fake_march()
     box = HubEnergy(Quantity(None, None, None), None)  # unknown, not missing
     known = {"unassigned": bounds(), "outside": None}
     full = EnergyResult(run, 1, {A: fake}, box)
+    zero = HubEnergy(Quantity(0.0, 0.0, 9.5), 0.0)
     cases = {
         "no computation": (None, 61.234, NO_HUB),
         "the new run is still computed": (replace(full, run_id=run - 1), 61.2, NO_HUB),
@@ -851,6 +885,11 @@ async def test_no_energy_without_a_result_for_the_run(
         "no capacity": (replace(full, vehicles={B: fake}), None, known),
         "just entered": (replace(full, vehicles={}), 61.2, known),
         "just removed": (full, None, known),
+        "wallbox energy 0": (
+            replace(full, vehicles={}, hub=zero),
+            None,
+            {"unassigned": bounds(0.0, 9.5), "outside": 0.0},
+        ),
         "no wallbox": (replace(full, hub=None), None, NO_HUB),
     }
     for case, (result, usable, wallbox) in cases.items():

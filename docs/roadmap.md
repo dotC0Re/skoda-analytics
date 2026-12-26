@@ -207,9 +207,11 @@ R.
 ### D Energy views (0.3.x)
 
 Specification [`spec-0.3.x.md`](spec-0.3.x.md), reviewed by an independent
-reviewer and approved by the owner on 2026-12-26 (F-45 to F-47); in
-implementation. The stage starts before the check of 0.3.0 on R (section 7 of
-the specification).
+reviewer and approved by the owner on 2026-12-26 (F-45 to F-47). Implemented
+and tested in the places P, N and B, the code reviewed by an independent
+reviewer; the release 0.3.1 needs the owner's approval. The stage started
+before the check of 0.3.0 on R (section 7 of the specification); T-LOG-04 with
+its energy part is open until the update of R.
 
 ### E Learning vehicle model, backend (0.3.x)
 

@@ -128,6 +128,32 @@
       "flags": [
         "provisional"
       ]
+    },
+    "surrounding": {
+      "value": null,
+      "lo": 16.17,
+      "hi": 23.1,
+      "estimate": null,
+      "consumption": null,
+      "method": null,
+      "reason": "charge_bridged",
+      "flags": [
+        "charge_bridged",
+        "start_unsettled"
+      ]
+    },
+    "after_full": {
+      "value": 3.078,
+      "lo": 2.31,
+      "hi": 5.005,
+      "estimate": null,
+      "consumption": 15.388,
+      "method": "window",
+      "reason": null,
+      "flags": [
+        "provisional",
+        "near_full"
+      ]
     }
   },
   "charges": {
@@ -246,6 +272,63 @@
       },
       "reason": "end_open",
       "flags": []
+    },
+    "inside": {
+      "value": null,
+      "lo": 9.24,
+      "hi": 14.63,
+      "source": "soc",
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "reason": "charge_bridged",
+      "flags": [
+        "charge_bridged",
+        "start_unsettled",
+        "power_conflict"
+      ]
+    },
+    "wallbox_only": {
+      "value": null,
+      "lo": 9.92,
+      "hi": 12.348,
+      "source": "wallbox",
+      "wallbox": {
+        "lo": 12.4,
+        "hi": 12.6
+      },
+      "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "reason": "no_anchor",
+      "flags": [
+        "charge_bridged",
+        "meter_conflict"
+      ]
+    },
+    "full": {
+      "value": 10.78,
+      "lo": 10.01,
+      "hi": 11.165,
+      "source": "soc",
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "reason": null,
+      "flags": [
+        "near_full"
+      ]
     }
   },
   "periods": {
@@ -318,6 +401,39 @@
       "flags": [
         "provisional"
       ]
+    },
+    "partly": {
+      "driving": {
+        "value": 3.08,
+        "lo": 2.31,
+        "hi": 3.85
+      },
+      "charging": {
+        "value": 10.78,
+        "lo": 10.01,
+        "hi": 11.55
+      },
+      "consumption": {
+        "value": 15.399,
+        "lo": 11.55,
+        "hi": 19.25
+      },
+      "standby": {
+        "value": 0.0,
+        "lo": 0.0,
+        "hi": 0.003
+      },
+      "standby_coverage": 0.011,
+      "estimated": null,
+      "unexplained": 0.0,
+      "wallbox": {
+        "lo": 12.4,
+        "hi": null
+      },
+      "coverage": 0.364,
+      "charges_without_energy": 1,
+      "reason": null,
+      "flags": []
     },
     "parked": {
       "driving": {

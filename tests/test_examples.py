@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from custom_components.skoda_analytics import views
+from custom_components.skoda_analytics.energy_model import FLAGS, REASONS
 
 from .test_balance import DAY, Log, _ene_10, gap, us
 
@@ -66,6 +67,41 @@ def _hidden() -> Log:
     log.charge(250, 250, None, None, None, kind="hidden", gain=10, start_lo=30.0)
     log.session(100, 200, {"reset": True, "high": [us(200), 9.0], "peak": 11.0},
                 link="none")  # fmt: skip
+    return log
+
+
+def _inside() -> Log:
+    """A charge that a trip surrounds, shorter than its power would need."""
+    log = _drive((0, 100, 80, 70), (200, 20, 70, 66))
+    log.rows.segments[0] = log.rows.segments[0]._replace(
+        end_lo=us(100),
+        end_hi=us(100),
+        first_increase_at=us(5),
+        last_increase_at=us(100),
+    )
+    log.charge(50, 70, 65, 65, 78, gain=13)
+    return log
+
+
+def _wallbox_only() -> Log:
+    """A charge without a SoC; the counter of the wallbox says a bit more."""
+    log = _ene_10(None, None)
+    log.rows.sessions[0].energy["counter"] = [0, 12.6]
+    return log
+
+
+def _full() -> Log:
+    log = _drive((0, 20, 90, 86))
+    log.charge(100, 200, 86, 86, 100, gain=14)
+    log.trip(300, 320, 20, 100, 96)
+    return log
+
+
+def _partly() -> Log:
+    """Two charges at the wallbox, one of them with an unknown energy."""
+    log = _ene_10()
+    session = log.session(1000, 1100, {})
+    log.charge(1000, 1100, 70, 70, 80, gain=10, session=session)
     return log
 
 
@@ -128,6 +164,8 @@ def _examples() -> dict[str, Any]:
             replaced=(_bridged(), 3),
             bridged=(_public(False), 1),
             nothing=(_drive((0, 20, None, None)), 1),
+            surrounding=(_inside(), 1),
+            after_full=(_full(), 2),
         ),
         "charges": _charges(
             wallbox=(_ene_10(), 1),
@@ -137,10 +175,14 @@ def _examples() -> dict[str, Any]:
             public=(_public(False), 1),
             covered=(_public(True), 2),
             open_end=(_open_end(), 1),
+            inside=(_inside(), 1),
+            wallbox_only=(_wallbox_only(), 1),
+            full=(_full(), 1),
         ),
         "periods": {
             "month": _period(_month()),
             "estimated": _period(_bridged()),
+            "partly": _period(_partly()),
             "parked": _period(Log()),
             "short": _period(_drive((0, 12, 60, 57))),
             "steady": _period(_drive((0, 6, 60, 59))),
@@ -156,3 +198,11 @@ def test_examples_of_the_page() -> None:
     if found != examples:
         print(json.dumps(examples, indent=2))  # the new content of the file
     assert found == examples
+
+    rows = [*examples["trips"].values(), *examples["charges"].values()]
+    assert {r["reason"] for r in rows} == {*REASONS, None}
+    assert {f for r in rows for f in r["flags"]} == set(FLAGS)
+    methods = {r["method"] for r in examples["trips"].values()}
+    assert methods == {"window", "allocated", "estimate", None}
+    sources = {r["source"] for r in examples["charges"].values()}
+    assert sources == {"soc", "soc+wallbox", "wallbox", None}

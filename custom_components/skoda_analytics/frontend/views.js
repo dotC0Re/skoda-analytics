@@ -218,6 +218,7 @@ export function overview(c) {
               note(
                 [
                   energyLine(c, last.energy),
+                  ...energyMarks(c, last.energy),
                   socText(c, last),
                   last.state === "provisional" ? c.tv("state", last.state) : "",
                 ]

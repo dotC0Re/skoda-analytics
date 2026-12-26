@@ -1375,6 +1375,18 @@ def test_energy_without_a_vehicle() -> None:
     assert hub.unassigned == Quantity(near(9.9), near(9.9), None)
     log.rows.sessions.pop(0)
     assert log.result().hub.unassigned == Quantity(None, None, None)
+    # The same for the sum of the assigned ones, in any order.
+    for known, total in (
+        ((True, False), (near(9.9), None)), ((False, True), (near(9.9), None)),
+        ((False, False), None), ((True, True), (near(19.8), near(20.2))),
+    ):  # fmt: skip
+        log = _pair()
+        for start, has in zip((100, 300), known, strict=True):
+            energy = {"reset": True, "high": [us(start + 60), 9.9], "peak": 11.0,
+                      "counter": [0, 10.1]}  # fmt: skip
+            s = log.session(start, start + 60, energy if has else {})
+            log.charge(start, start + 60, 50, 50, 60, gain=10, session=s)
+        assert log.vehicle().total().wallbox == total
     hub, _ = day(counters=([100, None], [109, 120]))
     assert hub.outside is None
     log = _pair()

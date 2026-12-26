@@ -51,11 +51,11 @@ decide, as in `spec-0.3.md`.
 1. **LOG-12.1** Below the four tiles of LOG-08, and below the note about entries in another unit, stands the heading "Energy" with four tiles: consumption, driving energy, energy into the battery, standby consumption. Each shows the value of the period and its range. Energy counts trips in every unit; the note therefore belongs to the distances only.
 2. **LOG-12.2 Consumption** also shows for which share of the distance it stands and the value of the previous period, or that it has none. If there is driving energy and a distance, but no consumption, it says "Too little distance with energy" (ENE-30.5).
 3. **LOG-12.3 Driving energy** also shows for which share of the distance it stands and, if they are not 0.0 after rounding, the estimate for the other trips and the unexplained energy. Without a value it shows the reason, if the API names one, no share, and the estimate without the words "other trips", because it then covers all trips (ENE-32.4).
-4. **LOG-12.4 Energy into battery** also shows the number of charges without a value, if there are any, and as "Wallbox in total" the wallbox energy of all assigned charges, also of those without a value.
+4. **LOG-12.4 Energy into battery** also shows the number of charges without a value, if there are any, and as "Wallbox in total" the wallbox energy of all assigned charges, also of those without a value. If the energy of one of them is unknown, it is "at least" the others (ENE-28.5).
 5. **LOG-12.5 Standby consumption** also shows for which share of the parked time it stands, but only with a value.
 6. **LOG-12.6** `provisional`, `assumed_uncharged` and `start_unsettled` stand below the tiles as marks, because every sum that contains them carries them (ENE-23.5, ENE-25.2). A period has no other flags.
 7. **LOG-12.7** Unless the state is `ready`, one card takes the place of the tiles and names it. For `capacity_missing` it says where to enter the capacity.
-8. **LOG-12.8** The last trip shows its energy as a row of LOG-13 does.
+8. **LOG-12.8** The last trip shows its energy as a row of LOG-13 does, with the mark of LOG-13.3.
 9. **LOG-12.9** A tile that has neither a value nor a bound nor any other line says "No data".
 
 ### LOG-13 Trips [LOG-08; ENE-27, ENE-32]
@@ -70,7 +70,7 @@ decide, as in `spec-0.3.md`.
 ### LOG-14 Charging [LOG-08; ENE-28]
 
 1. **LOG-14.1** A row shows the energy into the battery with "approx." below the gain, or "Energy unknown".
-2. **LOG-14.2** The opened row shows the energy into the battery, or "unknown" with the reason; its range; the source; the wallbox energy as a range; the charging efficiency as a range; and the flags as notes.
+2. **LOG-14.2** The opened row shows the energy into the battery, or "unknown" with the reason; its range; the source; the wallbox energy as a range; the charging efficiency as a range; and the flags as notes, except `charge_bridged`, because the reason already says it.
 3. **LOG-14.3** Three reasons have a text of their own, because the general one would be wrong for a charge: a running charge "in progress", a hidden charge "Charge not observed", and an imported public charge with a range "Only the gain is known".
 4. **LOG-14.4** Wallbox energy and energy into the battery have different names in every place; the page adds neither to the other and never shows one in place of the other (ENE-28.8). A charge without assigned wallbox energy shows no line for it, not 0.
 5. **LOG-14.5** With `source_conflict` both ranges stay visible, and the note names the contradiction (ENE-29.4).
@@ -80,7 +80,7 @@ decide, as in `spec-0.3.md`.
 1. **LOG-15.1** A card "Energy", marked "All data" because the filter does not apply to it, shows: the share of the distance with energy for which no charging in between is assumed; the number of contradictions in the battery level and between battery and wallbox; the wallbox energy without a vehicle; and the wallbox energy between charges as "at least", because pairs without counter values are missing in it.
 2. **LOG-15.2** A quantity that the API delivers as null has no line. `unassigned` without a known bound is "unknown".
 3. **LOG-15.3** Unless the state is `ready`, the card names it, for `capacity_missing` with where to enter the capacity; the lines for the wallbox stay.
-4. **LOG-15.4** During a pause or without the writer the card also names the reason, as the other cards do.
+4. **LOG-15.4** During a pause or without the writer the card names that as the other cards do, in place of `unavailable`; a missing capacity is named as well.
 
 ### Texts
 
@@ -160,3 +160,14 @@ specifications on 2026-12-26.
 | Rounding, dash or "unknown", and a rule that contradicted the efficiency | LOG-11.4, LOG-11.5, LOG-14.4 |
 | Entries in another unit are part of the energy | LOG-12.1 |
 | Invented examples hid wrong reasons | T-LOG-15 |
+
+A second independent review compared the code with this document on 2026-12-26.
+
+| Finding | Result |
+|---|---|
+| hassfest accepts no "+" in the key of a text | Key renamed; `test_package.py` checks all keys |
+| An opened charge could say "Contains a charge" | LOG-14.2 |
+| "Wallbox in total" left out a session of unknown energy without saying so | ENE-28.5, LOG-12.4 |
+| The last trip had no mark for an unusual consumption | LOG-12.8 |
+| Rule and code differed during a pause | LOG-15.4 clarified |
+| Faults that no test found; examples for some flags missing | Tests extended; `test_examples.py` requires every reason, flag, method and source |

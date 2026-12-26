@@ -1321,11 +1321,11 @@ class Vehicle:
         public = sum(counts and start <= c.start_hi < end for c, counts in self._public)
         valued = [n for n in charges if n.value is not None]
         flags = _flags({f for n in valued for f in n.flags if f in _SUM_FLAGS})
-        wallbox = _add(
-            w.energy
-            for n in charges
-            if (w := self._sessions.get(n.row.session_id or 0)) and w.energy
-        )
+        found = (self._sessions.get(n.row.session_id or 0) for n in charges)
+        sessions = [w for w in found if w is not None]
+        wallbox = _add(w.energy for w in sessions if w.energy)
+        if wallbox is not None and any(w.energy is None for w in sessions):
+            wallbox = wallbox[0], None  # 28.5: at least this much
         total = Quantity()
         if valued:
             lo, hi = _add(n.range for n in valued)  # type: ignore[misc]
