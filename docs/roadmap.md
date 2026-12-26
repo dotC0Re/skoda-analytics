@@ -204,6 +204,12 @@ parked gets hardly any energy of its own, because its power is not known yet
 (stage E). Open: the update on R with the owner's approval, then the check on
 R.
 
+### D Energy views (0.3.x)
+
+Draft specification [`spec-0.3.x.md`](spec-0.3.x.md) of 2026-12-26, reviewed by
+an independent reviewer; open: approval by the owner. The stage starts before
+the check of 0.3.0 on R (section 7 of the draft).
+
 ### E Learning vehicle model, backend (0.3.x)
 
 1. Vehicle profile as a prior in the vehicle settings (ENE-19), versioned
