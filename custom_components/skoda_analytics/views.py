@@ -4,7 +4,8 @@ Every function runs as one read job in the writer thread (D-33) and returns
 JSON-ready values: times in µs UTC, distances in the unit of the newest
 segment, `None` for a missing value, never 0. Periods, allocation and evidence
 follow ANA-07 (`periods.py`), so the numbers equal those of the sensors.
-Evidence, row and binding IDs never leave this module (LOG-04).
+Energy comes from `Runtime.energy` and only for the published run (LOG-10,
+ANA-08.6). Evidence, row and binding IDs never leave this module (LOG-04).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from . import segments
 from .charging import ChargeFlag
+from .energy_model import FLAGS
 from .evaluation import config_hash
 from .evidence import mileage_evidence, read_bindings
 from .periods import (
@@ -33,6 +35,7 @@ if TYPE_CHECKING:
     from zoneinfo import ZoneInfo
 
     from .db import Database
+    from .energy_model import EnergyResult, Quantity, Range, VehicleEnergy
 
 GRANULARITIES: Final = ("week", "month", "year")
 MOVEMENT: Final = (segments.CANDIDATE_TRIP, segments.COMBINED_SEGMENT)
@@ -72,6 +75,7 @@ class Context:
     token: bytes  # random per runtime start (D-47)
     tz: ZoneInfo
     now: int
+    energy: EnergyResult | None = None  # `Runtime.energy` at the request
 
     def digest(self, *parts: Any) -> str:
         """An opaque, keyed hash: revisions and row keys."""
@@ -114,17 +118,28 @@ def _dicts(db: Database, sql: str, args: dict[str, Any]) -> list[dict[str, Any]]
 
 
 def _head(db: Database, ctx: Context) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Revision and time of publication, and the published run."""
+    """Revision and time of publication, and the published run with its energy."""
     row = db.conn.execute(
         "SELECT run_id, published_at, config_hash, counts FROM eval_run WHERE run_id"
         " = (SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'eval_published_run')"
     ).fetchone()
     run_id, published_at, chash, counts = row or (0, None, None, "{}")
+    energy = ctx.energy
+    if energy is not None and (energy.run_id != run_id or energy.error is not None):
+        energy = None  # ANA-08.6: never energy of another run
+    revision = energy.revision if energy else None  # new for a new capacity
     head = {
-        "revision": ctx.digest("revision", run_id, ctx.tz.key),
+        "revision": ctx.digest("revision", run_id, ctx.tz.key, revision),
         "published_at": published_at,
     }
-    return head, {"config_hash": chash, "counts": json.loads(counts)}
+    run = {"config_hash": chash, "counts": json.loads(counts), "energy": energy}
+    return head, run
+
+
+def _vehicle_energy(run: dict[str, Any], vehicle: str) -> VehicleEnergy | None:
+    """None without a finished computation or a capacity (LOG-10.2)."""
+    energy = run["energy"]
+    return energy.vehicles.get(vehicle) if energy else None
 
 
 def read_head(db: Database, ctx: Context) -> dict[str, Any]:
@@ -150,7 +165,8 @@ def _trips(
 ) -> list[dict[str, Any]]:
     rows = _dicts(
         db,
-        "SELECT unit, chain, odo_start, odo_end, class, state, source, start_lo,"
+        "SELECT segment_id AS id, unit, chain, odo_start, odo_end, class, state,"
+        " source, start_lo,"
         " start_hi, start_basis, end_lo, end_hi, end_basis, soc_start, soc_end,"
         f" flags, {_TRIP_END} AS until FROM segment"
         f" WHERE vehicle_id = :vehicle AND {where} ORDER BY start_hi, odo_start",
@@ -171,7 +187,8 @@ def _charges(
 ) -> list[dict[str, Any]]:
     rows = _dicts(
         db,
-        "SELECT evidence_key, kind, state, site, charge_type, start_lo, start_hi,"
+        "SELECT charge_id AS id, evidence_key, kind, state, site, charge_type,"
+        " start_lo, start_hi,"
         " start_basis, end_lo, end_hi, end_basis, soc_start, soc_end, soc_gain,"
         f" stop_count, peak_power_kw, flags, {_CHARGE_BEGIN} AS begin,"
         f" {_CHARGE_END} AS until FROM charging_segment"
@@ -193,7 +210,8 @@ def _finish(row: dict[str, Any], marks: dict[str, int]) -> None:
 
 def _public(row: dict[str, Any]) -> dict[str, Any]:
     """A row without the helper fields for its days."""
-    return {k: v for k, v in row.items() if k not in ("begin", "until", "unit")}
+    helpers = ("begin", "until", "unit", "id")
+    return {k: v for k, v in row.items() if k not in helpers}
 
 
 def _strip(row: dict[str, Any]) -> dict[str, Any]:
@@ -246,6 +264,88 @@ def _round(value: float | None) -> float | None:
     return None if value is None else round(value, 3)
 
 
+# -------------------------------------------------------------------- energy
+
+
+def _quantity(q: Quantity) -> dict[str, float | None]:
+    return {"value": _round(q.value), "lo": _round(q.lo), "hi": _round(q.hi)}
+
+
+def _range(r: Range | None) -> dict[str, float | None]:
+    lo, hi = r or (None, None)
+    return {"lo": _round(lo), "hi": _round(hi)}
+
+
+def _sums(
+    vehicle: VehicleEnergy | None, window: tuple[int, int], value: PeriodValue
+) -> dict[str, Any] | None:
+    """The `energy` of one period of `overview` (LOG-10.1)."""
+    if vehicle is None:
+        return None
+    e = vehicle.period(*window, value.known_distance is not None)
+    flags = {*e.flags, *e.charging_flags}
+    return {
+        "driving": _quantity(e.driving),
+        "charging": _quantity(e.charging),
+        "consumption": _quantity(e.consumption),
+        "estimated": _round(e.estimated),
+        "unexplained": _round(e.unexplained),
+        "wallbox": _range(e.wallbox),
+        "coverage": _round(e.coverage),
+        "charges_without_energy": e.charges_without_energy,
+        "reason": e.reason,
+        "flags": [f for f in FLAGS if f in flags],
+    }
+
+
+def _trip_energy(
+    vehicle: VehicleEnergy | None, segment_id: int
+) -> dict[str, Any] | None:
+    e = vehicle.trips.get(segment_id) if vehicle else None
+    if e is None:
+        return None
+    return {
+        "value": _round(e.value),
+        "lo": _round(e.lo),
+        "hi": _round(e.hi),
+        "estimate": _round(e.estimate),
+        "consumption": _round(e.consumption),
+        "method": e.method,
+        "reason": e.reason,
+        "flags": list(e.flags),
+    }
+
+
+def _charge_energy(
+    vehicle: VehicleEnergy | None, charge_id: int
+) -> dict[str, Any] | None:
+    e = vehicle.charges.get(charge_id) if vehicle else None
+    if e is None:
+        return None
+    return {
+        "value": _round(e.value),
+        "lo": _round(e.lo),
+        "hi": _round(e.hi),
+        "source": e.source,
+        "wallbox": _range(e.wallbox),
+        "efficiency": _range(e.efficiency),
+        "reason": e.reason,
+        "flags": list(e.flags),
+    }
+
+
+def quality_energy(vehicle: VehicleEnergy | None = None) -> dict[str, Any]:
+    """The database part of `energy` in `quality`; counts stay without energy."""
+    return {
+        "conflicts": vehicle.conflicts if vehicle else None,
+        "source_conflicts": vehicle.source_conflicts if vehicle else None,
+        "assumed_share": _round(vehicle.assumed_share) if vehicle else None,
+    }
+
+
+# ------------------------------------------------------------------ overview
+
+
 def _period(
     db: Database, ctx: Context, req: Request, unit: str | None
 ) -> dict[str, Any]:
@@ -280,7 +380,8 @@ def _period(
 
 def read_overview(db: Database, ctx: Context, req: Request) -> dict[str, Any]:
     """`overview`: quantities, bars, charges and the last trip of a period."""
-    head, _run = _head(db, ctx)
+    head, run = _head(db, ctx)
+    energy = _vehicle_energy(run, req.vehicle)
     unit = _unit(db, req.vehicle)
     period = _period(db, ctx, req, unit)
     start, end = period["start"], period["end"]
@@ -319,8 +420,11 @@ def read_overview(db: Database, ctx: Context, req: Request) -> dict[str, Any]:
     return {
         **head,
         "period": period,
-        "current": _quantities(now),
-        "previous": _quantities(before),
+        "current": {**_quantities(now), "energy": _sums(energy, (start, end), now)},
+        "previous": {
+            **_quantities(before),
+            "energy": _sums(energy, previous, before),
+        },
         "bars": [
             {"date": _date(w[0], ctx.tz), "distance": _round(v.known_distance)}
             for w, v in zip(bars, parts, strict=True)
@@ -369,7 +473,7 @@ def _page(
 
 def read_trips(db: Database, ctx: Context, req: Request, limit: int) -> dict[str, Any]:
     """`trips`: whole days with their distance, rows and strip."""
-    head, _run = _head(db, ctx)
+    head, run = _head(db, ctx)
     unit = _unit(db, req.vehicle)
     period = _period(db, ctx, req, unit)
     start, end = period["start"], period["end"]
@@ -390,8 +494,10 @@ def read_trips(db: Database, ctx: Context, req: Request, limit: int) -> dict[str
         a=start,
         b=end,
     )
+    energy = _vehicle_energy(run, req.vehicle)
     days = _Days(split_period("day", start, end, ctx.tz))
     for row in trips:
+        row["energy"] = _trip_energy(energy, row["id"])
         days.add(row, True)
     for row in charges:
         days.add(row, False)
@@ -421,7 +527,8 @@ def read_charges(
     db: Database, ctx: Context, req: Request, limit: int
 ) -> dict[str, Any]:
     """`charges`: whole days with the charges that begin on them."""
-    head, _run = _head(db, ctx)
+    head, run = _head(db, ctx)
+    energy = _vehicle_energy(run, req.vehicle)
     period = _period(db, ctx, req, _unit(db, req.vehicle))
     start, end = period["start"], period["end"]
     days = _Days(split_period("day", start, end, ctx.tz))
@@ -433,6 +540,7 @@ def read_charges(
         a=start,
         b=end,
     ):
+        row["energy"] = _charge_energy(energy, row["id"])
         days.add({**row, "until": row["begin"]}, True)
     page, cursor = _page(ctx, req, head, days, limit)
     return {
@@ -452,7 +560,7 @@ RATES: Final = ("recall", "precision", "start_inside", "end_inside")
 
 
 def read_quality(db: Database, ctx: Context, vehicle: str) -> dict[str, Any]:
-    """The database part of `quality`."""
+    """The database part of `quality`; the API lifts `energy` out of it."""
     head, run = _head(db, ctx)
     findings = _dicts(
         db,
@@ -478,6 +586,7 @@ def read_quality(db: Database, ctx: Context, vehicle: str) -> dict[str, Any]:
         "unassigned_sessions": sessions,
         "rates": _rates(read_bindings(db), run, vehicle),
         "last_import": imported,
+        "energy": quality_energy(_vehicle_energy(run, vehicle)),
     }
 
 

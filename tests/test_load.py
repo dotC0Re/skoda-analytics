@@ -137,6 +137,9 @@ async def test_rebuild_of_a_year(
         f" publication {max(publications):.1f} s, segments {segments},"
         f" charging {charges}"
     )
+    monkeypatch.setattr(runtime, "capacity", lambda _vehicle: 77.0)
+    runtime.evaluator.async_capacity_changed()  # the read jobs with energy
+    await until(hass, lambda: runtime.energy and runtime.energy.vehicles, 900)
     await _measure_api(hass, runtime, mileage)
     for vehicle_id, distance, _count in segments:
         # the burst adds one implausible jump to vehicle A, nothing else
@@ -144,7 +147,7 @@ async def test_rebuild_of_a_year(
 
 
 async def _measure_api(hass: HomeAssistant, runtime: Any, mileage: str) -> None:
-    """T-LOG-08: every read job within PAR-51 while observations are written."""
+    """T-LOG-08, T-ANA-06: every read job, also with energy, within PAR-51."""
     hub = hass.data[api._HUB]
     (newest,) = await runtime.async_query(
         lambda db: db.conn.execute("SELECT max(start_hi) FROM segment").fetchone()

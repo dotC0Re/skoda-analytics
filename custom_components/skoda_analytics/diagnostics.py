@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import os
 import stat
+from collections import Counter
 from dataclasses import asdict
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from . import SkodaAnalyticsConfigEntry
 from .runtime import db_path
+
+if TYPE_CHECKING:
+    from .energy_model import VehicleEnergy
 
 # Never included in the first place; redacted as a second line of defence.
 TO_REDACT = {
@@ -35,6 +39,21 @@ def _mode(path: Any) -> str | None:
         return None
 
 
+def _energy_counts(vehicle: VehicleEnergy | None) -> dict[str, Any] | None:
+    """Counts and shares only, never an energy or SoC value (ANA-08.8, D-43)."""
+    if vehicle is None:
+        return None
+    items = [*vehicle.trips.values(), *vehicle.charges.values()]
+    share = vehicle.assumed_share
+    return {
+        "conflicts": vehicle.conflicts,
+        "source_conflicts": vehicle.source_conflicts,
+        "assumed_share": None if share is None else round(share, 3),
+        "reasons": dict(Counter(i.reason for i in items if i.reason)),
+        "flags": dict(Counter(f for i in items for f in i.flags)),
+    }
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: SkodaAnalyticsConfigEntry
 ) -> dict[str, Any]:
@@ -43,6 +62,7 @@ async def async_get_config_entry_diagnostics(
     monitor = runtime.monitor
     capture = runtime.capture
     path = db_path(hass)
+    energy = runtime.energy
     vehicles = []
     for index, subentry in enumerate(runtime.vehicle_subentries(), 1):
         vehicle_id = subentry.data["vehicle_id"]
@@ -69,6 +89,10 @@ async def async_get_config_entry_diagnostics(
                 "not_consented": sorted(inventory.not_consented) if inventory else None,
                 "unknown_roles": sorted(inventory.unknown) if inventory else None,
                 "suspended": len(inventory.suspended) if inventory else None,
+                "capacity_set": runtime.capacity(vehicle_id) is not None,
+                "energy": _energy_counts(
+                    energy.vehicles.get(vehicle_id) if energy else None
+                ),
             }
         )
     try:
@@ -107,5 +131,13 @@ async def async_get_config_entry_diagnostics(
             "unavailable": sorted(runtime.context.unavailable),
         },
         "database": database,
+        # The computation in memory; `error` names why one failed (ANA-08.7).
+        "energy": None
+        if energy is None
+        else {
+            "energy_version": energy.energy_version,
+            "algorithm_version": energy.algorithm_version,
+            "error": energy.error,
+        },
     }
     return async_redact_data(data, TO_REDACT)

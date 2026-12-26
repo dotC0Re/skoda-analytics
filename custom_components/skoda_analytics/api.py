@@ -3,7 +3,8 @@
 Commands only read, only for administrators, and never log what they carry.
 The live state comes from memory, so it is available during a backup pause and
 after a writer error (D-50); everything else is one read job in the writer
-thread (`views.py`).
+thread (`views.py`). The energy of the published run is memory too and is taken
+on the event loop for each job (ANA-08.6).
 """
 
 from __future__ import annotations
@@ -70,7 +71,7 @@ class Hub:
         self.hass = hass
         self.runtime: Runtime | None = None
         self.token = b""
-        self._published = 0
+        self._published: tuple[int, int | None] = (0, None)
         self._followers: dict[tuple[Connection, int], dict[str, Any]] = {}
         hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, self._on_change)
 
@@ -80,7 +81,7 @@ class Hub:
         """Follow a hub that was set up; the result ends it."""
         self.runtime = runtime
         self.token = secrets.token_bytes(32)
-        self._published = runtime.evaluator.published_run
+        self._published = _publication(runtime)
         unsub = async_dispatcher_connect(
             self.hass, signal_status(runtime.entry.entry_id), self._on_change
         )
@@ -122,8 +123,8 @@ class Hub:
     def _on_change(self, *_args: Any) -> None:
         published = False
         if self.runtime is not None:
-            run = self.runtime.evaluator.published_run
-            published, self._published = run != self._published, run
+            now = _publication(self.runtime)
+            published, self._published = now != self._published, now
         live = self.live()
         for key in list(self._followers):
             self._send(key, live)
@@ -176,7 +177,9 @@ class Hub:
         runtime = self.runtime
         if runtime is None:
             raise ReadError("not_loaded")
-        ctx = Context(self.token, dt_util.get_default_time_zone(), now_us())
+        ctx = Context(
+            self.token, dt_util.get_default_time_zone(), now_us(), runtime.energy
+        )
 
         def job(db: Database) -> dict[str, Any]:
             return fn(db, ctx, *args)
@@ -201,6 +204,16 @@ class Hub:
 
 
 _HUB: HassKey[Hub] = HassKey(f"{DOMAIN}_api")
+
+
+def _publication(runtime: Runtime) -> tuple[int, int | None]:
+    """The published run and the revision of its energy (D-47).
+
+    The evaluator raises the run after the computation, so a new run is
+    announced with its energy, and a new capacity changes only the second.
+    """
+    energy = runtime.energy
+    return runtime.evaluator.published_run, energy.revision if energy else None
 
 
 def _day(text: str) -> date:
@@ -259,13 +272,17 @@ async def _quality(
     assert runtime is not None
     state, ages = runtime.monitor.vehicle_status.get(vehicle, ("unbound", {}))
     known = [age for age in ages.values() if age is not None]
+    database = await hub.part(views.read_quality, vehicle)
+    data = database["data"]
+    energy = data.pop("energy") if data else views.quality_energy()
     return {
         "live": hub.live(),
         "source": state,
         "report_age": min(known) if known else None,
         "wallbox": _wallbox(hass, runtime),
         "issues": _issues(hass, runtime, vehicle),
-        "database": await hub.part(views.read_quality, vehicle),
+        "energy": energy | {"capacity_missing": runtime.capacity(vehicle) is None},
+        "database": database,
     }
 
 

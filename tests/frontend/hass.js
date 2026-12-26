@@ -17,6 +17,38 @@ function bounds(granularity, day) {
   return [midnight(y, m - 1, d - weekday), midnight(y, m - 1, d - weekday + 7)];
 }
 
+const range = (lo, hi) => ({ lo, hi });
+const quantity = (value) => ({ value, lo: value - 1, hi: value + 1 });
+// The energy fields of the read API; the page does not show them yet.
+const PERIOD_ENERGY = {
+  driving: quantity(41),
+  charging: quantity(52),
+  consumption: quantity(17),
+  estimated: 1.2,
+  unexplained: 0,
+  wallbox: range(55, 57),
+  coverage: 0.93,
+  charges_without_energy: 1,
+  reason: null,
+  flags: ["provisional"],
+};
+const TRIP_ENERGY = {
+  ...quantity(3),
+  estimate: null,
+  consumption: 17.5,
+  method: "window",
+  reason: null,
+  flags: [],
+};
+const CHARGE_ENERGY = {
+  ...quantity(20),
+  source: "soc+wallbox",
+  wallbox: range(21, 22),
+  efficiency: range(0.9, 0.95),
+  reason: null,
+  flags: [],
+};
+
 function synthetic() {
   let seed = 7;
   const next = (a, b) => {
@@ -221,6 +253,7 @@ export class Backend {
     const charges = inside(this.charges);
     const none = !trips.length;
     const quantities = (known, unexplained, sections) => ({
+      energy: PERIOD_ENERGY,
       known_distance: known,
       unexplained_distance: unexplained,
       detected_sections: sections,
@@ -257,7 +290,9 @@ export class Backend {
       ...head,
       period,
       days: shown.map(([day, rows]) => {
-        if (name === "charges") return { date: day, rows };
+        const energy = name === "trips" ? TRIP_ENERGY : CHARGE_ENERGY;
+        const listed = rows.map((row) => ({ ...row, energy }));
+        if (name === "charges") return { date: day, rows: listed };
         const [y, m, d] = day.split("-").map(Number);
         const start = midnight(y, m - 1, d);
         const touches = (i) =>
@@ -279,7 +314,7 @@ export class Backend {
           start,
           end: start + DAY,
           distance: rows.reduce((s, t) => s + t.distance, 0),
-          rows,
+          rows: listed,
           strip,
         };
       }),
@@ -307,6 +342,12 @@ export class Backend {
       report_age: empty ? null : 130,
       wallbox: empty ? null : "offline",
       issues: empty ? [] : ["silence"],
+      energy: {
+        conflicts: 0,
+        source_conflicts: 0,
+        assumed_share: empty ? null : 0.2,
+        capacity_missing: empty,
+      },
       database: { data: reason ? null : data, reason },
     };
   }

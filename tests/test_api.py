@@ -1,6 +1,9 @@
-"""Read API: rights, contents, revisions and live state (LOG-04, LOG-05).
+"""Read API: rights, contents, revisions and live state (LOG-04, LOG-05, LOG-10).
 
-T-LOG-03, T-LOG-05, T-LOG-07, T-LOG-10 and T-LOG-11. All rows are synthetic.
+T-LOG-03, T-LOG-05, T-LOG-07, T-LOG-10, T-LOG-11, T-LOG-12 and the parts of
+T-ANA-06 for the answers and the diagnostics. All rows and energies are
+synthetic; the energies come from `FakeVehicle`, apart from one real
+computation.
 """
 
 from __future__ import annotations
@@ -21,11 +24,22 @@ from homeassistant.setup import async_setup_component
 
 from custom_components.skoda_analytics import api, backup, views
 from custom_components.skoda_analytics.const import CONF_VEHICLE_ID, DOMAIN
+from custom_components.skoda_analytics.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
+from custom_components.skoda_analytics.energy_model import (
+    ChargeEnergy,
+    EnergyResult,
+    PeriodEnergy,
+    Quantity,
+    TripEnergy,
+)
 from custom_components.skoda_analytics.evaluation import Evaluator, config_hash
 from custom_components.skoda_analytics.evidence import read_bindings
 
 from .conftest import flushed, setup_hub, until, vehicle
 from .synthetic import VIN_A, VIN_B, add_skoda_vehicle
+from .synthetic_energy import FakeVehicle
 
 TZ = ZoneInfo("Europe/Berlin")
 A, B = "vehicle-synthetic-a", "vehicle-synthetic-b"
@@ -74,10 +88,10 @@ async def publish(
     trips: list[dict[str, Any]],
     charges: list[dict[str, Any]] | None = None,
     counts: dict[str, Any] | None = None,
-) -> None:
+) -> int:
     """Replace the published rows like a run does; row IDs start again at 1."""
 
-    def write(db: Any, _session: int) -> None:
+    def write(db: Any, _session: int) -> int:
         for table in ("segment_link", "finding", "charging_segment", "segment"):
             db.conn.execute(f"DELETE FROM {table}")
         (run,) = db.conn.execute(
@@ -108,10 +122,12 @@ async def publish(
             odo += t["km"]
         for c in charges or []:
             _insert(db, "charging_segment", {"run_id": run} | c)
+        return int(run)
 
-    await runtime.async_transaction(write)
+    run = await runtime.async_transaction(write)
     runtime.evaluator.published_run += 1
     runtime.evaluator._set_view("current")
+    return run
 
 
 def _same_bindings(db: Any, _session: int) -> None:
@@ -315,6 +331,7 @@ async def test_days_and_quantities(hub: Any, client: Client) -> None:
     assert view["current"] == {
         "known_distance": 73, "unexplained_distance": 7, "detected_sections": 5,
         "uncertain_distance": 7, "uncertain_sections": 0, "imported_distance": 7,
+        "energy": None,
     }  # fmt: skip
     assert view["previous"]["known_distance"] == 0  # evidence, no movement
     bars = {b["date"][8:]: b["distance"] for b in view["bars"]}
@@ -609,6 +626,302 @@ async def test_nothing_sensitive(
         assert VIN_A not in file.read_text(encoding="utf-8")
 
 
+# ------------------------------------------------------------ energy (T-LOG-12)
+
+MARCH = {"vehicle": A, "granularity": "month", "date": "2025-03-14"}
+NO_COUNTS = {"conflicts": None, "source_conflicts": None, "assumed_share": None}
+
+
+async def march(runtime: Any) -> int:
+    """Two trips and two charges with their own IDs; the published run."""
+    return await publish(
+        runtime,
+        [
+            trip(us(2025, 3, 3, 8), 10, segment_id=11),
+            trip(us(2025, 3, 4, 8), 3, segment_id=12),
+        ],
+        [
+            charge(us(2025, 3, 7, 22), us(2025, 3, 8, 2), charge_id=21),
+            charge(us(2025, 3, 9, 22), us(2025, 3, 10, 2), charge_id=22),
+        ],
+    )
+
+
+def fake_march() -> FakeVehicle:
+    """Values with more than three digits, and everything that can be missing."""
+    return FakeVehicle(
+        trips={
+            11: TripEnergy(
+                1.23456, 1.0, 1.5, None, 12.34567, "window", None, ("provisional",)
+            ),
+            12: TripEnergy(
+                None, -0.25, 0.9, 0.55555, None, "estimate", "below_resolution"
+            ),
+        },
+        charges={
+            21: ChargeEnergy(
+                10.55555, 10.0, 11.0, "soc+wallbox", (11.22222, 106 / 9),
+                (0.89999, 0.95), None, ("near_full",),
+            ),
+            22: ChargeEnergy(reason="end_open"),
+        },
+        periods={
+            us(2025, 3, 1): PeriodEnergy(
+                driving=Quantity(3.14159, 2.5, 4.0004),
+                charging=Quantity(12.34567, 11.0, 13.0),
+                consumption=Quantity(18.66666, None, 22.22222),
+                estimated=0.56789,
+                unexplained=0.0,
+                wallbox=(12.99999, None),
+                coverage=0.76923,
+                charges_without_energy=1,
+                flags=("provisional", "start_unsettled"),
+                charging_flags=(
+                    "assumed_uncharged", "start_unsettled", "meter_conflict"
+                ),
+            ),
+            us(2025, 2, 1): PeriodEnergy(
+                charging=Quantity(0.0, 0.0, 0.0), reason="charging_possible"
+            ),
+        },
+        conflicts=0,
+        source_conflicts=2,
+        assumed_share=2 / 3,
+    )  # fmt: skip
+
+
+def quantity(value: Any, lo: Any, hi: Any) -> dict[str, Any]:
+    return {"value": value, "lo": lo, "hi": hi}
+
+
+def bounds(lo: Any = None, hi: Any = None) -> dict[str, Any]:
+    return {"lo": lo, "hi": hi}
+
+
+async def energy_answers(client: Client) -> dict[str, Any]:
+    names = ("overview", "trips", "charges")
+    answers = {name: await client.ok(name, **MARCH) for name in names}
+    return answers | {"quality": await client.ok("quality", vehicle=A)}
+
+
+def rows_of(answer: dict[str, Any]) -> list[dict[str, Any]]:
+    """Newest first, as listed."""
+    return [r for d in answer["days"] for r in d["rows"]]
+
+
+def without_energy(value: Any) -> Any:
+    if isinstance(value, dict):
+        skipped = ("energy", "revision")
+        return {k: without_energy(v) for k, v in value.items() if k not in skipped}
+    return [without_energy(v) for v in value] if isinstance(value, list) else value
+
+
+async def test_energy_in_the_answers(
+    hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-LOG-12: LOG-10.1 to 10.4; null and 0 stay apart, rounded like distances."""
+    runtime = hub.runtime_data
+    monkeypatch.setattr(runtime, "capacity", lambda v: 61.234 if v == A else None)
+    run = await march(runtime)
+    before = await energy_answers(client)
+    fake = fake_march()
+    runtime.energy = EnergyResult(run, 1, {A: fake})
+    after = await energy_answers(client)
+
+    view = after["overview"]
+    assert view["current"]["energy"] == {
+        "driving": quantity(3.142, 2.5, 4.0),
+        "charging": quantity(12.346, 11.0, 13.0),
+        "consumption": quantity(18.667, None, 22.222),
+        "estimated": 0.568, "unexplained": 0.0, "wallbox": bounds(13.0),
+        "coverage": 0.769, "charges_without_energy": 1, "reason": None,
+        "flags": [
+            "provisional", "assumed_uncharged", "start_unsettled", "meter_conflict"
+        ],
+    }  # fmt: skip
+    assert view["previous"]["energy"] == {
+        "driving": quantity(None, None, None),
+        "charging": quantity(0.0, 0.0, 0.0),
+        "consumption": quantity(None, None, None),
+        "estimated": None, "unexplained": None, "wallbox": bounds(),
+        "coverage": None, "charges_without_energy": 0,
+        "reason": "charging_possible", "flags": [],
+    }  # fmt: skip
+    assert "energy" not in view["last_trip"]
+
+    estimate, shown = rows_of(after["trips"])
+    assert shown["energy"] == {
+        "value": 1.235, "lo": 1.0, "hi": 1.5, "estimate": None,
+        "consumption": 12.346, "method": "window", "reason": None,
+        "flags": ["provisional"],
+    }  # fmt: skip
+    assert estimate["energy"] == {  # the estimate never stands in `value`
+        "value": None, "lo": -0.25, "hi": 0.9, "estimate": 0.556,
+        "consumption": None, "method": "estimate", "reason": "below_resolution",
+        "flags": [],
+    }  # fmt: skip
+    assert not any("energy" in s for d in after["trips"]["days"] for s in d["strip"])
+    empty, full = rows_of(after["charges"])
+    assert full["energy"] == {
+        "value": 10.556, "lo": 10.0, "hi": 11.0, "source": "soc+wallbox",
+        "wallbox": bounds(11.222, 11.778), "efficiency": bounds(0.9, 0.95),
+        "reason": None, "flags": ["near_full"],
+    }  # fmt: skip
+    assert empty["energy"] == {
+        "value": None, "lo": None, "hi": None, "source": None, "wallbox": bounds(),
+        "efficiency": bounds(), "reason": "end_open", "flags": [],
+    }  # fmt: skip
+    assert after["quality"]["energy"] == {
+        "conflicts": 0, "source_conflicts": 2, "assumed_share": 0.667,
+        "capacity_missing": False,
+    }  # fmt: skip
+
+    # ENE-30: the windows of the period and whether they have a distance (ANA-07).
+    current = (us(2025, 3, 1), us(2025, 4, 1), True)
+    assert fake.asked == [current, (us(2025, 2, 1), us(2025, 3, 1), False)]
+    await evidence_at(runtime, us(2025, 2, 10, 12))  # standing still: 0 km
+    fake.asked.clear()
+    await client.ok("overview", **MARCH)
+    assert fake.asked == [current, (us(2025, 2, 1), us(2025, 3, 1), True)]
+
+    assert without_energy(after) == without_energy(before)
+
+
+async def test_no_energy_without_a_result_for_the_run(
+    hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """LOG-10.2 and ANA-08.6: null instead of 0 or the energy of another run."""
+    runtime = hub.runtime_data
+    capacity: list[float | None] = [61.234]
+    monkeypatch.setattr(runtime, "capacity", lambda _vehicle: capacity[0])
+    run = await march(runtime)
+    fake = fake_march()
+    cases = {
+        "no computation": (None, 61.234),
+        "the new run is still computed": (EnergyResult(run - 1, 1, {A: fake}), 61.234),
+        "rows older than the result": (EnergyResult(run + 1, 1, {A: fake}), 61.234),
+        "failed": (EnergyResult(run, 1, {A: fake}, error="ValueError"), 61.234),
+        "no capacity": (EnergyResult(run, 1, {B: fake}), None),
+    }
+    for case, (result, usable) in cases.items():
+        runtime.energy, capacity[0] = result, usable
+        answers = await energy_answers(client)
+        view = answers["overview"]
+        rows = rows_of(answers["trips"]) + rows_of(answers["charges"])
+        found = [view["current"]["energy"], view["previous"]["energy"]]
+        assert [*found, *(r["energy"] for r in rows)] == [None] * 6, case
+        assert answers["quality"]["energy"] == NO_COUNTS | {
+            "capacity_missing": usable is None
+        }, case
+    assert not fake.asked
+
+
+async def test_quality_without_the_database(
+    hass: HomeAssistant, hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """LOG-10.1: whether a capacity is missing does not need the database."""
+    runtime = hub.runtime_data
+    monkeypatch.setattr(runtime, "capacity", lambda _vehicle: None)
+    runtime.energy = EnergyResult(await march(runtime), 1, {A: FakeVehicle()})
+    data = await client.ok("quality", vehicle=A)
+    assert data["energy"]["conflicts"] == 0 and data["energy"]["assumed_share"] is None
+    assert "energy" not in data["database"]["data"]
+    await backup.async_pre_backup(hass)
+    data = await client.ok("quality", vehicle=A)
+    await backup.async_post_backup(hass)
+    assert data["energy"] == NO_COUNTS | {"capacity_missing": True}
+
+
+async def test_a_new_capacity(
+    hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-47 and ANA-08.6, with a real computation: a notice and a new revision."""
+    runtime = hub.runtime_data
+    capacity: list[float | None] = [None]
+    monkeypatch.setattr(runtime, "capacity", lambda _vehicle: capacity[0])
+    await march(runtime)
+    revisions = [(await client.ok("overview", **MARCH))["revision"]]
+    await client.ok("subscribe")
+    await client.event()
+
+    for usable in (60.0, 70.0):
+        capacity[0] = usable
+        runtime.evaluator.async_capacity_changed()
+        assert await client.event() == {"type": "published"}
+        view = await client.ok("overview", **MARCH)
+        revisions.append(view["revision"])
+        assert view["current"]["energy"] is not None
+        trips = await client.ok("trips", **MARCH)
+        # Every row found its energy; rows without evidence have no value.
+        found = [r["energy"] for r in rows_of(trips)]
+        assert [(e["value"], e["reason"]) for e in found] == [
+            (None, "charge_bridged")
+        ] * 2
+    assert len(set(revisions)) == 3
+    old = {"revision": revisions[-2], "cursor": "2025-03-04"}
+    assert await client.error("trips", **MARCH, **old) == "revision_changed"
+    await client.ok("trips", **MARCH, **old | {"revision": revisions[-1]})
+
+    runtime.evaluator._set_view(runtime.evaluator.view)  # nothing new
+    await client.silent()
+
+
+async def test_energy_in_diagnostics_and_logs(
+    hass: HomeAssistant,
+    hub: Any,
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """T-ANA-06: ANA-08.4, 08.7 and 08.8; counts and states, never a value."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.skoda_analytics")
+    runtime = hub.runtime_data
+    monkeypatch.setattr(runtime, "capacity", lambda v: 61.234 if v == A else None)
+    at = us(2025, 3, 3, 8)
+    stored = {"departure": {"soc": [at, 87.654]}, "temp": [at, 13.25]}
+    run = await publish(
+        runtime, [trip(at, 10, evidence=json.dumps({"energy": stored}))]
+    )
+    fake = FakeVehicle(
+        trips={
+            1: TripEnergy(13.579, flags=("provisional", "assumed_uncharged")),
+            2: TripEnergy(reason="no_anchor", flags=("assumed_uncharged",)),
+        },
+        charges={
+            1: ChargeEnergy(13.579, reason="conflict", flags=("source_conflict",))
+        },
+        conflicts=1,
+        source_conflicts=1,
+        assumed_share=2 / 3,
+    )
+    counts = {
+        "conflicts": 1, "source_conflicts": 1, "assumed_share": 0.667,
+        "reasons": {"no_anchor": 1, "conflict": 1},
+        "flags": {"provisional": 1, "assumed_uncharged": 2, "source_conflict": 1},
+    }  # fmt: skip
+    texts = []
+    for result, state, energy in (
+        (None, None, None),
+        (EnergyResult(run, 3, {A: fake}, algorithm_version=4), (4, None), counts),
+        (EnergyResult(run, 4, error="ValueError"), (0, "ValueError"), None),
+    ):
+        runtime.energy = result
+        data = await async_get_config_entry_diagnostics(hass, hub)
+        assert data["energy"] == (
+            state
+            and {"energy_version": 1, "algorithm_version": state[0], "error": state[1]}
+        )
+        assert [(v["capacity_set"], v["energy"]) for v in data["vehicles"]] == [
+            (True, energy), (False, None),
+        ]  # fmt: skip
+        texts.append(json.dumps(data))
+        answers = json.dumps(await energy_answers(client))
+        assert "87.654" not in answers and "13.25" not in answers  # no evidence
+    logs = [r.getMessage() for r in caplog.records if "skoda_analytics" in r.name]
+    for value in ("13.579", "61.234", "87.654", "13.25"):
+        assert value not in "\n".join([*texts, *logs]), value
+
+
 # --------------------------------------------- the page's stand-in (T-LOG-09)
 
 
@@ -622,15 +935,17 @@ def _shape(value: Any, path: str = "") -> set[str]:
 
 
 async def test_shapes_of_the_answers(hub: Any, client: Client) -> None:
-    """The test page simulates exactly these answers (format.test.mjs)."""
+    """The test page simulates exactly these answers (format.test.mjs; T-LOG-12)."""
     start = us(2031, 5, 5, 8)
     counts = {f"vehicle_1.validation.{name}": 0.9 for name in views.RATES}
-    await publish(
+    run = await publish(
         hub.runtime_data,
         [trip(start, 12)],
         [charge(start + 2 * HOUR, start + 4 * HOUR)],
         counts,
     )
+    fake = FakeVehicle({1: TripEnergy()}, {1: ChargeEnergy()})
+    hub.runtime_data.energy = EnergyResult(run, 1, {A: fake})
 
     def finding(db: Any, _session: int) -> None:
         (run,) = db.conn.execute("SELECT run_id FROM eval_run").fetchone()
