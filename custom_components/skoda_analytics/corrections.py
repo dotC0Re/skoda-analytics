@@ -83,6 +83,7 @@ class Item(NamedTuple):
     key: str
     lo: int
     hi: int
+    imported: bool = False  # cannot be linked (ENE-41.1)
 
 
 @dataclass(slots=True, eq=False)
@@ -117,6 +118,11 @@ class Row:
     def time(self) -> tuple[int, int]:
         """From the start to the end (LOG-22.2), at least an instant."""
         return self.start[1], max(self.start[1], self.end[1])
+
+    @property
+    def earliest(self) -> int:
+        """Its earliest possible start."""
+        return self.start[1] if self.start[0] is None else self.start[0]
 
     @property
     def explained(self) -> bool:
@@ -332,7 +338,8 @@ class Logbook:
 
     rows: list[Row]
     commands: dict[int, Command]
-    ineffective: set[int]
+    ineffective: set[int]  # undone
+    removed: set[int]  # splits, manual trips and markers
     orphaned: set[int]  # commands of which an entry belongs nowhere
     superseded: set[int]  # manual trips over distance that is recorded now
     collisions: list[tuple[str, int]]  # rule broken (code), command
@@ -345,13 +352,23 @@ class Logbook:
 
     def effective(self, no: int) -> bool:
         """Whether a command has an effect."""
-        return no in self.commands and no not in self.ineffective
+        return no in self.commands and no not in self.ineffective | self.removed
 
     def places(self, c: Command) -> set[Any]:
         """What the targets of a command are now: rows, or role and ID."""
         return {
             p for i in range(len(c.targets)) for p in self._places.get((c.no, i), ())
         }
+
+    def landed(self, name: str, role: str, item: int) -> list[int]:
+        """The effective commands of a field on a charge or session."""
+        return [
+            c.no
+            for c in self.commands.values()
+            if FIELDS.get(c.kind) == name
+            and self.effective(c.no)
+            and (role, item) in self.places(c)
+        ]
 
     def undo_refused(self, no: int) -> str | None:
         """The code that forbids to undo a command (LOG-24.6), or None."""
@@ -401,12 +418,16 @@ def build(
     """Fold the log over the published rows; `commands` in their order."""
     out = undone(commands)
     book = Logbook(
-        [], {c.no: c for c in commands}, out, set(), set(), [], [], {}, {}, set(),
-        {}, {},
+        [], {c.no: c for c in commands}, out, set(), set(), set(), [], [], {}, {},
+        set(), {}, {},
     )  # fmt: skip
     active = [c for c in commands if c.no not in out]
-    removed = {c.concerns for c in active if c.kind.startswith("remove_")}
-    active = [c for c in active if c.no not in removed]
+    book.removed = {
+        c.concerns
+        for c in active
+        if c.kind.startswith("remove_") and c.concerns is not None
+    }
+    active = [c for c in active if c.no not in book.removed]
     rows = [_row(s) for s in segments]
     rows = _manual_trips(book, active, rows)
     rows = _split(book, active, rows)
@@ -500,8 +521,7 @@ def _split(book: Logbook, active: Sequence[Command], rows: list[Row]) -> list[Ro
             if divided or not r.lo < at < r.hi:
                 continue
             time = c.fields.get("time")
-            earliest = r.start[1] if r.start[0] is None else r.start[0]
-            if time is not None and earliest <= time <= r.end[1]:
+            if time is not None and r.earliest <= time <= r.end[1]:
                 end = (time, time)
                 start: tuple[int | None, int] = (max(time, r.start[1]),) * 2
             else:
@@ -629,6 +649,8 @@ def _items(
     lists = {"charge": charges, "session": sessions}
     keys = {role: {x.key: x for x in items} for role, items in lists.items()}
 
+    imported = {x.id for x in charges if x.imported}
+
     def place(t: Target) -> int | None:
         if (item := keys[t.role].get(t.key)) is not None:
             return item.id
@@ -648,6 +670,8 @@ def _items(
         if name not in landed:
             continue
         ids = [place(t) for t in first.targets]
+        if name == "link" and len(ids) > 1 and ids[1] in imported:
+            ids[1] = None
         for i, (t, item) in enumerate(zip(first.targets, ids, strict=True)):
             book._places[c.no, i] = () if item is None else ((t.role, item),)
             if item is not None:

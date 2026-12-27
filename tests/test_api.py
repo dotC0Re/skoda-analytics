@@ -177,16 +177,16 @@ class Client:
     def __init__(self, ws: Any) -> None:
         self.ws = ws
 
-    async def call(self, name: str, **data: Any) -> dict[str, Any]:
+    async def call(self, name: str, /, **data: Any) -> dict[str, Any]:
         await self.ws.send_json_auto_id({"type": f"{DOMAIN}/{name}", **data})
         return await self.ws.receive_json()
 
-    async def ok(self, name: str, **data: Any) -> dict[str, Any]:
+    async def ok(self, name: str, /, **data: Any) -> dict[str, Any]:
         answer = await self.call(name, **data)
         assert answer["success"], answer
         return answer["result"]
 
-    async def error(self, name: str, **data: Any) -> str:
+    async def error(self, name: str, /, **data: Any) -> str:
         answer = await self.call(name, **data)
         assert not answer["success"], answer
         return answer["error"]["code"]
@@ -229,6 +229,16 @@ ARGS: dict[str, dict[str, Any]] = {
     "charges": {"vehicle": A, "granularity": "month"},
     "model": {"vehicle": A},
     "quality": {"vehicle": A},
+    "logbook": {"vehicle": A, "granularity": "month"},
+    "corrections": {"vehicle": A},
+    "charge_entries": {"vehicle": A, "granularity": "month"},
+    "drivers": {},
+    "markers": {"vehicle": A},
+    "command": {
+        "command_id": "00000000-0000-4000-8000-000000000001",
+        "kind": "create_driver",
+        "name": "Synthetic driver",
+    },
     "subscribe": {},
 }
 

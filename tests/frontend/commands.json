@@ -24,5 +24,30 @@
   ],
   "quality": [
     "vehicle"
+  ],
+  "logbook": [
+    "cursor",
+    "date",
+    "driver",
+    "granularity",
+    "hidden",
+    "revision",
+    "vehicle"
+  ],
+  "corrections": [
+    "cursor",
+    "revision",
+    "vehicle"
+  ],
+  "charge_entries": [
+    "cursor",
+    "date",
+    "granularity",
+    "revision",
+    "vehicle"
+  ],
+  "drivers": [],
+  "markers": [
+    "vehicle"
   ]
 }

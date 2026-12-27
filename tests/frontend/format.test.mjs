@@ -201,6 +201,9 @@ test("the test page answers in the shape of the read API", async () => {
   const url = new URL("shapes.json", import.meta.url);
   const wanted = JSON.parse(readFileSync(url, "utf8"));
   const backend = new Backend();
+  // The page does not use these yet (stage H of the roadmap).
+  const later = ["logbook", "corrections", "charge_entries", "drivers", "markers"];
+  for (const name of [...later, "command"]) delete wanted[name];
   for (const name of Object.keys(wanted)) {
     const period = COMMANDS[name]?.includes("granularity") ? { granularity: "month" } : {};
     const answer =

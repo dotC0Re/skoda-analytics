@@ -44,6 +44,7 @@ from .const import (
 )
 from .db import Database, StartState, now_us
 from .energy_model import EnergyResult
+from .entries import Logbooks
 from .evaluation import Evaluator
 from .evidence import INSTALLATION_ROLES, VEHICLE_ROLES
 from .monitor import Monitor
@@ -116,6 +117,8 @@ class Runtime:
         self.monitor = Monitor(hass, entry, self, params)
         self.evaluator = Evaluator(hass, self)
         self.energy: EnergyResult | None = None  # ANA-08.5, D-54
+        self.logbooks = Logbooks()  # writer thread only (D-73)
+        self.last_command = 0  # stored since the start; part of a publication
         self.writer: Writer | None = None
         self.start_state: StartState | None = None
         self.fatal: str | None = None
@@ -485,9 +488,16 @@ class Runtime:
         return future.result()
 
     async def async_transaction(
-        self, fn: Callable[[Database, int], Any], wait: float = 300
+        self,
+        fn: Callable[[Database, int], Any],
+        wait: float = 300,
+        patient: bool = True,
+        committed: Callable[[Any], None] | None = None,
     ) -> Any:
         """Run fn(db, session_no) in one write transaction of the writer thread.
+
+        `committed` gets the result in the event loop after the commit, also
+        if the caller has stopped waiting (LOG-28.2).
 
         Used by the history import (HIS-05, HIS-06); waits during a backup
         pause like every write (BAK-02). The writer itself keeps running if fn
@@ -504,6 +514,8 @@ class Runtime:
             except BaseException:
                 db.rollback()
                 raise
+            if committed is not None:
+                self.hass.loop.call_soon_threadsafe(committed, result)
             return result
 
-        return await self.async_query(run, wait)
+        return await self.async_query(run, wait, patient)

@@ -1,9 +1,10 @@
-"""Status entities (OPS-04, OPS-05) and domain sensors (ANA-06, 07, 09, 10)."""
+"""Status entities (OPS-04, OPS-05) and domain sensors (ANA-06, 07, 09 to 11)."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -37,6 +38,7 @@ from .const import (
     DOMAIN,
     TITLE,
 )
+from .corrections import Shares, shares
 from .db import now_us
 from .energy_model import Coefficient, HubEnergy, Learned, PeriodEnergy, VehicleEnergy
 from .evidence import (
@@ -221,6 +223,7 @@ class VehicleView:
         self.periods: PeriodResult | None = None
         self.energy: EnergySums | None = None  # of the same run as the above
         self.learned: Learned | None = None  # as `energy`
+        self.shares: Shares | None = None  # of the logbook: total, month, year
         self.sensors: list[SensorEntity] = []
         self._timer: CALLBACK_TYPE | None = None
         self._task: asyncio.Task | None = None
@@ -278,7 +281,7 @@ class VehicleView:
             return
         if not rows and not (ever and run):
             self.unit = self.totals = self.last = self.periods = None
-            self.energy = self.learned = None
+            self.energy = self.learned = self.shares = None
             return
         # Home Assistant's statistics keep the unit of the first number: never
         # a number without its unit.
@@ -308,6 +311,12 @@ class VehicleView:
             tz,
         )
         energy = await self._async_energy(run, periods, now)
+        kinds = (periods.periods[p].current for p in ("month", "year"))
+        spans = [(0.0, math.inf), *((_us(p.start), _us(p.end)) for p in kinds)]
+        books = runtime.logbooks
+        self.shares = await runtime.async_query(
+            lambda db: shares(books.get(db, vehicle).rows, unit, spans)
+        )
         self.energy, self.learned = energy or (None, None)
         self.unit, self.totals, self.periods = unit, totals, periods
         self.last = max(done, key=lambda r: r.end_hi or 0) if done else None
@@ -347,12 +356,13 @@ class VehicleView:
             self._timer = None
 
 
+def _us(at: datetime) -> int:
+    return (at - _EPOCH) // timedelta(microseconds=1)
+
+
 def _energy_sums(energy: VehicleEnergy, periods: PeriodResult) -> EnergySums:
     def sums(value: PeriodValue) -> PeriodEnergy:
-        start, end = (
-            (at - _EPOCH) // timedelta(microseconds=1)
-            for at in (value.start, value.end)
-        )
+        start, end = _us(value.start), _us(value.end)
         return energy.period(start, end, value.known_distance is not None)
 
     return {"total": (energy.total(), None)} | {
@@ -701,6 +711,46 @@ class ChargingEfficiencySensor(_LearnedSensor):
         return attributes
 
 
+# ------------------------------------------------------- the logbook (ANA-11)
+
+
+class AssignedDistanceSensor(_DomainSensor):
+    """The share of the distance that has a driver; no names (SEC-07.4)."""
+
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+
+    def __init__(
+        self, view: VehicleView, subentry: ConfigSubentry, period: str
+    ) -> None:
+        key = "assigned_distance"
+        super().__init__(
+            view, subentry, key if period == "total" else f"{key}_{period}"
+        )
+        self._index = ("total", "month", "year").index(period)
+        self._attr_entity_registry_enabled_default = period == "total"
+
+    @property
+    def native_value(self) -> float | None:
+        """No state without a trip with a driver (ANA-11.3)."""
+        found = self._view.shares
+        share = None if found is None else found.assigned[self._index]
+        return None if share is None else round(share, 1)
+
+
+class WithoutDriverSensor(_DomainSensor):
+    """Trips since the first one with a driver that have none (ANA-11.2)."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def native_value(self) -> int | None:
+        """No state without a trip with a driver."""
+        found = self._view.shares
+        return None if found is None else found.without_driver
+
+
 class UnassignedWallboxSensor(SensorEntity):
     """Wallbox energy without a vehicle, at the hub; needs no capacity."""
 
@@ -770,6 +820,11 @@ def domain_sensors(
         for period in ("total", *GRANULARITIES)
     ]
     result.append(BaseConsumptionSensor(view, subentry, "base_consumption"))
+    result += [
+        AssignedDistanceSensor(view, subentry, period)
+        for period in ("total", "month", "year")
+    ]
+    result.append(WithoutDriverSensor(view, subentry, "trips_without_driver"))
     if wallbox:  # ANA-10.4
         result.append(ChargingEfficiencySensor(view, subentry, "charging_efficiency"))
     return result

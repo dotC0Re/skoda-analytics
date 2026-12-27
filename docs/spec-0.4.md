@@ -316,6 +316,7 @@ DELETE FROM correction WHERE vehicle_id = 'VEHICLE_ID';
 | PAR-103 | `note_max` | 500 characters | Assumption |
 | PAR-104 | `tyre_prior_spread` | 0.02 kWh/km | Section 1; about a tenth of the usual consumption |
 | PAR-105 | `receipt_max` | 300 kWh | Above any charge of a car; with several stops on one journey normally as well |
+| PAR-107 | `command_page` | 50 commands | Assumption; one page of `corrections` |
 | PAR-106 | `eta_dc` | 0.90–1.00 | Assumption; the losses of the station are normally not billed. Checked with the first receipts |
 
 ## 6 Tests
@@ -387,6 +388,9 @@ Found while building:
 
 | Topic | Approved text | Now | Reason |
 |---|---|---|---|
+| Expected state of `undo`, `remove_split`, `remove_manual_trip` | Every target carries one (LOG-20.1) | None; LOG-24.6 and `not_found` decide | A split or manual trip can only be removed, never changed, so no second state exists |
+| Links of several vehicles to one session (ENE-41.1) | Undefined | A link to a charge goes before "another vehicle"; of two charges the later link counts | Each vehicle has its own log, the wallbox is shared |
+| Odometer values | Not in any answer | The rows of `logbook` carry their odometer interval | A split and a manual trip name whole kilometres |
 | Rows in question (LOG-22.3) | Also up to 1 km apart | Only if they overlap or touch | No entry can belong to a row that lies apart |
 | Replaced entries without a row (LOG-22.6) | Listed as `orphaned` | Not listed | Nothing is lost with an entry that a later one has replaced or removed |
 | Entry without a fitting row (LOG-22.4) | Always goes to the nearest row in question | Only to a row that can be the same trip | The entry of a trip that became unexplained distance would have passed to the trip before it |

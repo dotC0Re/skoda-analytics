@@ -1202,6 +1202,17 @@ class Evaluator:
             self._async_recompute(), "skoda_analytics energy"
         )
 
+    @callback
+    def async_entries_changed(self, energy: bool) -> None:
+        """A command was stored (LOG-28.2): announce it, with new energies if any.
+
+        Without a change of an energy the listeners read again at once
+        (ANA-11.4); otherwise they are told after the computation, too.
+        """
+        self._set_view(self.view)
+        if energy:
+            self.async_capacity_changed()
+
     async def _async_recompute(self) -> None:
         await self._async_energy(published=False)
         self._set_view(self.view)  # the notice; the view stays as it is

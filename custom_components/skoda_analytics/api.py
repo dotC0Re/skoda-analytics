@@ -1,6 +1,8 @@
-"""Read API of the interface over the Home Assistant WebSocket (LOG-04, LOG-05).
+"""API of the interface over the Home Assistant WebSocket (LOG-04, LOG-05).
 
-Commands only read, only for administrators, and never log what they carry.
+Only for administrators, and nothing logs what the messages carry. One command
+writes: `command` stores an entry of the logbook (LOG-20, SEC-07); all others
+only read.
 The live state comes from memory, so it is available during a backup pause and
 after a writer error (D-50); everything else is one read job in the writer
 thread (`views.py`). The energy of the published run is memory too and is taken
@@ -9,6 +11,7 @@ on the event loop for each job (ANA-08.6).
 
 from __future__ import annotations
 
+import logging
 import secrets
 from collections.abc import Awaitable, Callable
 from datetime import date
@@ -24,7 +27,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
-from . import views
+from . import commands, logbook, views
 from .const import CONF_LABEL, CONF_VEHICLE_ID, CONF_WALLBOX, DOMAIN
 from .db import Database, now_us
 from .evaluation import ISSUE_FAILED
@@ -35,15 +38,26 @@ from .views import Context, ReadError, Request
 if TYPE_CHECKING:
     from .runtime import Runtime
 
+_LOGGER = logging.getLogger(__name__)
+
 # Fixed texts: a message never repeats the input (LOG-04).
 ERRORS: Final = {
     "not_loaded": "The hub is not set up",
-    "not_found": "Unknown vehicle",
+    "not_found": "Unknown or removed",
     "invalid_format": "Invalid value",
     "revision_changed": "The data has changed",
     "paused": "Paused for a backup",
     "no_writer": "The recorder is stopped",
     "timeout": "No answer in time",
+    "unauthorized": "Unauthorized",
+    "failed": "The database refused",
+    "command_reused": "The command ID was used for another command",
+    "name_taken": "Another active driver has this name",
+    "driver_inactive": "The driver is inactive",
+    "not_ended": "Not ended yet",
+    "not_allowed": "Not possible for this target",
+    "outside": "Outside the bounds",
+    "overlap": "Overlaps another entry",
 }
 READ_WAIT: Final = 10.0  # seconds for one read job
 _YEARS: Final = range(1990, 2200)
@@ -71,7 +85,7 @@ class Hub:
         self.hass = hass
         self.runtime: Runtime | None = None
         self.token = b""
-        self._published: tuple[int, int | None] = (0, None)
+        self._published: tuple[int, int | None, int] = (0, None, 0)
         self._followers: dict[tuple[Connection, int], dict[str, Any]] = {}
         hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, self._on_change)
 
@@ -174,29 +188,63 @@ class Hub:
 
     async def read(self, fn: Callable[..., dict[str, Any]], *args: Any) -> Any:
         """Run one read job; a pause or a stopped writer fails at once."""
+        runtime, ctx = self._context()
+
+        def job(db: Database) -> dict[str, Any]:
+            return fn(db, ctx, *args)
+
+        return await _answered(runtime.async_query(job, wait=READ_WAIT, patient=False))
+
+    async def write(self, connection: Connection, content: dict[str, Any]) -> Any:
+        """Carry out one command in its own transaction (LOG-20, SEC-07.6)."""
+        user = connection.user
+
+        def allowed() -> bool:
+            # `is_admin` alone is true for an inactive owner.
+            return user is not None and user.is_active and user.is_admin
+
+        if not allowed():
+            raise ReadError("unauthorized")
+        checked = commands.check(content)
+        runtime, ctx = self._context()
+
+        def job(db: Database, _session: int) -> commands.Done:
+            return commands.execute(db, ctx, user.id, allowed, content, checked)
+
+        @callback
+        def committed(done: commands.Done) -> None:
+            if done.number:
+                runtime.last_command = done.number
+                runtime.evaluator.async_entries_changed(done.energy)
+
+        try:
+            done = await _answered(
+                runtime.async_transaction(
+                    job, wait=READ_WAIT, patient=False, committed=committed
+                )
+            )
+        except ReadError:
+            raise
+        except Exception as err:  # noqa: BLE001 - the text can hold the input
+            _LOGGER.warning("Storing an entry failed: %s", type(err).__name__)
+            raise ReadError("failed") from None
+        return done.answer
+
+    def _context(self) -> tuple[Runtime, Context]:
+        """What a job in the writer thread needs."""
         runtime = self.runtime
         if runtime is None:
             raise ReadError("not_loaded")
         vehicles = [s.data[CONF_VEHICLE_ID] for s in runtime.vehicle_subentries()]
-        ctx = Context(
+        return runtime, Context(
             self.token,
             dt_util.get_default_time_zone(),
             now_us(),
             runtime.energy,
             frozenset(v for v in vehicles if runtime.capacity(v) is not None),
+            frozenset(vehicles),
+            runtime.logbooks,
         )
-
-        def job(db: Database) -> dict[str, Any]:
-            return fn(db, ctx, *args)
-
-        try:
-            return await runtime.async_query(job, wait=READ_WAIT, patient=False)
-        except WriterPaused:
-            raise ReadError("paused") from None
-        except NoWriter:
-            raise ReadError("no_writer") from None
-        except TimeoutError:
-            raise ReadError("timeout") from None
 
     async def part(self, fn: Callable[..., dict[str, Any]], *args: Any) -> Any:
         """The database part of a response, or why it is missing (D-50)."""
@@ -211,14 +259,30 @@ class Hub:
 _HUB: HassKey[Hub] = HassKey(f"{DOMAIN}_api")
 
 
-def _publication(runtime: Runtime) -> tuple[int, int | None]:
-    """The published run and the revision of its energy (D-47).
+async def _answered(job: Awaitable[Any]) -> Any:
+    """The result of a job, or the code of the reason why there is none."""
+    try:
+        return await job
+    except WriterPaused:
+        raise ReadError("paused") from None
+    except NoWriter:
+        raise ReadError("no_writer") from None
+    except TimeoutError:
+        raise ReadError("timeout") from None
+
+
+def _publication(runtime: Runtime) -> tuple[int, int | None, int]:
+    """The published run, the revision of its energy and the last command (D-47).
 
     The evaluator raises the run after the computation, so a new run is
     announced with its energy, and a new capacity changes only the second.
     """
     energy = runtime.energy
-    return runtime.evaluator.published_run, energy.revision if energy else None
+    return (
+        runtime.evaluator.published_run,
+        energy.revision if energy else None,
+        runtime.last_command,
+    )
 
 
 def _day(text: str) -> date:
@@ -326,6 +390,51 @@ def _issues(hass: HomeAssistant, runtime: Runtime, vehicle: str) -> list[str]:
     return sorted(keys)
 
 
+async def _logbook(
+    hass: HomeAssistant, hub: Hub, msg: dict[str, Any]
+) -> dict[str, Any]:
+    request = hub.request(msg)
+    return await hub.read(
+        logbook.read_logbook, request, _limit(hub), msg.get("driver"), msg["hidden"]
+    )
+
+
+async def _corrections(
+    hass: HomeAssistant, hub: Hub, msg: dict[str, Any]
+) -> dict[str, Any]:
+    vehicle, cursor = hub.vehicle(msg["vehicle"]), msg.get("cursor")
+    if cursor is not None and "revision" not in msg:
+        raise ReadError("invalid_format")
+    answer = await hub.read(
+        logbook.read_corrections, vehicle, msg.get("revision"), cursor
+    )
+    names = {user.id: user.name or "" for user in await hass.auth.async_get_users()}
+    attention = answer.get("attention", {})
+    for part in (answer["commands"], *attention.values()):
+        for entry in part:
+            if "user" in entry:
+                entry["user"] = names.get(entry["user"], "")
+    return answer
+
+
+async def _charge_entries(
+    hass: HomeAssistant, hub: Hub, msg: dict[str, Any]
+) -> dict[str, Any]:
+    return await hub.read(logbook.read_charge_entries, hub.request(msg), _limit(hub))
+
+
+async def _drivers(
+    hass: HomeAssistant, hub: Hub, _msg: dict[str, Any]
+) -> dict[str, Any]:
+    return await hub.read(logbook.read_drivers)
+
+
+async def _markers(
+    hass: HomeAssistant, hub: Hub, msg: dict[str, Any]
+) -> dict[str, Any]:
+    return await hub.read(logbook.read_markers, hub.vehicle(msg["vehicle"]))
+
+
 COMMANDS: Final[dict[str, tuple[Handler, dict[Any, Any]]]] = {
     "info": (_info, {}),
     "overview": (_overview, _PERIOD),
@@ -333,6 +442,25 @@ COMMANDS: Final[dict[str, tuple[Handler, dict[Any, Any]]]] = {
     "charges": (_charges, _PAGED),
     "model": (_model, {vol.Required("vehicle"): _TEXT}),
     "quality": (_quality, {vol.Required("vehicle"): _TEXT}),
+    "logbook": (
+        _logbook,
+        _PAGED
+        | {
+            vol.Optional("driver"): _TEXT,
+            vol.Optional("hidden", default=False): bool,
+        },
+    ),
+    "corrections": (
+        _corrections,
+        {
+            vol.Required("vehicle"): _TEXT,
+            vol.Optional("revision"): _TEXT,
+            vol.Optional("cursor"): vol.All(int, vol.Range(1, 1 << 62)),
+        },
+    ),
+    "charge_entries": (_charge_entries, _PAGED),
+    "drivers": (_drivers, {}),
+    "markers": (_markers, {vol.Required("vehicle"): _TEXT}),
 }
 
 
@@ -368,6 +496,26 @@ def _subscribe(
     hass.data[_HUB].follow(connection, msg["id"])
 
 
+# Every field is accepted here and checked later: an error of this schema would
+# repeat the input (SEC-07.3).
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/command", vol.Extra: object}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _write(
+    hass: HomeAssistant, connection: Connection, msg: dict[str, Any]
+) -> None:
+    """Store one entry (LOG-20.1)."""
+    content = {k: v for k, v in msg.items() if k not in ("id", "type")}
+    try:
+        result = await hass.data[_HUB].write(connection, content)
+    except ReadError as err:
+        connection.send_error(msg["id"], err.code, ERRORS[err.code])
+    else:
+        connection.send_result(msg["id"], result)
+
+
 @callback
 def async_setup(hass: HomeAssistant) -> None:
     """Register the commands, once per start of Home Assistant."""
@@ -375,6 +523,7 @@ def async_setup(hass: HomeAssistant) -> None:
     for name, (handler, schema) in COMMANDS.items():
         websocket_api.async_register_command(hass, _command(name, handler, schema))
     websocket_api.async_register_command(hass, _subscribe)
+    websocket_api.async_register_command(hass, _write)
 
 
 @callback

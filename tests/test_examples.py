@@ -34,11 +34,11 @@ NOW = 1_937_143_800_000_000  # that of the page's tests, 2031-05-21
 
 
 def _trips(**logs: tuple[Log, int]) -> dict[str, Any]:
-    return {n: views._trip_energy(log.vehicle(), i) for n, (log, i) in logs.items()}
+    return {n: views.trip_energy(log.vehicle(), i) for n, (log, i) in logs.items()}
 
 
 def _charges(**logs: tuple[Log, int]) -> dict[str, Any]:
-    return {n: views._charge_energy(log.vehicle(), i) for n, (log, i) in logs.items()}
+    return {n: views.charge_energy(log.vehicle(), i) for n, (log, i) in logs.items()}
 
 
 def _drive(*trips: tuple, **changes: Any) -> Log:

@@ -12,6 +12,8 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from . import SkodaAnalyticsConfigEntry
+from .const import CONF_VEHICLE_ID
+from .entries import counts
 from .runtime import db_path
 
 if TYPE_CHECKING:
@@ -97,8 +99,12 @@ async def async_get_config_entry_diagnostics(
         )
     try:
         database: Any = await runtime.async_query(lambda db: db.overview())
+        ids = [s.data[CONF_VEHICLE_ID] for s in runtime.vehicle_subentries()]
+        entries: Any = await runtime.async_query(
+            lambda db: counts(db, runtime.logbooks, ids)
+        )
     except Exception as err:  # noqa: BLE001 - diagnostics must not fail
-        database = {"unavailable": type(err).__name__}
+        database = entries = {"unavailable": type(err).__name__}
     data = {
         "versions": runtime.versions,
         "recording_status": monitor.recording,
@@ -131,6 +137,7 @@ async def async_get_config_entry_diagnostics(
             "unavailable": sorted(runtime.context.unavailable),
         },
         "database": database,
+        "entries": entries,  # of the logbook, per state only (SEC-07.4)
         # The computation in memory; `error` names why one failed (ANA-08.7).
         "energy": None
         if energy is None

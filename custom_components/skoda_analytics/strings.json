@@ -1637,6 +1637,62 @@
             "name": "Check battery capacity"
           }
         }
+      },
+      "assigned_distance": {
+        "name": "Assigned distance",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          }
+        }
+      },
+      "assigned_distance_month": {
+        "name": "Assigned distance this month",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          }
+        }
+      },
+      "assigned_distance_year": {
+        "name": "Assigned distance this year",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          }
+        }
+      },
+      "trips_without_driver": {
+        "name": "Trips without driver",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          }
+        }
       }
     }
   },

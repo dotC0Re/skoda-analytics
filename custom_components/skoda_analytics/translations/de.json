@@ -1637,6 +1637,62 @@
             "name": "Akkukapazität prüfen"
           }
         }
+      },
+      "assigned_distance": {
+        "name": "Zugeordnete Strecke",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          }
+        }
+      },
+      "assigned_distance_month": {
+        "name": "Zugeordnete Strecke in diesem Monat",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          }
+        }
+      },
+      "assigned_distance_year": {
+        "name": "Zugeordnete Strecke in diesem Jahr",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          }
+        }
+      },
+      "trips_without_driver": {
+        "name": "Fahrten ohne Fahrer",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          }
+        }
       }
     }
   },
