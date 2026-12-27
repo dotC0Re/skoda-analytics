@@ -258,6 +258,9 @@ areas on a computer and a phone.
 
 ### G Logbook and corrections, backend (0.4.0)
 
+Implementation specification: `docs/spec-0.4.md` (draft, waits for the owner's
+approval).
+
 1. Drivers with stable IDs (create, rename, deactivate).
 2. Correction commands with `command_id`, expected revision, conflict, undo
    as a counter-command; lineage over recalculation (LOG-03).
