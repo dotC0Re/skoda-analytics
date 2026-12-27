@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Version** | 0.3 (draft, not approved; reviewed twice by an independent reviewer, section 10) |
+| **Version** | 1.0 (approved by the owner on 2026-12-27; reviewed twice by an independent reviewer, section 10) |
 | **Date** | 2026-12-27 |
 | **Refines** | Stage G of `roadmap.md`: LOG-02, LOG-03, SEC-05 (write part), ENE-09 class F, ENE-11 (manual link), ENE-20 (event markers), ANA-04 for the logbook, T-LOG-01, T-LOG-02 of `specification.md` 3.3 |
 | **Release** | 0.4.0: schema 4, write API, two kinds of sensors. The page stays as it is; the logbook on the page is stage H |
-| **Status** | Draft. Nothing is built before the owner's approval. |
+| **Status** | Binding. Earlier stage specifications stay in force; this document adds to them and replaces only what section 9 lists. |
 
 Until now everything the integration shows is derived from recorded evidence.
 This stage lets the owner add what no sensor knows: who drove, what a trip was
@@ -60,8 +60,7 @@ decide, as in `spec-0.3.md`.
 
 ## 2 Owner decisions
 
-Open. Each one has a recommendation; approval of the document adopts the
-recommendations unless stated otherwise.
+Decided by the owner on 2026-12-27, each as recommended.
 
 | ID | Question | Recommendation | Affects |
 |---|---|---|---|

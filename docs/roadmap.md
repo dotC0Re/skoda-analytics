@@ -258,8 +258,8 @@ areas on a computer and a phone.
 
 ### G Logbook and corrections, backend (0.4.0)
 
-Implementation specification: `docs/spec-0.4.md` (draft, waits for the owner's
-approval).
+Implementation specification: `docs/spec-0.4.md`, approved by the owner on
+2026-12-27.
 
 1. Drivers with stable IDs (create, rename, deactivate).
 2. Correction commands with `command_id`, expected revision, conflict, undo
