@@ -51,7 +51,7 @@ h2{font-size:16px;margin:0;font-weight:600}
 svg{display:block;width:100%;height:auto;overflow:visible}
 svg text{fill:var(--ink2);font-size:12px;font-variant-numeric:tabular-nums}
 svg .line{fill:none;stroke:var(--trip);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
-svg .point{fill:var(--trip)}svg .whisker{stroke:var(--trip);stroke-width:2;opacity:.45}
+svg .point{fill:var(--trip)}svg .whisker{stroke:var(--trip);stroke-width:1.5;opacity:.85}
 svg .best{fill:var(--ink);font-weight:600}
 .legend{display:flex;gap:4px 16px;flex-wrap:wrap;color:var(--ink2);font-size:13px;margin-bottom:8px}
 .legend i{display:inline-block;width:14px;height:10px;border-radius:3px;margin-right:6px}

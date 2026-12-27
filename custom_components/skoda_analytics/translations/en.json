@@ -2016,6 +2016,7 @@
       "probably": "probably between {lo} and {hi}",
       "as_of": "As of {date}",
       "not_known": "Not known yet",
+      "restart": "Restart Home Assistant",
       "measurements": {
         "one": "{count} measurement",
         "other": "{count} measurements"

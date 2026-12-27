@@ -140,7 +140,12 @@ export const changeCard = (c, change) =>
         changeState(c, change),
         h(
           "button",
-          { class: "link", "data-id": "change", onclick: () => c.go("vehicle") },
+          {
+            class: "link",
+            "data-id": "change",
+            "aria-label": `${c.t("details")}: ${c.t("model.changed")}`,
+            onclick: () => c.go("vehicle"),
+          },
           c.t("details"),
         ),
       )
@@ -198,12 +203,15 @@ function usualCard(c, m) {
             h("text", { x: x(i), y: height - 6, "text-anchor": "middle" }, c.f.temperature(t)),
           );
         }
+        // The first and the last target end with the plot, not beside the card.
+        const from = Math.max(left, x(i) - slot / 2);
+        const until = Math.min(width - right, x(i) + slot / 2);
         const text = used(i).map((value, k) => `${name(m.curve[k])}: ${value}`);
         svg.append(
           target(
             c,
             `usual-${t}`,
-            { x: x(i) - slot / 2, width: slot, height: base },
+            { x: from, width: until - from, height: base },
             text.join(" · "),
             `${c.f.temperature(t)}, ${UNIT}`,
           ),
@@ -293,6 +301,8 @@ export function vehicle(c) {
       energyState(c, m.energy_state),
     );
   }
+  // An update replaces the page at once, the program only with the next start.
+  if (m.curve === undefined) return nothing(c.tv("area", "vehicle"), c.t("model.restart"));
   return [
     h(
       "div",

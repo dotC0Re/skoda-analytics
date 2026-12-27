@@ -240,7 +240,12 @@ export function overview(c) {
         recording(c),
         h(
           "button",
-          { class: "link", "data-id": "details", onclick: () => c.go("quality") },
+          {
+            class: "link",
+            "data-id": "details",
+            "aria-label": `${c.t("details")}: ${c.t("recording_title")}`,
+            onclick: () => c.go("quality"),
+          },
           c.t("details"),
         ),
       ),

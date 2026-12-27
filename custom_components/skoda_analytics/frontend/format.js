@@ -207,7 +207,10 @@ function round(from, top) {
 export const axis = (values) => round(0, Math.max(...known(values), 1));
 
 /** The axis of a chart that shows only the range of its values (LOG-18.9). */
-export const span = (values) => round(Math.min(...values), Math.max(...values));
+export function span(values) {
+  const numbers = values.filter(Number.isFinite); // with others no step would fit
+  return numbers.length ? round(Math.min(...numbers), Math.max(...numbers)) : round(0, 1);
+}
 
 /** Heights of names in their order, at least `gap` apart and above `bottom`. */
 export function apart(heights, gap, bottom) {

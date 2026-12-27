@@ -242,7 +242,9 @@ twice by an independent reviewer and approved by the owner on 2026-12-27
 0.3.2 has been checked on R (T-ENE-27).
 
 Built on 2026-12-27: read API (LOG-17), area "Vehicle" (LOG-18), trips and
-overview (LOG-19); T-LOG-18 to T-LOG-20 passed (P, N and B). Open: the
+overview (LOG-19); T-LOG-18 to T-LOG-20 passed (P, N and B). An independent
+review of the code found no wrong number or text; its seven findings, among
+them a page that hung with the answers of 0.3.2, are corrected. Open: the
 release and the model part of T-LOG-04 on R.
 
 ### G Logbook and corrections, backend (0.4.0)

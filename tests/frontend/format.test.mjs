@@ -165,6 +165,8 @@ test("a round axis around its values", () => {
     [[0, 0.2], 1, 0, 1],
     [[3, 1234], 500, 0, 1500],
     [[3, 9999], 4000, 0, 12000],
+    [[undefined, 18, null, NaN, 19], 1, 18, 19], // would never end otherwise
+    [[undefined], 1, 0, 1],
   ]) {
     assert.deepEqual(span(values), { step, min, max }, String(values));
   }

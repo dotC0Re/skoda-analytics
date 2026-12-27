@@ -119,6 +119,10 @@
         }
       });
     }
+    for (const e of all(page, "svg rect")) {
+      const [a, b] = [e, e.closest(".card")].map((x) => x.getBoundingClientRect());
+      expect(a.left >= b.left && a.right <= b.right, `${where}: target beyond the card`);
+    }
     expect(currentVisible(page), `${where}: current area hidden`);
     expect(!one(page, "retry"), `${where}: an error`);
     expect(!page.missingTexts, `${where}: missing ${page.missingTexts}`);

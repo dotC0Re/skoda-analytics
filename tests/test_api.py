@@ -1004,12 +1004,12 @@ async def test_the_learned_consumption(
 async def test_the_newest_change(
     hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """T-LOG-18: LOG-17.7, 17.8: for 60 days, in any period, of this vehicle."""
+    """T-LOG-18: LOG-17.1, 17.7, 17.8: for 60 days, in any period, of this vehicle."""
     runtime = hub.runtime_data
     monkeypatch.setattr(runtime, "capacity", lambda _vehicle: 61.234)
     run = await march(runtime)
     now, days = now_us(), 24 * HOUR
-    old = ConsumptionChange(True, now - 90 * days, now - 50 * days, 0.1, 0.02)
+    old = ConsumptionChange(True, now - 99 * days, now - 90 * days, 0.1, 0.02)
     fake = fake_march()
 
     def shown(*changes: ConsumptionChange) -> Any:
@@ -1020,6 +1020,10 @@ async def test_the_newest_change(
         one = replace(old, detected=now - 60 * days + off)
         assert (shown(one) is not None) is news, off
     assert shown() is None
+    # LOG-17.1: the bounds of a size keep their sign
+    for size, lo, hi in ((0.03, -0.01, 0.07), (-0.1, -0.14, -0.06)):
+        got = shown(replace(old, detected=now, size=size))
+        assert (got["size"], got["size_lo"], got["size_hi"]) == (size, lo, hi)
     young = ConsumptionChange(False, now - 9 * days, now - 2 * days)
     assert shown(old, young) == {
         "direction": "less", "begin": young.begin, "detected": young.detected,

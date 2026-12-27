@@ -1967,12 +1967,12 @@ def _simulated(seed: int, days: int, **kind: Any) -> tuple[Log, list]:
 
 
 def test_model_from_rows() -> None:
-    """T-ENE-23: ENE-35.2: the parking belongs to the interval.
+    """T-ENE-23, T-LOG-18: ENE-35.2, LOG-17.3, 17.4: parking belongs to the interval.
 
     Without it b would be about 3 % too low, because the display is late.
     """
     now = synthetic.at(366 * 24)
-    ratios = []
+    ratios, curves = [], []
     for seed in range(12):
         log, trips = _simulated(seed, 365)
         v = log.vehicle()
@@ -1984,7 +1984,11 @@ def test_model_from_rows() -> None:
         got = v.learned(now)
         assert got.current.base.learned and got.history[-1] == got.current
         ratios.append(got.current.base.value / 0.18)
+        assert not got.temperature_missing
+        curves += [dict(u.points)[5.0] for u in got.usual if u.distance == 10]
     assert sum(ratios) / len(ratios) == pytest.approx(1, abs=0.01)
+    # 10 km at 5 °C: 1.8 kWh, 0.05 for the start and 10 times 0.03 for the cold
+    assert len(curves) > 6 and sum(curves) / len(curves) == near(21.5, 0.5)
     # A second vehicle has a model of its own.
     other, _ = _simulated(20, 200, b=0.25)
     rows = log.rows
@@ -1999,6 +2003,11 @@ def test_model_from_rows() -> None:
     both = compute(rows, {"v": C, "w": C}, TZ).vehicles
     assert both["v"].learned(now) == got
     assert both["w"].learned(now).current.base.value == near(0.25, 0.02)
+    # Without temperatures nothing is known about the cold.
+    for s in rows.segments:
+        s.energy["temp"] = None
+    bare = compute(rows, {"v": C}, TZ).vehicles["v"].learned(now)
+    assert bare.temperature_missing and bare.usual == ()
 
 
 def test_a_change_moves_no_energy() -> None:

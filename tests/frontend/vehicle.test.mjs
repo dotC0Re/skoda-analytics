@@ -71,6 +71,82 @@ test("order of the area, and one card without energy", async () => {
   }
 });
 
+test("the page of an update before the restart of Home Assistant", async () => {
+  // LOG-18.2: the fields of 0.3.2, with which a chart would have no numbers
+  const c = await context();
+  const { current: now, history, changes, examined, charging } = LEARNED;
+  const old = ({ base, ...rest }) => ({ ...rest, base: { value: base.value, state: base.state } });
+  const found = area(c, {
+    current: old(now), history: history.map(old), changes, examined, charging,
+  });
+  assert.equal(found.text, "VehicleRestart Home Assistant");
+});
+
+/** The numbers of the grid and what a height in the chart stands for. */
+function scale(svg) {
+  const grid = svg
+    .all("text")
+    .filter((t) => t.attributes["text-anchor"] === "end" && !t.attributes.class)
+    .map((t) => ({ v: Number(t.text), y: t.attributes.y - 4 }));
+  const [first, last] = [grid[0], grid.at(-1)];
+  assert.deepEqual([first.y, last.y], [186, 16]); // from the bottom to the top
+  const at = (y) => first.v + ((y - first.y) / (last.y - first.y)) * (last.v - first.v);
+  svg.all("line").filter((x) => x.name === "line").forEach((line, i) => {
+    assert.equal(line.attributes.y1, grid[i].y); // each number at its line
+    assert.ok(Math.abs(at(grid[i].y) - grid[i].v) < 1e-9);
+  });
+  return { numbers: grid.map((x) => x.v), at };
+}
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} instead of ${b}`);
+
+/** Targets by Tab, side by side over the plot and not beyond it. */
+function targets(svg, left, right) {
+  const all = svg.all("rect").map((x) => x.attributes);
+  assert.ok(all.every((x) => x.tabindex === 0 && x.role === "img" && x.width > 0));
+  near(all[0].x, left);
+  all.forEach((x, i) => near(x.x + x.width, all[i + 1]?.x ?? right));
+  return all;
+}
+
+test("the charts draw the values, on an axis around them", async () => {
+  // LOG-18.7 to 18.10
+  const c = await context();
+  const use = [[27.6, 24.1, 21.3], [23.2, 21.9, 20.6]];
+  const curve = use.map((values, k) => ({
+    distance: 5 + 5 * k,
+    points: values.map((consumption, i) => ({ temperature: 5 + 5 * i, consumption })),
+  }));
+  const usual = card(c, { ...LEARNED, curve }, "Usual consumption").all("svg")[0];
+  let { numbers, at: read } = scale(usual);
+  assert.deepEqual(numbers, [20, 22, 24, 26, 28]);
+  const rects = targets(usual, 84, 944);
+  usual.all("line").filter((x) => x.name === "path").forEach((line, k) => {
+    line.attributes.d.slice(1).split("L").forEach((point, i) => {
+      const [x, y] = point.split(" ").map(Number);
+      near(read(y), use[k][i]);
+      near(x, 84 + 430 * i);
+      assert.ok(rects[i].x <= x && x <= rects[i].x + rects[i].width);
+    });
+  });
+
+  const months = [[17.2, 16.1, 18.3], [19.4, 18.2, 20.9]].map(([v, lo, hi], i) => ({
+    month: Date.UTC(2031, 3 + i, 1, -2) * 1000, base: value(v, lo, hi),
+  }));
+  const history = card(c, { ...LEARNED, history: months }, "Base consumption over time").all("svg")[0];
+  ({ numbers, at: read } = scale(history));
+  assert.deepEqual(numbers, [16, 18, 20, 22]);
+  const slots = targets(history, 44, 960);
+  months.forEach(({ base }, i) => {
+    const { cx, cy } = history.all("circle")[i].attributes;
+    near(read(cy), base.value);
+    near(cx, slots[i].x + slots[i].width / 2);
+    const [, x, lo, hi] = history.all("whisker")[i].attributes.d.match(/^M(\S+) (\S+)V(\S+)$/).map(Number);
+    near(x, cx);
+    near(read(lo), base.lo);
+    near(read(hi), base.hi);
+  });
+});
+
 test("base consumption", async () => {
   // LOG-18.3; the limits come from the answer, not from the page
   const c = await context();
@@ -194,6 +270,9 @@ test("a new change at the top of the overview", async () => {
     );
   const first = show(NEW).children[0];
   assert.equal(plain(first.text), `Changed consumption${NEW_LINE}Details`);
+  // two buttons "Details", told apart by their names
+  const names = show(NEW).all("link").map((x) => x.attributes["aria-label"]);
+  assert.ok(["Changed consumption", "Recording"].every((x) => names.includes(`Details: ${x}`)));
   first.all("link")[0].listeners.click();
   assert.equal(went, "vehicle");
   assert.ok(show(null).children[0].attributes.class === "tiles");

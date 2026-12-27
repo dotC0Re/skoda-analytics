@@ -131,6 +131,7 @@ F-36 applies. The distances of the curve are always in km and temperatures in
 | As of the 1st, from up to 12 months before | Stand am Monatsersten, aus bis zu 12 Monaten davor |
 | Usual | Üblich |
 | Consumption hardly plausible | Verbrauch kaum plausibel |
+| Restart Home Assistant | Home Assistant neu starten |
 
 The attribute "Sections used" ("Genutzte Abschnitte") of the sensor for the
 base consumption becomes "Measurements used" ("Genutzte Messungen"): one
@@ -229,3 +230,4 @@ Clarified while building, without a change of the approved content:
 |---|---|
 | Energy per start known, its increase in the cold not: "Not known yet" would not say what | LOG-18.4: "Below 15 °C: …"; both unknown: the reason once |
 | Both bounds of a learned value rounded alike | D-67: no range |
+| After an update the new page runs against the old program until Home Assistant restarts; `model` then has no `curve` | LOG-18.2: one card "Restart Home Assistant" |
