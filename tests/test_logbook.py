@@ -15,6 +15,7 @@ import threading
 import time
 import uuid
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -34,9 +35,12 @@ from custom_components.skoda_analytics.energy_model import (
     HubEnergy,
     TripEnergy,
 )
+from custom_components.skoda_analytics.entries import Logbooks
+from custom_components.skoda_analytics.evaluation import invalidate, invalidate_imports
 
 from .conftest import until
 from .synthetic_energy import FakeVehicle
+from .synthetic_polls import CAR, Story, data_set, store
 from .test_api import (  # noqa: F401 - fixtures
     HOUR,
     MIN,
@@ -51,6 +55,7 @@ from .test_api import (  # noqa: F401 - fixtures
     trip,
     us,
 )
+from .test_bounded import _run, _Runtime
 
 START = us(2025, 3, 3, 8)
 MARCH = {"vehicle": A, "granularity": "month", "date": "2025-03-14"}
@@ -1059,3 +1064,88 @@ async def test_ten_years(book: Book) -> None:
     await book.do("assign", driver=None, targets=[target(rows[5], "driver")])
     assert (await book.rows())[5]["driver"] is None
     assert time.perf_counter() - began < 1.5
+
+
+# ------------------------------------------- through the real evaluation
+
+
+async def test_entries_after_real_runs(tmp_path: Path) -> None:
+    """T-LOG-01, T-LOG-21: LOG-22.2 to 22.6, 20.4, DBS-10.2.
+
+    History imported later divides what was one section and begins the chain
+    anew; a rebuild follows. No kilometre changes its driver.
+    """
+    story = Story(4 * 24 * 60, step=10).drive(60, 78).drive(600, 76)
+    story.down(1500, 2000)
+    story.drive(1600, 74, 20, 20).drive(1750, 72, 10, 20).drive(2500, 70)
+    db = data_set(tmp_path / "o.db")
+    rt = _Runtime(db)
+    observations = story.observations()
+    store(db.conn, observations)
+    await _run(rt)
+    books = Logbooks()
+    rows = books.get(db, CAR).rows
+    start = rows[0].lo
+    assert [r.hi - start for r in rows] == [20, 40, 70, 90]
+    db.begin()
+    for i, row in enumerate(rows):
+        db.conn.execute(
+            "INSERT INTO correction VALUES (?, ?, 'assign', ?, ?, NULL, 'u', 0, '',"
+            " '{}')",
+            (i + 1, f"c{i}", CAR, "ABAB"[i]),
+        )
+        t = row.target()
+        db.conn.execute(
+            "INSERT INTO correction_target VALUES (?, 0, 'row', ?, ?, ?, NULL, ?, ?)",
+            (i + 1, t.unit, t.lo, t.hi, t.at_lo, t.at_hi),
+        )
+    db.commit()
+
+    def by_km() -> dict[int, str | None]:
+        return {
+            km: r.driver
+            for r in books.get(db, CAR).rows
+            for km in range(int(r.lo - start), int(r.hi - start))
+        }
+
+    def log() -> list[Any]:
+        tables = ("correction", "correction_target", "driver")
+        return [db.conn.execute(f"SELECT * FROM {t}").fetchall() for t in tables]
+
+    truth, stored = by_km(), log()
+    assert [truth[km] for km in (0, 20, 40, 70)] == list("ABAB")
+
+    db.begin()
+    db.conn.execute(
+        "INSERT INTO import_run (run_id, kind, session_no, started_at, finished_at,"
+        " status, tz) VALUES (1, 'ha_history', 1, 0, 0, 'done', 'UTC')"
+    )
+    (mileage,) = db.conn.execute(
+        "SELECT binding_id FROM binding WHERE role = 'sensor.mileage'"
+    ).fetchone()
+    db.conn.executemany(
+        "INSERT INTO imported_state (run_id, binding_id, kind, at, state, value_num,"
+        " own_coverage) VALUES (1, ?, 'changed', ?, ?, ?, 0)",
+        [
+            (mileage, minute * MIN, f"{start + km:g}", start + km)
+            for minute, km in (
+                (-900, -30), (-600, -10), (-300, 0),
+                *((m, 40) for m in range(1500, 1610, 10)), (1610, 50), (1620, 60),
+                (1760, 65), (1770, 70),
+            )
+        ],
+    )  # fmt: skip
+    db.commit()
+    await rt.async_transaction(lambda d, _s: invalidate_imports(d))
+    await _run(rt)
+    for _ in range(2):
+        rows = [r for r in books.get(db, CAR).rows if r.lo >= start]
+        assert [r.hi - start for r in rows] == [20, 40, 60, 70, 90]
+        assert [r.driver for r in rows] == list("ABAAB")
+        assert [r.wider_entry for r in rows] == [False, False, True, True, False]
+        assert {km: d for km, d in by_km().items() if km >= 0} == truth
+        assert not books.get(db, CAR).orphaned
+        assert log() == stored
+        await rt.async_transaction(lambda d, _s: invalidate(d))
+        assert await _run(rt) is None  # a rebuild
+    db.close()
