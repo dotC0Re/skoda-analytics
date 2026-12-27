@@ -269,6 +269,10 @@ def _limit(hub: Hub) -> int:
     return hub.runtime.params.api_page_days
 
 
+async def _model(hass: HomeAssistant, hub: Hub, msg: dict[str, Any]) -> dict[str, Any]:
+    return await hub.read(views.read_model, hub.vehicle(msg["vehicle"]))
+
+
 async def _quality(
     hass: HomeAssistant, hub: Hub, msg: dict[str, Any]
 ) -> dict[str, Any]:
@@ -327,6 +331,7 @@ COMMANDS: Final[dict[str, tuple[Handler, dict[Any, Any]]]] = {
     "overview": (_overview, _PERIOD),
     "trips": (_trips, _PAGED),
     "charges": (_charges, _PAGED),
+    "model": (_model, {vol.Required("vehicle"): _TEXT}),
     "quality": (_quality, {vol.Required("vehicle"): _TEXT}),
 }
 

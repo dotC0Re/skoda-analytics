@@ -1,4 +1,4 @@
-"""Status entities (OPS-04, OPS-05) and domain sensors (ANA-06, ANA-07, ANA-09)."""
+"""Status entities (OPS-04, OPS-05) and domain sensors (ANA-06, 07, 09, 10)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import (
     EVENT_CORE_CONFIG_UPDATE,
+    PERCENTAGE,
     UnitOfEnergy,
     UnitOfEnergyDistance,
     UnitOfLength,
@@ -37,7 +38,7 @@ from .const import (
     TITLE,
 )
 from .db import now_us
-from .energy_model import HubEnergy, PeriodEnergy, VehicleEnergy
+from .energy_model import Coefficient, HubEnergy, Learned, PeriodEnergy, VehicleEnergy
 from .evidence import (
     PublishedRow,
     mileage_evidence,
@@ -71,14 +72,15 @@ async def async_setup_entry(
     """Add the hub status, and per vehicle its source status and domain sensors."""
     runtime = entry.runtime_data
     async_add_entities([RecordingStatus(runtime)])
-    if entry.options.get(CONF_WALLBOX):  # ANA-09.2
+    wallbox = bool(entry.options.get(CONF_WALLBOX))
+    if wallbox:  # ANA-09.2
         async_add_entities([UnassignedWallboxSensor(runtime)])
     views = []
     for subentry in runtime.vehicle_subentries():
         view = VehicleView(hass, runtime, subentry.data[CONF_VEHICLE_ID])
         views.append(view)
         async_add_entities(
-            [SourceStatus(runtime, subentry), *domain_sensors(view, subentry)],
+            [SourceStatus(runtime, subentry), *domain_sensors(view, subentry, wallbox)],
             config_subentry_id=subentry.subentry_id,
         )
 
@@ -218,6 +220,7 @@ class VehicleView:
         self.last: PublishedRow | None = None
         self.periods: PeriodResult | None = None
         self.energy: EnergySums | None = None  # of the same run as the above
+        self.learned: Learned | None = None  # as `energy`
         self.sensors: list[SensorEntity] = []
         self._timer: CALLBACK_TYPE | None = None
         self._task: asyncio.Task | None = None
@@ -274,7 +277,8 @@ class VehicleView:
             self._again = True  # published meanwhile: the rows may be mixed
             return
         if not rows and not (ever and run):
-            self.unit = self.totals = self.last = self.periods = self.energy = None
+            self.unit = self.totals = self.last = self.periods = None
+            self.energy = self.learned = None
             return
         # Home Assistant's statistics keep the unit of the first number: never
         # a number without its unit.
@@ -303,7 +307,8 @@ class VehicleView:
             now,
             tz,
         )
-        self.energy = await self._async_energy(run, periods)
+        energy = await self._async_energy(run, periods, now)
+        self.energy, self.learned = energy or (None, None)
         self.unit, self.totals, self.periods = unit, totals, periods
         self.last = max(done, key=lambda r: r.end_hi or 0) if done else None
         if self._timer is not None:
@@ -312,7 +317,9 @@ class VehicleView:
             self.hass, self.async_update, self.periods.next_rollover
         )
 
-    async def _async_energy(self, run: int, periods: PeriodResult) -> EnergySums | None:
+    async def _async_energy(
+        self, run: int, periods: PeriodResult, now: int
+    ) -> tuple[EnergySums, Learned] | None:
         """The energy of the loaded rows; None shows no energy, never 0.
 
         Only a result of the same run counts (ANA-08.6), only with a capacity
@@ -325,7 +332,9 @@ class VehicleView:
         if energy is None or self.runtime.capacity(self.vehicle) is None:
             return None
         try:
-            return await self.hass.async_add_executor_job(_energy_sums, energy, periods)
+            return await self.hass.async_add_executor_job(
+                lambda: (_energy_sums(energy, periods), energy.learned(now))
+            )
         except Exception as err:  # noqa: BLE001 - distances stay (ANA-08.7)
             _LOGGER.warning("Summing the energy failed: %s", type(err).__name__)
             return None
@@ -601,6 +610,97 @@ class EnergySensor(_DomainSensor):
         return attributes
 
 
+# ------------------------------------------------------ learned values (ANA-10)
+
+
+def _percent(share: float | None) -> float | None:
+    return None if share is None else round(100 * share, 1)
+
+
+class _LearnedSensor(_DomainSensor):
+    """A value learned over many trips or charges; never a start value or 0."""
+
+    _attr_suggested_display_precision = 1
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+
+class BaseConsumptionSensor(_LearnedSensor):
+    """The energy per distance without the share of the starts (ENE-35)."""
+
+    _attr_device_class = SensorDeviceClass.ENERGY_DISTANCE
+    _attr_native_unit_of_measurement = UnitOfEnergyDistance.KILO_WATT_HOUR_PER_100_KM
+
+    @property
+    def native_value(self) -> float | None:
+        """No state before it is learned (ANA-10.1)."""
+        learned = self._view.learned
+        if learned is None or not learned.current.base.learned:
+            return None
+        return _round(100 * learned.current.base.value)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Uncertainty, energy per start and the latest change (ANA-10.3)."""
+        attributes = super().extra_state_attributes
+        if (learned := self._view.learned) is None:
+            return attributes
+
+        def start(key: str, one: Coefficient) -> dict[str, Any]:
+            return {
+                key: _round(one.value),
+                f"{key}_uncertainty": _round(one.uncertainty),
+                f"{key}_state": "learned" if one.learned else "uncertain",
+            }
+
+        model = learned.current
+        attributes |= {
+            "uncertainty": _round(100 * model.base.uncertainty),
+            "intervals": model.intervals,
+            **start("start_energy", model.start),
+            **start("cold_energy", model.cold),
+            "changes_examined": learned.examined,
+        }
+        if learned.changes:
+            change = learned.changes[-1]
+            attributes |= {
+                "change": "more" if change.more else "less",
+                "change_begin": _utc(change.begin),
+                "change_detected": _utc(change.detected),
+                "change_size": _percent(change.size),
+                "change_size_uncertainty": _percent(change.uncertainty),
+            }
+        return attributes
+
+
+class ChargingEfficiencySensor(_LearnedSensor):
+    """Energy into the battery per energy from the wallbox (ENE-38)."""
+
+    _attr_native_unit_of_measurement = PERCENTAGE
+
+    @property
+    def native_value(self) -> float | None:
+        """No state with too few charges (ANA-10.1)."""
+        learned = self._view.learned
+        return None if learned is None else _percent(learned.charging.efficiency.value)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Range, basis and a doubt about the capacity (ANA-10.4)."""
+        attributes = super().extra_state_attributes
+        if (learned := self._view.learned) is None:
+            return attributes
+        charging = learned.charging
+        attributes |= {
+            "lower_bound": _percent(charging.efficiency.lo),
+            "upper_bound": _percent(charging.efficiency.hi),
+            "charges": charging.charges,
+            "wallbox_energy_full": _round(charging.wallbox_full),
+        }
+        if charging.capacity_doubtful:
+            attributes["capacity_doubtful"] = True
+        return attributes
+
+
 class UnassignedWallboxSensor(SensorEntity):
     """Wallbox energy without a vehicle, at the hub; needs no capacity."""
 
@@ -651,7 +751,9 @@ def _utc(us: int | None) -> datetime | None:
     return None if us is None else datetime.fromtimestamp(us / 1e6, UTC)
 
 
-def domain_sensors(view: VehicleView, subentry: ConfigSubentry) -> list[SensorEntity]:
+def domain_sensors(
+    view: VehicleView, subentry: ConfigSubentry, wallbox: bool
+) -> list[SensorEntity]:
     """The domain sensors of one vehicle."""
     result: list[SensorEntity] = [
         TotalSensor(view, subentry, key) for key in QUANTITIES
@@ -667,4 +769,7 @@ def domain_sensors(view: VehicleView, subentry: ConfigSubentry) -> list[SensorEn
         for quantity in ENERGY_QUANTITIES
         for period in ("total", *GRANULARITIES)
     ]
+    result.append(BaseConsumptionSensor(view, subentry, "base_consumption"))
+    if wallbox:  # ANA-10.4
+        result.append(ChargingEfficiencySensor(view, subentry, "charging_efficiency"))
     return result

@@ -61,6 +61,17 @@ Energy (since 0.3.0):
   levels and the assumed limits. An estimate, taken from other trips, stands in
   for a trip too short to have a value of its own; it is kept apart and never
   added to a sum.
+- Base consumption (since 0.3.2): what the vehicle uses per 100 km, without the
+  extra energy each start costs. It is learned from all trips between two
+  charges of the last year and has no value until it is known to 5 %, mostly
+  after some weeks. Its attributes show the energy per start, how much it grows
+  per °C below 15 °C, and the latest lasting change of the consumption, for
+  example after a change of tyres. A very cold season can rarely look like a
+  change, and a large change can be reported twice.
+- Charging efficiency (since 0.3.2, with a wallbox): the share of the wallbox
+  energy that reaches the battery, from at least five charges of 30 % or more
+  within a year. It is only as right as the battery capacity you entered; if
+  both cannot fit, the attribute `capacity_doubtful` appears.
 - Marks say what a value rests on: `provisional` (can still change),
   `assumed_uncharged` (no charge was seen while not observed),
   `charge_bridged` (a charge could not be separated: range only),

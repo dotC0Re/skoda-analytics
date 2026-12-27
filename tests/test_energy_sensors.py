@@ -1,4 +1,6 @@
-"""Capacity setting and energy sensors (ENE-31, ANA-09; T-ANA-05, T-ANA-06).
+"""Capacity setting and energy sensors (ENE-31, ANA-09, ANA-10).
+
+T-ANA-05, T-ANA-06, T-ANA-08.
 
 A fake result stands for the energy balance, which has tests of its own: the
 sensors must show exactly what it says, of the run it names, or nothing. All
@@ -10,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -29,12 +32,18 @@ from custom_components.skoda_analytics.const import (
     CONF_WALLBOX,
     DOMAIN,
 )
+from custom_components.skoda_analytics.db import now_us
 from custom_components.skoda_analytics.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.skoda_analytics.energy_model import (
+    ChargingEfficiency,
+    Coefficient,
+    ConsumptionChange,
+    ConsumptionModel,
     EnergyResult,
     HubEnergy,
+    Learned,
     PeriodEnergy,
     Quantity,
 )
@@ -332,6 +341,153 @@ async def test_rows_published_meanwhile_are_read_again(
     assert len(reads) == 2
 
 
+def _learned(known: bool = True, *changes: ConsumptionChange, **box: Any) -> Learned:
+    model = ConsumptionModel(
+        0,
+        45,
+        Coefficient(value=0.1765, uncertainty=0.0045, learned=known),
+        Coefficient(0.125, 0.0625, True),
+        Coefficient(value=0.0225, uncertainty=0.0175, learned=False),
+    )
+    return Learned(model, (model,), changes, known, ChargingEfficiency(**box))
+
+
+async def test_learned_sensors(hass: HomeAssistant) -> None:
+    """T-ANA-08: ANA-10.1 to 10.4: nothing before it is learned."""
+    entry = await _setup(hass)
+
+    def base() -> Any:
+        return _state(hass, "base_consumption")
+
+    def efficiency() -> Any:
+        return _state(hass, "charging_efficiency")
+
+    assert efficiency() is None  # no wallbox role
+    counter = add_easee_charger(hass).entity_ids[("sensor", "lifetime_energy")]
+    wallbox = {"wallbox_energy_total": er.async_get(hass).async_get(counter).id}
+    hass.config_entries.async_update_entry(entry, options={CONF_WALLBOX: wallbox})
+    await hass.async_block_till_done()
+    await until(hass, lambda: entry.runtime_data.activated)
+    await _hold(hass, entry)
+
+    def units() -> None:
+        found = [
+            [s.attributes.get(k) for k in ("unit_of_measurement", "device_class")]
+            for s in (base(), efficiency())
+        ]
+        assert found == [["kWh/100km", "energy_distance"], ["%", None]]
+        for state in (base(), efficiency()):
+            assert state.attributes["state_class"] == "measurement"
+            assert "last_reset" not in state.attributes
+
+    units()
+    assert base().state == efficiency().state == "unknown"
+    assert _own(base()) == _own(efficiency()) == {"view": "current"}
+
+    # Start values and too few charges: attributes, but no state.
+    fake = Fake(FULL, shown=_learned(False, charges=4))
+    before = now_us()
+    _publish(entry, {VID: fake})
+    await until(hass, lambda: "intervals" in base().attributes)
+    assert before <= fake.times[-1] <= now_us()
+    units()
+    assert base().state == efficiency().state == "unknown"
+    model = {
+        "view": "current",
+        "uncertainty": 0.45,
+        "intervals": 45,
+        "start_energy": 0.125,
+        "start_energy_uncertainty": 0.062,
+        "start_energy_state": "learned",
+        "cold_energy": 0.022,
+        "cold_energy_uncertainty": 0.018,
+        "cold_energy_state": "uncertain",
+        "changes_examined": False,
+    }
+    assert _own(base()) == model
+    assert _own(efficiency()) == {
+        "view": "current",
+        "lower_bound": None,
+        "upper_bound": None,
+        "charges": 4,
+        "wallbox_energy_full": None,
+    }
+
+    # Learned, with two changes: the latest one is shown.
+    changes = (
+        ConsumptionChange(True, 1, 2, 0.5, 0.25),
+        ConsumptionChange(False, 0, 86_400_000_000, -0.125, 0.0312),
+    )
+    box = {"charges": 5, "wallbox_full": 85.5, "capacity_doubtful": True}
+    shown = _learned(True, *changes, efficiency=Quantity(0.905, 0.88, 0.93), **box)
+    _publish(entry, {VID: Fake(FULL, shown=shown)})
+    await until(hass, lambda: base().state == "17.65")
+    units()
+    learned = model | {"changes_examined": True}
+    assert _own(base()) == learned | {
+        "change": "less",
+        "change_begin": datetime(1970, 1, 1, tzinfo=UTC),
+        "change_detected": datetime(1970, 1, 2, tzinfo=UTC),
+        "change_size": -12.5,
+        "change_size_uncertainty": 3.1,
+    }
+    assert efficiency().state == "90.5"
+    assert _own(efficiency()) == {
+        "view": "current",
+        "lower_bound": 88.0,
+        "upper_bound": 93.0,
+        "charges": 5,
+        "wallbox_energy_full": 85.5,
+        "capacity_doubtful": True,
+    }
+    unknown = _learned(True, ConsumptionChange(True, 1, 2))
+    _publish(entry, {VID: Fake(FULL, shown=unknown)})
+    await until(hass, lambda: base().attributes["change_size"] is None)
+    assert "capacity_doubtful" not in _own(efficiency())
+
+    # The energy of another run and a failure show nothing (ANA-08.6, 08.7).
+    _publish(entry, {VID: fake}, run=entry.runtime_data.evaluator.published_run + 1)
+    await until(hass, lambda: _own(base()) == {"view": "current"})
+    assert base().state == efficiency().state == "unknown"
+
+
+async def test_nothing_learned_without_rows(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-ANA-08: ANA-10.1: without any evidence the old values go."""
+    entry = await _setup(hass)
+    _publish(entry, {VID: Fake(FULL, shown=_learned())})
+    await until(hass, lambda: _state(hass, "base_consumption").state == "17.65")
+    monkeypatch.setattr(sensor, "read_published_page", lambda *_: [])
+    monkeypatch.setattr(sensor, "mileage_evidence", lambda *_: (False, []))
+    _notify(entry.runtime_data)
+    await until(hass, lambda: _state(hass, "base_consumption").state == "unknown")
+    assert _own(_state(hass, "base_consumption")) == {"view": "current"}
+
+
+async def test_a_new_month_without_a_new_evaluation(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-ANA-08: ANA-10.2: the timer of the periods asks for the new model."""
+    entry = await _setup(hass)
+    fake = Fake(FULL, shown=_learned())
+    timers: list[Any] = []
+    monkeypatch.setattr(
+        sensor,
+        "async_track_point_in_utc_time",
+        lambda _hass, action, at: timers.append((action, at)) or (lambda: None),
+    )
+    _publish(entry, {VID: fake})
+    await until(hass, lambda: _state(hass, "base_consumption").state == "17.65")
+    action, at = timers[-1]
+    later = int(at.timestamp() * 1e6) + 1
+    monkeypatch.setattr(sensor, "now_us", lambda: later)
+    fake.shown = _learned(False)
+    action(at)
+    await until(hass, lambda: _state(hass, "base_consumption").state == "unknown")
+    assert fake.times[-1] == later
+
+
 async def test_wallbox_energy_of_the_hub(hass: HomeAssistant) -> None:
     """ANA-09.2: the hub sensor needs a wallbox role, but no capacity."""
 
@@ -517,6 +673,8 @@ def test_texts_of_the_energy() -> None:
                 "Consumption this year",
                 "Standby consumption today",
                 "Wallbox energy without vehicle",
+                "Base consumption",
+                "Charging efficiency",
                 "Usable battery capacity",
                 "Battery capacity missing",
             ),
@@ -530,6 +688,8 @@ def test_texts_of_the_energy() -> None:
                 "Verbrauch dieses Jahr",
                 "Standverbrauch heute",
                 "Wallbox-Energie ohne Fahrzeug",
+                "Grundverbrauch",
+                "Ladewirkungsgrad",
                 "Nutzbare Akkukapazität",
                 "Akkukapazität fehlt",
             ),
@@ -547,10 +707,12 @@ def test_texts_of_the_energy() -> None:
             sensors["consumption_year"]["name"],
             sensors["standby_energy_day"]["name"],
             sensors["unassigned_wallbox_energy"]["name"],
+            sensors["base_consumption"]["name"],
+            sensors["charging_efficiency"]["name"],
             steps["settings"]["data"][CONF_CAPACITY],
             issue["title"],
         ) == names
-        assert steps["consents"]["data"][CONF_CAPACITY] == names[5]
+        assert steps["consents"]["data"][CONF_CAPACITY] == names[7]
         context = texts["options"]["step"]["context"]
         assert shade in context["data_description"]["temperature"]
         assert not any(c.isdigit() for c in issue["description"])

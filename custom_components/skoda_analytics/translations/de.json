@@ -1540,6 +1540,103 @@
             "name": "Außerhalb von Ladevorgängen"
           }
         }
+      },
+      "base_consumption": {
+        "name": "Grundverbrauch",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "uncertainty": {
+            "name": "Unsicherheit (±)"
+          },
+          "intervals": {
+            "name": "Genutzte Abschnitte"
+          },
+          "start_energy": {
+            "name": "Energie je Start (kWh)"
+          },
+          "start_energy_uncertainty": {
+            "name": "Energie je Start: Unsicherheit (±)"
+          },
+          "start_energy_state": {
+            "name": "Energie je Start: Stand",
+            "state": {
+              "learned": "Gelernt",
+              "uncertain": "Unsicher"
+            }
+          },
+          "cold_energy": {
+            "name": "Mehr je °C unter 15 °C (kWh)"
+          },
+          "cold_energy_uncertainty": {
+            "name": "Mehr je °C: Unsicherheit (±)"
+          },
+          "cold_energy_state": {
+            "name": "Mehr je °C: Stand",
+            "state": {
+              "learned": "Gelernt",
+              "uncertain": "Unsicher"
+            }
+          },
+          "changes_examined": {
+            "name": "Auf Änderung geprüft"
+          },
+          "change": {
+            "name": "Geänderter Verbrauch",
+            "state": {
+              "more": "Höher",
+              "less": "Niedriger"
+            }
+          },
+          "change_begin": {
+            "name": "Geändert seit"
+          },
+          "change_detected": {
+            "name": "Erkannt am"
+          },
+          "change_size": {
+            "name": "Änderung in %"
+          },
+          "change_size_uncertainty": {
+            "name": "Änderung: Unsicherheit (±)"
+          }
+        }
+      },
+      "charging_efficiency": {
+        "name": "Ladewirkungsgrad",
+        "state_attributes": {
+          "view": {
+            "name": "Auswertung",
+            "state": {
+              "current": "Aktuell",
+              "outdated": "Veraltet",
+              "rebuilding": "Wird neu aufgebaut",
+              "failed": "Fehlgeschlagen"
+            }
+          },
+          "lower_bound": {
+            "name": "Mindestens"
+          },
+          "upper_bound": {
+            "name": "Höchstens"
+          },
+          "charges": {
+            "name": "Genutzte Ladungen"
+          },
+          "wallbox_energy_full": {
+            "name": "Aus der Wallbox für 100 %"
+          },
+          "capacity_doubtful": {
+            "name": "Akkukapazität prüfen"
+          }
+        }
       }
     }
   },

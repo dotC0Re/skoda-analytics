@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Version** | Draft 0.3 (reviewed twice by an independent reviewer, section 9; since 0.2 the relation is fitted over whole sections between charges, as asked by the owner) |
+| **Version** | 1.0 (draft 0.3 reviewed twice by an independent reviewer, section 9; since 0.2 the relation is fitted over whole sections between charges, as asked by the owner) |
 | **Date** | 2026-12-27 |
 | **Refines** | Stage E of `roadmap.md`: ENE-15, ENE-17, ENE-19 to ENE-21, ANA-04 for the coefficients, and T-ENE-10, T-ENE-13, T-ENE-14 of `specification.md` 3.3 |
 | **Release** | 0.3.2: no schema change, no new evaluation, algorithm version unchanged, energy version 3 |
-| **Status** | Draft. Nothing is built before the owner's approval. `spec-0.3.md` stays in force; this document adds to it and replaces only what section 8 lists. |
+| **Status** | Approved by the owner on 2026-12-27. `spec-0.3.md` stays in force; this document adds to it and replaces only what section 8 lists. |
 
 This stage finds the consumption of the vehicle from its own trips. Between
 two charges the battery gives an energy that is known from the SoC. It is the
@@ -40,15 +40,15 @@ only aggregated statements follow (GRD-06).
 | Observed | **Standby consumption cannot be learned with this vehicle.** The drop over a parking does not grow with its duration; more than about 2 W does not fit the data. A vehicle with 10 to 20 W would be visible | F-50 |
 | Observed | More complex relations with driving time and speed were not proven better (D-57) | F-49 |
 | Simulated | With the start values of section 5 the true a, g and b lie within twice their uncertainty in 94 to 99 % of the cases, after three months as well as after a year. With the narrow start values of 0.3.0 the energy per start does so in only 60 to 80 % | ENE-35.3, 35.4 |
-| Simulated | Without a change one is reported in 0 to 1 % of the vehicles within two years, up to a scatter of 25 % per trip. Deviations shared by neighbouring days (weather) raise this to about 4 %, strong ones to 26 %; the export neither shows nor excludes them | ENE-36, PAR-87 |
-| Simulated | +15 % and −15 % are found in nearly all vehicles: with 1.4 trips per day after about 45 to 50 days, with 25 % scatter after 70 to 80, with half as many trips after 110 to 130. +8 % is found in 60 to 80 % after four to five months, with half as many trips in about a quarter | ENE-36 |
+| Simulated | Without a change one is reported in less than 1 % of the vehicles within two years, with a scatter of 25 % per trip in about 3 %. Deviations shared by neighbouring days (weather) raise this to about 4 %, strong ones to 26 %; the export neither shows nor excludes them | ENE-36, PAR-87 |
+| Simulated | +15 % and −15 % are found in nearly all vehicles: with two trips per day after about one month, with 25 % scatter after one and a half, with half as many trips after two to three. +8 % is found in about 90 % after two to three months, with half as many trips in nearly half after five. A change of 30 % is reported twice in about 10 %: if the sum was above 0 by chance, the begin lies too early and the new basis still contains older sections | ENE-36 |
 | Simulated | If the energy per km also grows in the cold, by 0.5 % per °C, a change is reported wrongly in 0 to 4 % of the vehicles within two years; without the rule for unseen cold (36.3) in 2 to 14 % | ENE-36.3 |
 | Tried | On the real trips no change is reported. Of an increase of 15 % put into them four of six are found, the others because too few trips follow. +8 % and a decrease were not found there: the real scatter is higher and the data ends too early | ENE-36 |
 | Not observed | Charging efficiency over many sessions; a real change such as a change of tyres; two vehicles; a whole winter | Section 6 |
 
 ## 2 Owner decisions
 
-Open until the approval; the recommendation is written as the decision.
+Decided on 2026-12-27 by the approval, as recommended.
 
 | ID | Question | Decision | Affects |
 |---|---|---|---|
@@ -92,7 +92,7 @@ max(0, PAR-81 − T).
 1. **ENE-36.1** The closed sections are examined in the order of their end. For each, z = (sum of the drops − sum of the expected energies) / (s · √(PAR-93² + Σ (PAR-94 · b₀ · distance)²)), with the model of the month in which the section ended. Two sums start at 0 and become max(0, sum ± z − PAR-86 `change_slack`), one for more and one for less consumption.
 2. **ENE-36.2** If a sum exceeds PAR-87 `change_limit`, the consumption has changed. Reported are the direction, the day of detection, that is the end of the section, and the begin, that is the start of the first section since this sum was last 0. Both sums then return to 0.
 3. **ENE-36.3 Not examined**, with unchanged sums, is a section whose model has fewer than PAR-85 intervals, one with a trip without a temperature, and one below PAR-81 `cold_limit` for which the basis contains fewer than PAR-95 `cold_sections` sections that were as cold (at most 1 °C warmer) and have a temperature for all their trips. The temperature of a section is the mean of its trips weighted with the distance.
-4. **ENE-36.4** After a change nothing is examined until the model rests on the sections since its begin (35.5). There is therefore one report per change.
+4. **ENE-36.4** After a change nothing is examined until the model rests on the sections since its begin (35.5). There is therefore normally one report per change; a large one can be reported again in the same direction (section 1).
 5. **ENE-36.5 Size:** b of the first model that rests on the sections since the begin, divided by b of the month in which the change began, minus 1, with its uncertainty from both. Until then, or if that month had fewer than PAR-85 intervals, it is unknown.
 6. **ENE-36.6** A change names no cause and changes no energy of a run. A later import can add, move or remove a report, because everything is computed again (D-61).
 
@@ -165,7 +165,7 @@ joins the configuration hash.
 
 The rules of section 6.1 of `spec-0.3.md` apply; `tests/test_rules.py` reads
 this document as well. The simulated vehicle has a true a, g and b, seasons
-with weather, 1.4 trips per day, 15 % scatter per trip, a SoC in whole percent
+with weather, two trips per day, 15 % scatter per trip, a SoC in whole percent
 shown completely only during the parking, plugging in some time after the arrival,
 and charges before it is empty, all from fixed seeds. The energy of every trip
 is known.
@@ -244,3 +244,10 @@ fit of the text and the prototype agree to five digits. Changed:
 | First interval after a charge without a reading at the departure | ENE-35.2 |
 | Size of a change too small with little driving; `examined` undefined; negative coefficients | ENE-36.5, 36, 35.3 |
 | Tests that a wrong uncertainty or a missing late display would pass | Section 6 |
+
+The code was reviewed on 2026-12-27 by another independent reviewer with an
+implementation of their own; both agree on every model and change of 150
+simulated vehicles. Changed: the search for a month from two threads, a settled
+charging end as a reading after an unsettled start, tests, labels, and the
+simulated figures of section 1, which now come from a vehicle with other,
+invented driving habits.

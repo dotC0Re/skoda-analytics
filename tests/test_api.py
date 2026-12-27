@@ -25,13 +25,19 @@ from homeassistant.setup import async_setup_component
 
 from custom_components.skoda_analytics import api, backup, views
 from custom_components.skoda_analytics.const import CONF_VEHICLE_ID, DOMAIN
+from custom_components.skoda_analytics.db import now_us
 from custom_components.skoda_analytics.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.skoda_analytics.energy_model import (
     ChargeEnergy,
+    ChargingEfficiency,
+    Coefficient,
+    ConsumptionChange,
+    ConsumptionModel,
     EnergyResult,
     HubEnergy,
+    Learned,
     PeriodEnergy,
     Quantity,
     TripEnergy,
@@ -220,6 +226,7 @@ ARGS: dict[str, dict[str, Any]] = {
     "overview": {"vehicle": A, "granularity": "month"},
     "trips": {"vehicle": A, "granularity": "month"},
     "charges": {"vehicle": A, "granularity": "month"},
+    "model": {"vehicle": A},
     "quality": {"vehicle": A},
     "subscribe": {},
 }
@@ -269,7 +276,7 @@ async def test_subscription_ends_with_the_right(
 
 async def test_invalid_requests(hass: HomeAssistant, hub: Any, client: Client) -> None:
     """Fixed codes and texts; a message never repeats a checked value."""
-    for name in ("overview", "trips", "charges", "quality"):
+    for name in ("overview", "trips", "charges", "model", "quality"):
         assert await client.error(name, **ARGS[name] | {"vehicle": "x"}) == "not_found"
     base = ARGS["trips"]
     for bad in (
@@ -710,7 +717,8 @@ def fake_march() -> FakeVehicle:
     return FakeVehicle(
         trips={
             11: TripEnergy(
-                1.23456, 1.0, 1.5, None, 12.34567, "window", None, ("provisional",)
+                1.23456, 1.0, 1.5, None, 12.34567, "window", None, ("provisional",),
+                1.11111,
             ),
             12: TripEnergy(
                 None, -0.25, 0.9, 0.55555, None, "estimate", "below_resolution"
@@ -819,12 +827,12 @@ async def test_energy_in_the_answers(
     assert shown["energy"] == {
         "value": 1.235, "lo": 1.0, "hi": 1.5, "estimate": None,
         "consumption": 12.346, "method": "window", "reason": None,
-        "flags": ["provisional"],
+        "flags": ["provisional"], "expected": 1.111,
     }  # fmt: skip
     assert estimate["energy"] == {  # the estimate never stands in `value`
         "value": None, "lo": -0.25, "hi": 0.9, "estimate": 0.556,
         "consumption": None, "method": "estimate", "reason": "below_resolution",
-        "flags": [],
+        "flags": [], "expected": None,
     }  # fmt: skip
     assert not any("energy" in s for d in after["trips"]["days"] for s in d["strip"])
     empty, full = rows_of(after["charges"])
@@ -855,6 +863,103 @@ async def test_energy_in_the_answers(
     assert fake.asked == [current, (us(2025, 2, 1), us(2025, 3, 1), True)]
 
     assert without_energy(after) == without_energy(before)
+
+
+def learned() -> Learned:
+    """Different numbers everywhere, with more than three digits."""
+    old = ConsumptionModel(
+        us(2025, 2, 1),
+        3,
+        Coefficient(0.2, 0.05, False),
+        Coefficient(0.15, 0.1, False),
+        Coefficient(0.02, 0.02, False),
+    )
+    new = ConsumptionModel(
+        us(2025, 3, 1),
+        45,
+        Coefficient(value=0.1765432, uncertainty=0.0045678, learned=True),
+        Coefficient(value=0.12345, uncertainty=0.06789, learned=True),
+        Coefficient(value=0.02345, uncertainty=0.01678, learned=False),
+    )
+    changes = (
+        ConsumptionChange(
+            True, us(2024, 5, 6), us(2024, 6, 7), 0.12345, uncertainty=0.03456
+        ),
+        ConsumptionChange(False, us(2025, 3, 2), us(2025, 3, 9)),
+    )
+    charging = ChargingEfficiency(
+        6, Quantity(0.91234, lo=0.88888, hi=0.95), 84.44444, True
+    )
+    return Learned(new, (old, new), changes, True, charging)
+
+
+async def test_the_learned_consumption(
+    hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-LOG-17: LOG-16.1 to 16.3: the model of the published run or nothing."""
+    runtime = hub.runtime_data
+    capacity: list[float | None] = [61.234]
+    monkeypatch.setattr(runtime, "capacity", lambda _vehicle: capacity[0])
+    run = await march(runtime)
+    fake = fake_march()
+    fake.shown = learned()
+    full = EnergyResult(run, 1, {A: fake})
+    runtime.energy = full
+    head = await client.ok("overview", **MARCH)
+    before = now_us()
+    answer = await client.ok("model", vehicle=A)
+    assert before <= fake.times[-1] <= now_us()
+
+    def one(value: float, uncertainty: float, state: str) -> dict[str, Any]:
+        return {"value": value, "uncertainty": uncertainty, "state": state}
+
+    current = {
+        "month": us(2025, 3, 1),
+        "intervals": 45,
+        "base": one(17.654, 0.457, "learned"),  # kWh/100 km
+        "start": one(0.123, 0.068, "learned"),
+        "cold": one(0.023, 0.017, "uncertain"),
+    }
+    old = {
+        "month": us(2025, 2, 1),
+        "intervals": 3,
+        "base": one(20.0, 5.0, "uncertain"),
+        "start": one(0.15, 0.1, "uncertain"),
+        "cold": one(0.02, 0.02, "uncertain"),
+    }
+    names = ("begin", "detected", "size", "uncertainty")
+    assert answer == {
+        "revision": head["revision"],
+        "published_at": head["published_at"],
+        "energy_state": "ready",
+        "current": current,
+        "history": [old, current],
+        "changes": [
+            {"direction": d} | dict(zip(names, values, strict=True))
+            for d, *values in (
+                ("more", us(2024, 5, 6), us(2024, 6, 7), 0.123, 0.035),
+                ("less", us(2025, 3, 2), us(2025, 3, 9), None, None),
+            )
+        ],
+        "examined": True,
+        "charging": {
+            "charges": 6,
+            "efficiency": quantity(0.912, 0.889, 0.95),
+            "wallbox_full": 84.444,
+            "capacity_doubtful": True,
+        },
+    }
+    nothing = dict.fromkeys(("current", "history", "changes", "examined", "charging"))
+    for result, usable, state in (
+        (None, 61.234, "unavailable"),
+        (replace(full, run_id=run - 1), 61.234, "unavailable"),
+        (replace(full, vehicles={B: fake}), 61.234, "unavailable"),
+        (full, None, "capacity_missing"),
+    ):
+        runtime.energy, capacity[0] = result, usable
+        answer = await client.ok("model", vehicle=A)
+        assert answer["energy_state"] == state
+        assert {k: answer[k] for k in nothing} == nothing
 
 
 async def test_no_energy_without_a_result_for_the_run(
@@ -1008,7 +1113,7 @@ async def test_energy_in_diagnostics_and_logs(
         data = await async_get_config_entry_diagnostics(hass, hub)
         assert data["energy"] == (
             state
-            and {"energy_version": 2, "algorithm_version": state[0], "error": state[1]}
+            and {"energy_version": 3, "algorithm_version": state[0], "error": state[1]}
         )
         assert [(v["capacity_set"], v["energy"]) for v in data["vehicles"]] == [
             (True, energy), (False, None),
@@ -1047,6 +1152,7 @@ async def test_shapes_of_the_answers(
         counts,
     )
     fake = FakeVehicle(trips={1: TripEnergy()}, charges={1: ChargeEnergy()})
+    fake.shown = learned()
     hub.runtime_data.energy = EnergyResult(run, 1, {A: fake}, HubEnergy())
 
     def finding(db: Any, _session: int) -> None:

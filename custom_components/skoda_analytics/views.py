@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 
     from .db import Database
     from .energy_model import (
+        Coefficient,
+        ConsumptionModel,
         EnergyResult,
         HubEnergy,
         Quantity,
@@ -335,6 +337,7 @@ def _trip_energy(
         "method": e.method,
         "reason": e.reason,
         "flags": list(e.flags),
+        "expected": _round(e.expected),
     }
 
 
@@ -585,6 +588,60 @@ def read_charges(
             for i, day in page
         ],
         "cursor": cursor,
+    }
+
+
+# ---------------------------------------------------- learned consumption
+
+
+def _coefficient(c: Coefficient, factor: int = 1) -> dict[str, Any]:
+    return {
+        "value": _round(factor * c.value),
+        "uncertainty": _round(factor * c.uncertainty),
+        "state": "learned" if c.learned else "uncertain",
+    }
+
+
+def _model(m: ConsumptionModel) -> dict[str, Any]:
+    return {
+        "month": m.month,
+        "intervals": m.intervals,
+        "base": _coefficient(m.base, 100),  # kWh/100 km
+        "start": _coefficient(m.start),
+        "cold": _coefficient(m.cold),
+    }
+
+
+def read_model(db: Database, ctx: Context, vehicle: str) -> dict[str, Any]:
+    """`model`: consumption, its changes and the charging efficiency (LOG-16)."""
+    head, run = _head(db, ctx)
+    state, energy = _vehicle_energy(ctx, run, vehicle)
+    answer: dict[str, Any] = {**head, "energy_state": state}
+    if energy is None:
+        names = ("current", "history", "changes", "examined", "charging")
+        return answer | dict.fromkeys(names)
+    learned = energy.learned(ctx.now)
+    charging = learned.charging
+    return answer | {
+        "current": _model(learned.current),
+        "history": [_model(m) for m in learned.history],
+        "changes": [
+            {
+                "direction": "more" if c.more else "less",
+                "begin": c.begin,
+                "detected": c.detected,
+                "size": _round(c.size),  # 0.1 is 10 % more
+                "uncertainty": _round(c.uncertainty),
+            }
+            for c in learned.changes
+        ],
+        "examined": learned.examined,
+        "charging": {
+            "charges": charging.charges,
+            "efficiency": _quantity(charging.efficiency),
+            "wallbox_full": _round(charging.wallbox_full),
+            "capacity_doubtful": charging.capacity_doubtful,
+        },
     }
 
 

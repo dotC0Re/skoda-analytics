@@ -186,6 +186,9 @@ The basic band of a displayed SoC q is [q − 0.5, q + 0.5], cut to [0, 100].
 
 ### ENE-33 Start distance [ENE-14, ENE-15, SRC-10; F-43, D-57]
 
+Since 0.3.2 [`spec-0.3-model.md`](spec-0.3-model.md) replaces 33.2, 33.3, the
+second sentence of 33.4, PAR-76, PAR-79 and PAR-80.
+
 1. **ENE-33.1** The energy expected for a trip is a + g · max(0, PAR-81 `cold_limit` − T) + b · distance, T its outdoor temperature. Its start distance is the part without b · distance divided by b, cut to [0, PAR-78 `start_distance_max`]. An imported journey with the flag `contains_stops` counts as two starts: its part without b · distance is 2 · (a + g · max(0, PAR-81 − T)), in the fit of 33.3 as well as in its start distance, whose upper limit is then 2 · PAR-78. The number of its stops is unknown, so it never counts more than twice. Trips of the own recording are legs and always count as one start. a, g and b are computed per vehicle and month and apply to the trips whose upper start bound lies in that month (boundaries as in ANA-07).
 2. **ENE-33.2 Basis:** the intervals with exactly one `candidate_trip` between departure and parked anchor that end before the month begins, at most PAR-79 `start_window` before. Left out are intervals with a charge, a possible charge or a conflict, with a departure from PAR-53 `soc_full` on, and those whose displayed drop ± 1 point lies entirely outside PAR-63 `plausible_band`.
 3. **ENE-33.3 Fit:** a, g and b minimize Σ (e − expected energy)² / v + ((a − a₀) / s_a)² + ((g − g₀) / s_g)² + ((b − b₀) / s_b)² with e the displayed drop in kWh and v = (0.4 points in kWh)² + 0.05 kWh · (a₀ + b₀ · distance). The start values and their spreads are PAR-76 `start_energy`, PAR-80 `start_cold` and PAR-77 `rate_prior`. It is solved in closed form.

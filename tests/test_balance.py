@@ -1,4 +1,4 @@
-"""Energy balance over published rows (T-ENE-01, 02, 05 to 08, 12, 16, 20, 21).
+"""Energy balance over published rows (T-ENE-01, 02, 05 to 08, 12, 16, 20 to 26).
 
 All data is synthetic. `Log` writes the rows a run would publish; times are
 minutes after `T0`, energies kWh, the capacity 77 kWh.
@@ -30,6 +30,8 @@ from custom_components.skoda_analytics.balance import (
     session_energy,
 )
 from custom_components.skoda_analytics.segments import CONTAINS_STOPS, MINUTE
+
+from . import synthetic_consumption as synthetic
 
 TZ = ZoneInfo("Europe/Berlin")
 C = 77.0
@@ -424,19 +426,19 @@ def test_weights() -> None:
                  for x in log.rows.segments[-2:]]  # fmt: skip
         item, *_ = _Builder(C, {}, (), BalanceParams()).parking(*nodes)
         assert item.weight == pytest.approx(max(0.001, end / 6000))
-    # Ten days are 2.4 km beside two trips of 10 + 1 km: 6 points over 24.4.
+    # Ten days are 2.4 km beside two trips of 10 + 0.75 km: 6 points over 23.9.
     log = Log()
     log.trip(0, 20, 10, 50, 48)
     log.trip(10 * DAY + 20, 10 * DAY + 40, 10, 47, 44)
     log.rows.segments[1].energy["temp"] = log.rows.segments[0].energy["temp"] = [0, 20]
     got = [t.value for t in log.vehicle().trips.values()]
-    assert got == [near(6 * 11 / 24.4 * P, 0.001)] * 2
-    # An unexplained distance has no start: 11 to 10.
+    assert got == [near(6 * 10.75 / 23.9 * P, 0.001)] * 2
+    # An unexplained distance has no start: 10.75 to 10.
     log = Log()
     log.trip(0, 20, 10, 50, 47, temp=20.0)
     log.trip(30, 50, 10, 47, 44, cls="unallocated")
     a, b = log.vehicle().trips.values()
-    assert a.value / b.value == pytest.approx(1.1, rel=1e-3)
+    assert a.value / b.value == pytest.approx(1.075, rel=1e-3)
 
 
 def test_rows_are_read_in_pages() -> None:
@@ -1021,14 +1023,8 @@ def _fixed_start(log: Log, km: float):
     """The balance with the same start distance for every trip."""
     from custom_components.skoda_analytics import balance
 
-    class Fixed:
-        def __init__(self, *_args: Any) -> None: ...
-
-        def km(self, *_args: Any) -> float:
-            return km
-
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(balance, "StartDistances", Fixed)
+        patch.setattr(balance.Consumption, "start_km", lambda *_args: km)
         return log.vehicle()
 
 
@@ -1725,7 +1721,7 @@ def test_estimate_without_a_value_of_its_own() -> None:
     v = log.vehicle()
     t = v.trips[3]
     assert (t.reason, t.value) == ("charge_bridged", None)
-    assert t.estimate == near(32 * P / 123 * 11.5) and t.method == "estimate"
+    assert t.estimate == near(32 * P / 122.5 * 11.25) and t.method == "estimate"
     total = v.total()
     assert total.estimated == t.estimate
     assert total.driving.value == near(48 * P, 0.02)
@@ -1736,64 +1732,454 @@ def test_estimate_without_a_value_of_its_own() -> None:
 
 
 def test_start_distance_in_the_balance() -> None:
-    """T-ENE-21: ENE-33.1, 33.2, 33.5: weights only, sums stay."""
+    """T-ENE-21: ENE-33.1, 33.5, 35.7: weights only, sums stay."""
     log = Log()
     log.trip(0, 5, 3, 60, 59, temp=20.0)
     log.trip(60, 100, 30, 59, 51, temp=20.0)
     v = log.vehicle()
-    # a = 0.2 kWh, b = 0.2 kWh/km: 1 km of start distance.
-    assert v.trips[1].value == near(9 * P * 4 / 35, 0.01)
+    # a = 0.15 kWh, b = 0.2 kWh/km: 0.75 km of start distance.
+    assert v.trips[1].value == near(9 * P * 3.75 / 34.5, 0.01)
     total = v.total().driving.value
     assert total == near(_fixed_start(log, 0).total().driving.value, 0.001)
-    # -10 °C: 0.7 kWh or 3.5 km; without a temperature 10 °C: 1.5 km.
-    for temp, km in ((-10.0, 3.5), (None, 1.5)):
+    # -10 °C: 0.65 kWh or 3.25 km; without a temperature 10 °C: 1.25 km.
+    for temp, km in ((-10.0, 3.25), (None, 1.25)):
         for row in log.rows.segments:
             row.energy["temp"] = point(0, temp)
         v = log.vehicle()
         assert v.trips[1].value == near(9 * P * (3 + km) / (33 + 2 * km), 0.01)
         assert v.total().driving.value == near(total, 0.001)
     # A journey of the export with stops counts as two starts, an own one not.
-    for source, starts in (("myskoda", 2), ("own", 1)):
+    for source, starts in (("myskoda", 1.5), ("own", 0.75)):
         for row in log.rows.segments:
             row.energy["temp"] = point(0, 20.0)
         log.rows.segments[0] = log.rows.segments[0]._replace(
             flags=CONTAINS_STOPS, source=source
         )
         v = log.vehicle()
-        assert v.trips[1].value == near(9 * P * (3 + starts) / (34 + starts), 0.01)
+        assert v.trips[1].value == near(9 * P * (3 + starts) / (33.75 + starts), 0.01)
 
 
-def test_basis_of_the_start_distance() -> None:
-    """T-ENE-21: ENE-33.2: which intervals the fit learns from."""
-    from custom_components.skoda_analytics import balance
+# ------------------------------------------------------------ T-ENE-23 to 27
 
-    seen: list = []
 
-    class Spy(balance.StartDistances):
-        def __init__(self, basis: Any, *args: Any) -> None:
-            seen[:] = basis
-            super().__init__(basis, *args)
+def _week() -> Log:
+    """Three trips, a charge and one more; the display settles late.
 
-    def basis(**kw: Any) -> list[float]:
-        log = Log()
-        log.trip(0, 20, 10, **({"soc": 80, "parked": 77} | kw))
-        q = log.rows.segments[0].energy["parked"]
-        q = 77 if q is None else q[1]
-        log.trip(60, 80, 11, q, q - 3)
-        log.trip(100, 120, 12, q - 3, q - 6, cls="unallocated")
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(balance, "StartDistances", Spy)
-            log.vehicle()
-        return [b.distance_km for b in seen]
+    Between the departures lie 3, 4 and 5 points, the last up to the charge.
+    """
+    log = Log()
+    log.trip(0, 20, 10, 80, 78, temp=5.0)
+    log.trip(100, 120, 14, 77, 74)
+    log.trip(200, 220, 18, 73, 69)
+    log.charge(300, 400, 68, 68, 90, gain=22)
+    log.trip(500, 520, 10, 90, 88)
+    return log
 
-    assert basis() == [10, 11]
-    assert (seen[0].energy_kwh, seen[0].end) == (near(3 * P), us(30))
-    assert basis(soc=97, parked=94) == [10, 11] and basis(soc=98, parked=95) == [11]
-    assert basis(parked=None) == [11]
-    assert basis(cls="combined_segment") == [11]
-    assert basis(trip={"gaps": [gap(1, 9, True, True, 80, 80)]}) == [11]
-    assert basis(trip={"gaps": [gap(1, 9, None, None, 80, 77)]}) == [10, 11]
-    assert basis(soc=80, parked=60) == []  # a conflict and its neighbour
-    basis(flags=CONTAINS_STOPS, source="myskoda", kind="app", temp=3.0)
-    assert (seen[0].starts, seen[0].temperature) == (2, 3.0)
-    assert (seen[1].starts, seen[1].temperature) == (1, None)
+
+def _sections(log: Log) -> list[list[tuple]]:
+    """(points, distances) of each interval; the times are minutes."""
+    return [
+        [(round(i.drop_kwh / P, 1), *(d.distance_km for d in i.drives))
+         for i in s.intervals]
+        for s in log.vehicle()._consumption_model._sections
+    ]  # fmt: skip
+
+
+def _change(index: int, **energy: Any) -> Any:
+    """A trip of `_week` with other evidence."""
+
+    def change(log: Log) -> None:
+        log.rows.segments[index].energy.update(energy)
+
+    return change
+
+
+def _replace(table: str, index: int, **fields: Any) -> Any:
+    def change(log: Log) -> None:
+        rows = getattr(log.rows, table)
+        rows[index] = rows[index]._replace(**fields)
+
+    return change
+
+
+def _charge(**energy: Any) -> Any:
+    return lambda log: log.rows.charges[0].energy.update(energy)
+
+
+def _soc(*departures: float) -> Any:
+    """Other SoC at the departures and, 2 points below, while parked."""
+
+    def change(log: Log) -> None:
+        for row, soc in zip(log.rows.segments, departures, strict=False):
+            row.energy["departure"]["soc"][1] = soc
+            row.energy["parked"][1] = soc - 2
+
+    return change
+
+
+A, B, D = (3.0, 10.0), (4.0, 14.0), (5.0, 18.0)
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (lambda _log: None, [[A, B, D]]),
+        # A trip without a reading of its own shares the interval.
+        (_change(1, departure={}), [[(7.0, 10.0, 14.0), D]]),
+        (_change(1, departure={}, parked=None), [[(7.0, 10.0, 14.0), D]]),
+        # Before a charge without a start the parked SoC, after it its end.
+        (_charge(q0=None), [[A, B, (4.0, 18.0)]]),
+        (lambda log: [_change(2, parked=None)(log), _charge(q0=None)(log)], [[A, B]]),
+        # Left out: the section before it ends, one after it begins.
+        (_change(0, park={"gaps": [gap(30, 90, True, True, 78, 77)]}), [[B, D]]),
+        (_change(1, trip={"gaps": [gap(105, 115, True, True, 77, 74)]}), [[A], [D]]),
+        # The parked SoC after it is no reading.
+        (
+            lambda log: [
+                _change(1, trip={"gaps": [gap(105, 115, True, True, 77, 74)]})(log),
+                _change(2, departure={})(log),
+            ],
+            [[A]],
+        ),
+        (_change(1, park={"gaps": [gap(130, 190)]}), [[A, B, D]]),  # 25.2
+        (_replace("segments", 1, cls="unallocated"), [[A], [D]]),
+        (_replace("segments", 1, cls="combined_segment"), [[A], [D]]),
+        (_change(1, park={"climate": [[us(130), us(140)]]}), [[A], [D]]),
+        (  # also in the second parking of an interval
+            lambda log: [
+                _change(1, departure={})(log),
+                _change(1, park={"climate": [[us(130), us(140)]]})(log),
+            ],
+            [[D]],
+        ),
+        (_change(1, park={"blind": [[us(130), us(190)]]}), [[A, B, D]]),
+        (_soc(97, 94, 90), [[A, B]]),  # the third then uses 22 points
+        (_soc(98, 95, 91), [[B]]),
+        (_change(0, parked=[us(30), 60]), [[D]]),  # a conflict with both beside it
+        (_replace("segments", 2, chain="s:2"), [[A, (3.0, 14.0)], [D]]),
+    ],
+)
+def test_sections(change: Any, expected: list) -> None:
+    """T-ENE-23: ENE-35.2: which intervals the model learns from."""
+    log = _week()
+    change(log)
+    assert _sections(log) == expected
+
+
+def test_sections_in_detail() -> None:
+    """T-ENE-23: ENE-35.2: times, standby, unsettled and open readings."""
+    log = _week()
+    (section,) = log.vehicle()._consumption_model._sections
+    # From the first departure to the charging start; the newest trip waits.
+    assert (section.start, section.end) == (us(0), us(300))
+    hours = [(100 - 20) / 60, (200 - 120) / 60, (300 - 220) / 60]
+    for i, points, h in zip(section.intervals, (3, 4, 5), hours, strict=True):
+        assert i.drop_kwh == pytest.approx(points * P - 0.002 * h)
+    assert [d.temperature for i in section.intervals for d in i.drives] == [
+        5.0, None, None
+    ]  # fmt: skip
+    # The times are those of the start and of the charging end, whenever read.
+    log = _week()
+    for row in log.rows.segments:
+        row.energy["departure"]["soc"][0] -= 3 * MINUTE
+    log.rows.segments[3].energy["departure"] = {}
+    log.trip(600, 620, 10, 87, 85)
+    log.charge(800, 900, 84, 84, 90, gain=6)
+    before, after = log.vehicle()._consumption_model._sections
+    assert (before.start, before.end) == (us(0), us(300))
+    assert (after.start, after.end) == (us(400), us(800))
+    # A possible charge before trips without a reading: closed by the newest.
+    log = Log()
+    log.trip(0, 20, 10, 80, 78)
+    log.trip(100, 120, 14, 77, 74)
+    log.trip(200, 220, 18, 74, None)
+    log.trip(300, 320, 18, 74, None)
+    log.rows.segments[1].energy["park"] = {"gaps": [gap(130, 190, True, True, 74, 70)]}
+    for row in log.rows.segments[2:]:
+        row.energy["departure"] = {}
+    (section,) = log.vehicle()._consumption_model._sections
+    assert (section.start, section.end) == (us(0), us(300))
+    # The charge begins before the display has settled.
+    log = _week()
+    log.rows.segments[2] = log.rows.segments[2]._replace(end_lo=us(292), end_hi=us(292))
+    assert _sections(log) == [[A, B]]
+    # That says nothing about its end, and an open end nothing about its start.
+    for energy, before in ({}, [A, B]), ({"end": [us(400), us(431)]}, [A, B, D]):
+        log = _week()
+        if not energy:
+            log.rows.segments[2] = log.rows.segments[2]._replace(
+                end_lo=us(292), end_hi=us(292)
+            )
+        log.rows.charges[0].energy.update(energy)
+        log.rows.segments[3].energy["departure"] = {}
+        log.trip(600, 620, 10, 87, 85)
+        log.trip(700, 720, 10, 84, 82)
+        log.charge(800, 900, 81, 81, 90, gain=9)
+        late = [(3.0, 10.0)] * (2 if energy else 3)
+        assert _sections(log) == [before, late]
+    # The next trip has no departure SoC: the charging end stands for it.
+    log = _week()
+    log.trip(600, 620, 10, 87, 85)
+    log.trip(700, 720, 10, 84, 82)
+    log.charge(800, 900, 81, 81, 90, gain=9)
+    late = [(3.0, 10.0), (3.0, 10.0), (3.0, 10.0)]
+    assert _sections(log)[1] == late
+    log.rows.segments[3].energy["departure"] = {}
+    assert _sections(log)[1] == late
+    log.rows.charges[0].energy["end"] = [us(400), us(431)]  # open
+    assert _sections(log)[1] == late[1:]
+    # An imported journey with stops.
+    log = _week()
+    _replace("segments", 1, source="myskoda", flags=CONTAINS_STOPS)(log)
+    (section,) = log.vehicle()._consumption_model._sections
+    assert [d.starts for i in section.intervals for d in i.drives] == [1, 2, 1]
+
+
+@pytest.mark.parametrize(
+    ("km", "points", "used"),
+    [  # the band of 8 to 40 kWh/100 km, one point of 0.77 kWh more or less
+        (9.6, 0, True),
+        (9.7, 0, False),
+        (9.7, 6, True),
+        (9.6, 6, False),
+    ],
+)
+def test_plausible_band_of_an_interval(km: float, points: int, used: bool) -> None:
+    """T-ENE-23: ENE-35.2: out only if the drop ± 1 point lies outside."""
+    log = Log()
+    log.trip(0, 20, km, 50, 50 - points)
+    log.charge(21, 100, 50 - points, 50 - points, 80, gain=30)
+    log.rows.segments[0].energy["parked"][0] = us(20.5)
+    log.rows.charges[0].energy["q1"][0] = us(35)
+    assert bool(_sections(log)) is used
+
+
+def _simulated(seed: int, days: int, **kind: Any) -> tuple[Log, list]:
+    """The rows of the simulated vehicle, its parked SoC up to a point late."""
+    log, trips = Log(), synthetic.drive(seed, days, **kind)
+    for t in trips:
+        start, end = t.start * 60, t.end * 60
+        log.trip(start, end, t.km, t.departure, t.parked, temp=t.temperature)
+        if t.charged is not None:
+            log.charge(end + 30, end + 90, t.settled, t.settled, t.charged,
+                       gain=t.charged - t.settled, peak=60.0)  # fmt: skip
+    return log, trips
+
+
+def test_model_from_rows() -> None:
+    """T-ENE-23: ENE-35.2: the parking belongs to the interval.
+
+    Without it b would be about 3 % too low, because the display is late.
+    """
+    now = synthetic.at(366 * 24)
+    ratios = []
+    for seed in range(12):
+        log, trips = _simulated(seed, 365)
+        v = log.vehicle()
+        model = v._consumption_model
+        want = synthetic.sections(trips)
+        assert [len(s.intervals) for s in model._sections] == [
+            len(s.intervals) for s in want
+        ] or v.conflicts
+        got = v.learned(now)
+        assert got.current.base.learned and got.history[-1] == got.current
+        ratios.append(got.current.base.value / 0.18)
+    assert sum(ratios) / len(ratios) == pytest.approx(1, abs=0.01)
+    # A second vehicle has a model of its own.
+    other, _ = _simulated(20, 200, b=0.25)
+    rows = log.rows
+    rows.segments += [
+        s._replace(segment_id=s.segment_id + 10_000, vehicle_id="w")
+        for s in other.rows.segments
+    ]
+    rows.charges += [
+        c._replace(charge_id=c.charge_id + 10_000, vehicle_id="w")
+        for c in other.rows.charges
+    ]
+    both = compute(rows, {"v": C, "w": C}, TZ).vehicles
+    assert both["v"].learned(now) == got
+    assert both["w"].learned(now).current.base.value == near(0.25, 0.02)
+
+
+def test_a_change_moves_no_energy() -> None:
+    """T-ENE-24: ENE-36.6, 35.7: reported, later removed by more rows."""
+    # A vehicle with a single report; 3 and 7 have a second one (section 1).
+    log, _ = _simulated(4, 600, changes=((400, 1.3),))
+    v = log.vehicle()
+    now = synthetic.at(601 * 24)
+    learned = v.learned(now)
+    assert [c.more for c in learned.changes] == [True] and learned.examined
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("custom_components.skoda_analytics.balance.Consumption._examine",
+                      lambda _self: None)  # fmt: skip
+        bare = log.vehicle()
+    assert bare.learned(now).changes == ()
+    # Between trips and parkings a little moves, in the sum of a run nothing.
+    assert v.total().driving.value == near(bare.total().driving.value, 0.2)
+    for a, b in zip(v._runs, bare._runs, strict=True):
+        assert sum(n.value for n in a.nodes if n) == near(
+            sum(n.value for n in b.nodes if n), 0.05
+        )
+    # Without the trips since the change there is none.
+    log.rows.segments[:] = [
+        s for s in log.rows.segments if s.start_hi < synthetic.at(9600)
+    ]
+    log.rows.charges[:] = [
+        c for c in log.rows.charges if c.start_hi < synthetic.at(9600)
+    ]
+    assert log.vehicle().learned(now).changes == ()
+
+
+def test_usual_consumption_of_a_trip() -> None:
+    """T-ENE-25: ENE-37.1, 37.2: beside the value, never in its place."""
+    log, trips = _simulated(1, 120)
+    last = trips[-1]
+    t = last.end * 60 + 100
+    if last.charged is None:
+        log.charge(t, t + 60, last.settled, last.settled, 80, gain=10, peak=60.0)
+    soc = 80 if last.charged is None else last.charged
+    log.trip(t + 100, t + 109, 3, soc, soc, temp=5.0)  # below the resolution
+    log.charge(t + 200, t + 300, soc, soc, soc + 9, gain=9)
+    log.trip(t + 400, t + 500, 50, soc + 9, None, temp=5.0)  # running
+    log.rows.segments[-2] = log.rows.segments[-2]._replace(
+        source="myskoda", flags=CONTAINS_STOPS
+    )
+    v = log.vehicle()
+    *_, short, running = v.trips.values()
+    now = v.learned(us(t)).current
+    a = now.start.value + 10 * now.cold.value
+    assert short.value is None and short.method == "estimate"
+    assert short.expected == pytest.approx(2 * a + 3 * now.base.value)
+    assert running.value is None
+    assert running.expected == pytest.approx(a + 50 * now.base.value)
+    # Unknown while the model of the month is `uncertain`.
+    first = v.trips[1]
+    assert first.value is not None and first.expected is None
+    for cls in ("unallocated", "combined_segment"):
+        _replace("segments", -1, cls=cls)(log)
+        assert list(log.vehicle().trips.values())[-1].expected is None
+    _replace("segments", -1, cls="candidate_trip")(log)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("custom_components.skoda_analytics.balance.Consumption.expected",
+                      lambda *_: None)  # fmt: skip
+        bare = log.vehicle()
+    assert bare.total() == v.total()
+    for x, y in zip(v.trips.values(), bare.trips.values(), strict=True):
+        assert (x.value, x.estimate, x.lo, x.hi) == (y.value, y.estimate, y.lo, y.hi)
+
+
+def _charges(n: int, gain: int = 40, eta: float = 0.9, real: float = C) -> Log:
+    """Charges at the wallbox by a true capacity and efficiency."""
+    log = Log()
+    for i in range(n):
+        start = i * DAY
+        drawn = gain * real / 100 / eta
+        session = log.session(
+            start, start + 300,
+            {"reset": True, "first": point(start, 0.0), "missing": 0.0,
+             "high": point(start + 290, drawn - 0.1), "peak": 1.2,
+             "counter": [None, None]},
+        )  # fmt: skip
+        log.charge(start, start + 300, 40, 40, 40 + gain, gain=gain, session=session)
+        log.trip(start + 400, start + 460, gain * 4, 40 + gain, 40)
+    return log
+
+
+NOW = us(20 * DAY)
+
+
+@pytest.mark.parametrize(
+    ("n", "gain", "count"),
+    [(4, 40, 4), (5, 40, 5), (5, 29, 0), (5, 30, 5), (5, 31, 5)],
+)
+def test_charging_efficiency(n: int, gain: int, count: int) -> None:
+    """T-ENE-26: ENE-38.1 to 38.3: from 5 charges and 30 points on."""
+    got = _charges(n, gain).vehicle().learned(NOW).charging
+    assert got.charges == count
+    q = got.efficiency
+    if count < 5:
+        assert (q.value, q.lo, q.hi, got.wallbox_full) == (None,) * 4
+        assert not got.capacity_doubtful
+        return
+    assert q.value == near(0.9, 0.0005) and q.lo < 0.9 < q.hi
+    # One point more or less on each side of the SoC, 0.2 kWh at the wallbox.
+    drawn = gain * P / 0.9
+    assert q.lo == near((gain - 1) * P / (drawn + 0.1), 0.002)
+    assert q.hi == near((gain + 1) * P / (drawn - 0.1), 0.002)
+    assert got.wallbox_full == near(C / 0.9, 0.3)
+
+
+@pytest.mark.parametrize(
+    ("real", "doubtful"),
+    [  # the entered capacity is 77 kWh
+        (C, False),
+        (C / 1.08, False),
+        (C / 1.15, True),
+        (C / 1.5, True),
+        (C * 1.5, True),
+    ],
+)
+def test_wrong_capacity(real: float, doubtful: bool) -> None:
+    """T-ENE-26: ENE-38.3 to 38.5: it shifts the efficiency, nothing else."""
+    log = _charges(6, real=real)
+    v = log.vehicle()
+    got = v.learned(NOW).charging
+    assert got.charges == 6  # although every one can have a conflict
+    assert ("source_conflict" in v.charges[1].flags) is not (C / 1.1 < real <= C)
+    assert got.efficiency.value == near(0.9 * C / real, 0.005)
+    assert got.wallbox_full == near(real / 0.9, 0.4)
+    assert got.capacity_doubtful is doubtful
+    # 38.4: the whole range outside, its limits included in PAR-64.
+    lo, hi = got.efficiency.lo, got.efficiency.hi
+    for eta, out in (
+        ((0.1, lo), False),
+        ((0.1, lo - 1e-3), True),
+        ((hi, 9.0), False),
+        ((hi + 1e-3, 9.0), True),
+    ):
+        again = log.vehicle(eta_ac=eta).learned(NOW).charging
+        assert again.capacity_doubtful is out
+        assert again.efficiency == got.efficiency  # 38.5
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _replace("charges", 0, session_id=None),
+        _replace("sessions", 0, energy={}),
+        lambda log: log.rows.sessions[0].energy.update(peak=None),  # no upper bound
+        lambda log: log.rows.sessions[0].energy.update(counter=[0.0, 90.0]),
+        lambda log: log.rows.charges[0].energy.update(q0=None),
+        lambda log: log.rows.charges[0].energy.update(end=[us(300), us(331)]),
+        _replace("charges", 0, soc_end=None),
+    ],
+)
+def test_charges_that_do_not_count(change: Any) -> None:
+    """T-ENE-26: ENE-38.1: every reason that leaves a charge out."""
+    log = _charges(6)
+    change(log)
+    assert log.vehicle().learned(NOW).charging.charges == 5
+
+
+def test_charges_by_time_and_place() -> None:
+    """T-ENE-26: ENE-38.1: at most a year old; not beside or inside a trip."""
+    log = _charges(6)
+    v = log.vehicle()
+    end = us(300)
+    year = 365 * DAY * MINUTE
+    assert v.learned(end + year).charging.charges == 6
+    assert v.learned(end + year + 1).charging.charges == 5
+    # The trip before ends 5 min before the second charge: not settled.
+    log.rows.segments[0] = log.rows.segments[0]._replace(
+        end_lo=us(DAY - 5), end_hi=us(DAY - 5)
+    )
+    log.rows.segments[0].energy["parked"] = None
+    assert log.vehicle().learned(NOW).charging.charges == 5
+    # Inside a trip.
+    log = _charges(6)
+    log.rows.segments[0] = log.rows.segments[0]._replace(
+        end_lo=us(DAY + 500), end_hi=us(DAY + 500), last_increase_at=us(DAY + 500)
+    )
+    v = log.vehicle()
+    assert "charge_bridged" in v.charges[2].flags
+    assert v.learned(NOW).charging.charges == 5

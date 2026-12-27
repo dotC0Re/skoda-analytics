@@ -16,7 +16,7 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
 | 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed; 0.2.0 released and running on R since 2026-12-26 |
 | 0.2.x frontend | Read API and panel for trips, charging and data quality | Stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) independently reviewed and approved on 2026-12-26; 0.2.1 and 0.2.2 (corrections) released on 2026-12-26, open: update and T-LOG-04 on R |
-| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Stages C and D of the plan below: 0.3.0 (energy balance) released on 2026-12-26 and 0.3.1 (energy views) on 2026-12-27, open: update and check on R; along [`spec-0.3.md`](spec-0.3.md) (1.1; 1.0 reviewed by two independent reviewers and approved by the owner on 2026-12-26, F-37 to F-44) and [`spec-0.3.x.md`](spec-0.3.x.md) |
+| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Stages C and D of the plan below: 0.3.0 (energy balance) released on 2026-12-26 and 0.3.1 (energy views) on 2026-12-27, open: update and check on R; along [`spec-0.3.md`](spec-0.3.md) (1.1; 1.0 reviewed by two independent reviewers and approved by the owner on 2026-12-26, F-37 to F-44) and [`spec-0.3.x.md`](spec-0.3.x.md); stage E along [`spec-0.3-model.md`](spec-0.3-model.md), approved on 2026-12-27 (F-48 to F-52), is being built as 0.3.2 |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Later |
 | 0.5 | Statistics (chapter 18), then its frontend | Later |
 | Optional | Driver assignment (chapter 19), then its frontend | Optional |
@@ -215,8 +215,8 @@ its energy part is open until the update of R.
 
 ### E Learning vehicle model, backend (0.3.x)
 
-Draft specification [`spec-0.3-model.md`](spec-0.3-model.md), reviewed twice by
-an independent reviewer; nothing is built before the owner's approval. It
+Specification [`spec-0.3-model.md`](spec-0.3-model.md) (1.0), reviewed twice by
+an independent reviewer and approved on 2026-12-27; planned as 0.3.2. It
 narrows the list below: no data sheet values, no learned standby loss, one
 relation a(T) + b · distance fitted over the sections between two charges.
 

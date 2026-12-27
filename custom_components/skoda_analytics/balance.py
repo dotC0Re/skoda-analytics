@@ -1,4 +1,4 @@
-"""Energy balance over the published rows (ENE-23 to ENE-34, ANA-08; D-52 to D-54).
+"""Energy balance over the published rows (ENE-23 to ENE-38, ANA-08; D-52 to D-54).
 
 Turns the rows of one published run into the chain of `energy.py` and its
 solution into the results of `energy_model.py`. `compute` is a pure function of
@@ -15,6 +15,17 @@ Interpretations of `docs/spec-0.3.md` made here:
   and without a charge of its own can lie in any of them: 25.3 applies to all.
 * ENE-28.2: if the missing step of the session before is unknown, W_lo is 0.
 * ENE-23.11 also marks a newest trip that has no parked anchor yet.
+
+and of `docs/spec-0.3-model.md`:
+
+* ENE-35.2: an interval that is left out, or lost at a cut without a reading,
+  closes the section before it like a charge. A section ends at the first
+  reading that shows this, so later trips change the model of a past month only
+  through a conflict, which can also take in the interval before it.
+* ENE-35.2: the parked SoC before a possible charge is no reading either; the
+  trips since the last one are left out.
+* ENE-35.2: a charging end that is itself open (ENE-23.6) is no reading.
+* ENE-38.1: the gain is that of the displayed SoC between the own anchors.
 """
 
 from __future__ import annotations
@@ -26,6 +37,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from .charging import POLL_CLUSTER_US
+from .consumption import Consumption, Drive, Interval, Section
 from .energy import (
     CHARGE,
     EPS,
@@ -43,16 +55,25 @@ from .energy_model import (
     FLAGS,
     REASONS,
     ChargeEnergy,
+    ChargingEfficiency,
     EnergyResult,
     HubEnergy,
+    Learned,
     PeriodEnergy,
     Quantity,
     Range,
     TripEnergy,
 )
-from .segments import COMBINED_SEGMENT, CONTAINS_STOPS, HOUR, MINUTE, MYSKODA
+from .estimate import QualifiedRun, rate
+from .segments import (
+    CANDIDATE_TRIP,
+    COMBINED_SEGMENT,
+    CONTAINS_STOPS,
+    HOUR,
+    MINUTE,
+    MYSKODA,
+)
 from .segments import UNALLOCATED as _UNALLOCATED
-from .start_distance import Basis, QualifiedRun, StartDistances, StartParams, rate
 
 if TYPE_CHECKING:
     from zoneinfo import ZoneInfo
@@ -93,6 +114,9 @@ class BalanceParams:
     soc_lag: int = 10 * MINUTE  # PAR-40
     boundary_lag: int = 10 * MINUTE  # PAR-36
     parked_rise_max: int = 2  # PAR-41: a larger rise is a hidden charge
+    efficiency_window: int = 365 * 24 * HOUR  # PAR-90
+    efficiency_min_gain: float = 30.0  # PAR-91
+    efficiency_min_charges: int = 5  # PAR-92
 
 
 # ------------------------------------------------------------------- rows
@@ -904,6 +928,7 @@ class Vehicle:
             builder.charge_start(n, trip)
         self._runs: list[_Run] = []
         self.conflicts = 0
+        self._consumption_model = Consumption((), self._point, tz)
         if self._nodes:
             spans = builder.spans(self._nodes)
             builder.watch_tail(self._nodes[-1])
@@ -911,8 +936,7 @@ class Vehicle:
             self._solve(spans)
         self._gaps = builder.gaps
         self._finish()
-        params = StartParams()
-        self._estimates = self._estimate(params)
+        self._estimates = self._estimate()
         self.trips = {n.row.segment_id: self._trip(n) for n in trips}
         self.charges = {n.row.charge_id: self._charge(n) for n in charges} | {
             c.charge_id: self._public_charge(c, counts) for c, counts in self._public
@@ -938,45 +962,112 @@ class Vehicle:
         return [c for c in chains if c]
 
     def _weigh(self, spans: Sequence[_Span], tz: ZoneInfo) -> None:
-        """Set the start distances (ENE-33) and the weights of the trips."""
-        basis = []
-        for chain in self._split(spans):
-            single = [
-                (k, s)
-                for k, s in enumerate(chain)
-                if len(s.items) == 1
-                and s.items[0].kind == TRIP
-                and s.a is not None
-                and s.z is not None
-                and s.a.anchor.shown < self._p.soc_full
-                and s.nodes[0].row.cls != COMBINED_SEGMENT  # type: ignore[union-attr]
-            ]
-            if not single:
-                continue
-            # Conflicts do not depend on the weights.
-            conflict = _solve(chain, values=False).conflict
-            for k, s in single:
-                node = s.nodes[0]
-                if k in conflict or node is None:
-                    continue
-                drop = s.a.anchor.shown - s.z.anchor.shown  # type: ignore[union-attr]
-                basis.append(
-                    Basis(
-                        s.z.at,  # type: ignore[union-attr]
-                        node.km,
-                        drop * self._point,
-                        _temperature(node),
-                        _starts(node),
-                    )
-                )
-        distances = StartDistances(basis, self._point, tz)
+        """Learn the consumption and set the weights of the trips by it."""
+        sections = self._sections(spans)
+        self._consumption_model = model = Consumption(sections, self._point, tz)
         for s in spans:
             for i, node in enumerate(s.nodes):
                 if node is not None and node.kind == TRIP:
-                    node.start_km = distances.km(
-                        node.start_hi, _temperature(node), _starts(node)
-                    )
+                    node.start_km = model.start_km(node.start_hi, _drive(node))
                     s.items[i] = replace(s.items[i], weight=node.weight)
+
+    def _sections(self, spans: Sequence[_Span]) -> list[Section]:
+        """The intervals between two readings, up to each charge (ENE-35.2).
+
+        A parked SoC lies inside an interval. It is a reading only if the next
+        span holds a charge without a start of its own or the odometer changes.
+        """
+        owner = {id(m): n for n in self._nodes for m in (n.begin, n.end) if m}
+        sections: list[Section] = []
+        intervals: list[Interval] = []
+        start = spans[0].a  # the reading before the spans in `parts`
+        parts: list[_Span] = []
+        first = 0  # begin of the section
+
+        def at(mark: _Mark) -> int:
+            node = owner[id(mark)]
+            return node.start_hi if mark is node.begin else mark.at
+
+        def close(when: int) -> None:
+            nonlocal intervals
+            if intervals:
+                sections.append(Section(first, when, tuple(intervals)))
+            intervals = []
+
+        def take(end: _Mark, when: int) -> None:
+            """End the interval of the trips in `parts` with a reading."""
+            nonlocal parts, first
+            if start is not None and any(n for s in parts for n in s.nodes):
+                one = self._interval(start, end, parts, owner)
+                if one is None:
+                    close(when)
+                else:
+                    if not intervals:
+                        first = at(start)
+                    intervals.append(one)
+            parts = []
+
+        for chain in self._split(spans):
+            conflict = _solve(chain, values=False).conflict  # needs no weights
+            for k, s in enumerate(chain):
+                end = s.z
+                when = (
+                    at(end) if end is not None
+                    else max(n.start_hi for n in s.nodes if n is not None)
+                )  # fmt: skip
+                charge = any(i.kind == CHARGE for i in s.items)
+                if k in conflict or s.possible or charge or s.ends_run:
+                    if parts and s.a and k not in conflict and not s.possible:
+                        take(s.a, when)
+                    parts = []
+                    close(when)
+                    start = end
+                    if end is not None and end is owner[id(end)].end:
+                        start = end if owner[id(end)].kind == CHARGE else None
+                    continue
+                parts.append(s)
+                if end is None:
+                    continue  # the newest trip: its section stays open
+                node = owner[id(end)]
+                if end is node.begin:  # a departure or a charging start
+                    take(end, when)
+                    if node.kind == CHARGE:
+                        close(when)
+                    start = end
+        return sections
+
+    def _interval(
+        self,
+        start: _Mark,
+        end: _Mark,
+        spans: Sequence[_Span],
+        owner: Mapping[int, _Node],
+    ) -> Interval | None:
+        """The interval between two readings, None if it is left out (35.2)."""
+        p = self._p
+        nodes = [n for s in spans for n in s.nodes if n is not None]
+        parks = [park for s in spans for park in s.parks.values()]
+        for mark in (start, end):
+            node = owner[id(mark)]
+            if mark.anchor.shown >= p.soc_full:
+                return None
+            if node.kind == CHARGE and (
+                "start_unsettled" in node.flags
+                if mark is node.begin
+                else node.no_value == "end_open"
+            ):
+                return None
+        if any(n.row.cls != CANDIDATE_TRIP for n in nodes):
+            return None
+        if any((park.watch or {}).get("climate") for park in parks):
+            return None
+        hours = sum(_hours(park.start, park.end) for park in parks)
+        points = start.anchor.shown - end.anchor.shown
+        drop = points * self._point - p.standby_expected * hours
+        lo, hi = (x * sum(n.km for n in nodes) / 100 for x in p.plausible_band)
+        if drop + self._point < lo - EPS or drop - self._point > hi + EPS:
+            return None
+        return Interval(drop, tuple(_drive(n) for n in nodes))
 
     def _solve(self, spans: Sequence[_Span]) -> None:
         for chain in self._split(spans):
@@ -1108,7 +1199,7 @@ class Vehicle:
         return z.lo - a.hi, z.hi - a.lo
 
     # -- estimates (ENE-32) -------------------------------------------------
-    def _estimate(self, params: StartParams) -> dict[int, float]:
+    def _estimate(self) -> dict[int, float]:
         """An estimate in kWh for every trip that the runs allow one for."""
         runs: list[QualifiedRun] = []
         number: dict[int | None, int] = {}
@@ -1129,7 +1220,7 @@ class Vehicle:
         for n in self._trips:
             if n.kind != TRIP:
                 continue
-            c = rate(n.start_hi, number.get(n.run), runs, params)
+            c = rate(n.start_hi, number.get(n.run), runs)
             if c is None:
                 continue
             value = c * n.weight
@@ -1171,6 +1262,9 @@ class Vehicle:
             method,
             n.reason,
             _flags(n.flags),
+            self._consumption_model.expected(n.start_hi, _drive(n))
+            if n.row.cls == CANDIDATE_TRIP
+            else None,
         )
 
     def _charge(self, n: _Node) -> ChargeEnergy:
@@ -1218,6 +1312,60 @@ class Vehicle:
             self._kwh(row.soc_gain + stops),
             "soc",
             reason="no_anchor",
+        )
+
+    # -- learned (ENE-35 to ENE-38) -----------------------------------------
+    def learned(self, now: int) -> Learned:
+        """Consumption model, changes and charging efficiency at `now`."""
+        model = self._consumption_model
+        return Learned(
+            model.model(now),
+            model.history(now),
+            model.changes(now),
+            model.examined,
+            self._charging_efficiency(now),
+        )
+
+    def _charging_efficiency(self, now: int) -> ChargingEfficiency:
+        """ENE-38, from the SoC alone and from the wallbox alone."""
+        p = self._p
+        out = {"meter_conflict", "start_unsettled", "charge_bridged"}
+        count = 0
+        gain = gain_lo = gain_hi = wall_lo = wall_hi = 0.0
+        for n in self._charges:
+            session = self._sessions.get(n.row.session_id or 0)
+            lo, hi = (session and session.energy) or (None, None)
+            if (
+                n.begin is None
+                or n.end is None
+                or lo is None
+                or hi is None
+                or n.end.at < now - p.efficiency_window
+                or n.no_value == "end_open"
+                or out & n.flags
+            ):
+                continue
+            shown = n.end.anchor.shown - n.begin.anchor.shown
+            if shown < p.efficiency_min_gain - EPS:
+                continue
+            soc_lo, soc_hi = self._soc_range(n)
+            count += 1
+            gain += shown
+            gain_lo += soc_lo  # type: ignore[operator]
+            gain_hi += soc_hi  # type: ignore[operator]
+            wall_lo += lo
+            wall_hi += hi
+        middle = (wall_lo + wall_hi) / 2
+        if count < p.efficiency_min_charges or not middle:
+            return ChargingEfficiency(count)
+        low = gain_lo * self._point / wall_hi
+        high = gain_hi * self._point / wall_lo if wall_lo else None
+        eta_lo, eta_hi = p.eta_ac
+        return ChargingEfficiency(
+            count,
+            Quantity(gain * self._point / middle, low, high),
+            100 * middle / gain,
+            low > eta_hi + EPS or (high is not None and high < eta_lo - EPS),
         )
 
     # -- sums (ENE-30) ------------------------------------------------------
@@ -1385,15 +1533,13 @@ def _solve(chain: Sequence[_Span], values: bool = True) -> Solution:
     )
 
 
-def _temperature(node: _Node) -> float | None:
-    point = node.row.energy.get("temp")
-    return None if point is None else point[1]
-
-
-def _starts(node: _Node) -> int:
-    """ENE-33.1: a journey of the export with stops counts as two starts."""
+def _drive(node: _Node) -> Drive:
+    """What the model needs of a trip (ENE-33.1, 33.5)."""
     row = node.row
-    return 2 if row.source == MYSKODA and row.flags & CONTAINS_STOPS else 1
+    temperature = row.energy.get("temp")
+    # A journey of the export with stops counts as two starts.
+    twice = row.source == MYSKODA and row.flags & CONTAINS_STOPS
+    return Drive(node.km, temperature and temperature[1], 2 if twice else 1)
 
 
 def _minus(value: float | None) -> float | None:

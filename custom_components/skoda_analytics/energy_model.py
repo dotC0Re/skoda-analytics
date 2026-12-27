@@ -1,4 +1,4 @@
-"""The interface around the energy balance (ANA-08, ANA-09, LOG-10; D-54, D-55).
+"""The interface around the energy balance (ANA-08 to ANA-10, LOG-10; D-54, D-55).
 
 Two contracts that the other modules share; no computation, no I/O:
 
@@ -69,7 +69,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Final, Protocol
 
-ENERGY_VERSION: Final = 2
+ENERGY_VERSION: Final = 3
 """Version of the energy computation (ENE-31.4), apart from ALGORITHM_VERSION."""
 
 REASONS: Final = (
@@ -117,6 +117,7 @@ class TripEnergy:
     method: str | None = None  # window, allocated, estimate
     reason: str | None = None
     flags: tuple[str, ...] = ()
+    expected: float | None = None  # usual at this distance and temperature (ENE-37)
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +154,58 @@ class PeriodEnergy:
     standby_flags: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class Coefficient:
+    """A fitted coefficient; not `learned` is `uncertain` (ENE-35.6)."""
+
+    value: float
+    uncertainty: float
+    learned: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ConsumptionModel:
+    """The learned consumption that applies to the trips of a month (ENE-35)."""
+
+    month: int  # its start in µs UTC
+    intervals: int
+    base: Coefficient  # kWh/km
+    start: Coefficient  # kWh per start from PAR-81 `cold_limit` on
+    cold: Coefficient  # kWh more per start and °C below it
+
+
+@dataclass(frozen=True, slots=True)
+class ConsumptionChange:
+    """A lasting change of the consumption (ENE-36); times in µs UTC."""
+
+    more: bool
+    begin: int
+    detected: int
+    size: float | None = None  # 0.1 is 10 % more; None while unknown (36.5)
+    uncertainty: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ChargingEfficiency:
+    """Energy into the battery per energy from the wallbox (ENE-38), 0 to 1."""
+
+    charges: int = 0  # that count
+    efficiency: Quantity = Quantity()  # unknown with too few charges
+    wallbox_full: float | None = None  # kWh from the wallbox for 100 points
+    capacity_doubtful: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Learned:
+    """What the vehicle has shown until a time (ENE-35 to ENE-38)."""
+
+    current: ConsumptionModel  # of the running month
+    history: tuple[ConsumptionModel, ...] = ()  # monthly, oldest first
+    changes: tuple[ConsumptionChange, ...] = ()  # oldest first
+    examined: bool = False  # whether the last closed section was
+    charging: ChargingEfficiency = ChargingEfficiency()
+
+
 class VehicleEnergy(Protocol):
     """The energy of one vehicle with a capacity."""
 
@@ -172,6 +225,9 @@ class VehicleEnergy(Protocol):
 
     def total(self) -> PeriodEnergy:
         """The sums of all time."""
+
+    def learned(self, now: int) -> Learned:
+        """Consumption model, changes and charging efficiency at `now`."""
 
 
 @dataclass(frozen=True, slots=True)

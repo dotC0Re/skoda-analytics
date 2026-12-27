@@ -1540,6 +1540,103 @@
             "name": "Outside charging sessions"
           }
         }
+      },
+      "base_consumption": {
+        "name": "Base consumption",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "uncertainty": {
+            "name": "Uncertainty (±)"
+          },
+          "intervals": {
+            "name": "Sections used"
+          },
+          "start_energy": {
+            "name": "Energy per start (kWh)"
+          },
+          "start_energy_uncertainty": {
+            "name": "Energy per start: uncertainty (±)"
+          },
+          "start_energy_state": {
+            "name": "Energy per start: state",
+            "state": {
+              "learned": "Learned",
+              "uncertain": "Uncertain"
+            }
+          },
+          "cold_energy": {
+            "name": "More per °C below 15 °C (kWh)"
+          },
+          "cold_energy_uncertainty": {
+            "name": "More per °C: uncertainty (±)"
+          },
+          "cold_energy_state": {
+            "name": "More per °C: state",
+            "state": {
+              "learned": "Learned",
+              "uncertain": "Uncertain"
+            }
+          },
+          "changes_examined": {
+            "name": "Checked for changes"
+          },
+          "change": {
+            "name": "Changed consumption",
+            "state": {
+              "more": "Higher",
+              "less": "Lower"
+            }
+          },
+          "change_begin": {
+            "name": "Changed since"
+          },
+          "change_detected": {
+            "name": "Detected on"
+          },
+          "change_size": {
+            "name": "Change in %"
+          },
+          "change_size_uncertainty": {
+            "name": "Change: uncertainty (±)"
+          }
+        }
+      },
+      "charging_efficiency": {
+        "name": "Charging efficiency",
+        "state_attributes": {
+          "view": {
+            "name": "Evaluation",
+            "state": {
+              "current": "Current",
+              "outdated": "Outdated",
+              "rebuilding": "Rebuilding",
+              "failed": "Failed"
+            }
+          },
+          "lower_bound": {
+            "name": "At least"
+          },
+          "upper_bound": {
+            "name": "At most"
+          },
+          "charges": {
+            "name": "Charges used"
+          },
+          "wallbox_energy_full": {
+            "name": "From the wallbox for 100 %"
+          },
+          "capacity_doubtful": {
+            "name": "Check battery capacity"
+          }
+        }
       }
     }
   },

@@ -37,7 +37,7 @@ from queue import Queue
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = Path("custom_components", "skoda_analytics")
 PURE = ("energy", "segments", "charging", "periods", "validation")
-PLANNED = ("start_distance", "energy_evidence", "balance")  # taken if present
+PLANNED = ("estimate", "consumption", "energy_evidence", "balance")  # taken if present
 MEMORY = 4 * 1024**3  # per test run, so that a runaway fault cannot take all
 
 # Faults that change no result: module -> source line -> change -> reason.
@@ -60,6 +60,11 @@ _GIVEN = "every caller whose result depends on it passes it"
 _JUMP = "without a change to both sides the size of the jump decides"
 _END = "both say that a known poll follows"
 _PASSED = "every column is passed (evidence.read_trips_page)"
+_ZERO = "exactly 0 gives the same result either way"
+_SPARE = "one column more, which is never read"
+_FIRST = "the first interval shares no rounding, so its factor is 0"
+_AGAIN = "the month is entered a second time, with the same result"
+_BEGIN = "set before it is read, because both sums start at 0"
 _ORDER = "only own before ha_history matters here"
 EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
     "energy": {
@@ -109,26 +114,9 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "q <= x <= p -> q <= x < p": _FACTOR,
         },
     },
-    "start_distance": {
+    "estimate": {
         "_EPS: Final = 1e-9  # rounding of the arithmetic, for limits that include"
         " a value": {"_EPS: Final = 1e-09 -> _EPS: Final = 2e-09": _EPS},
-        "soc_full: float = 98.0  # PAR-53, percent; the caller selects the basis"
-        " by it": {"soc_full: float = 98.0 -> soc_full: float = 196.0": _UNREAD},
-        "temperature_max_age: int = 3 * _HOUR  # PAR-82, applied where it is read": {
-            "3 * _HOUR -> 4 * _HOUR": _UNREAD
-        },
-        "rows = [[spread[i] ** -2 if i == j else 0.0 for j in range(3)]"
-        " for i in range(3)]": {
-            "range(3) -> range(4)": "a column of zeros more, which is never read"
-        },
-        "if one.energy_kwh + point_kwh >= lo * one.distance_km - _EPS": {
-            "one.energy_kwh + point_kwh >= lo * one.distance_km - _EPS"
-            " -> one.energy_kwh + point_kwh > lo * one.distance_km - _EPS": _EPS
-        },
-        "and one.energy_kwh - point_kwh <= hi * one.distance_km + _EPS": {
-            "one.energy_kwh - point_kwh <= hi * one.distance_km + _EPS"
-            " -> one.energy_kwh - point_kwh < hi * one.distance_km + _EPS": _EPS
-        },
         "gap = min(abs(start - at) for start in starts[max(i - 1, 0) : i + 1])": {
             "i - 1 -> i - 2": _SLICE,
             "i + 1 -> i + 2": _SLICE,
@@ -136,6 +124,58 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
         "if distance >= params.estimate_distance - _EPS:": {
             "distance >= params.estimate_distance - _EPS"
             " -> distance > params.estimate_distance - _EPS": _EPS
+        },
+    },
+    "consumption": {
+        "_EPS: Final = 1e-9  # rounding of the arithmetic, for limits that include"
+        " a value": {"_EPS: Final = 1e-09 -> _EPS: Final = 2e-09": _EPS},
+        "products = [[0.0] * 4 for _ in range(4)]": {
+            "[0.0] * 4 -> [0.0] * 5": _SPARE,
+            "range(4) -> range(5)": _SPARE,
+        },
+        "before, divisor = [0.0] * 4, 1.0": {
+            "[0.0] -> [1.0]": _FIRST,
+            "([0.0] * 4, 1.0) -> ([0.0] * 4, 2.0)": _FIRST,
+        },
+        "values = [0.0] * 3": {"[0.0] * 3 -> [0.0] * 4": _SPARE},
+        "errors = [0.0] * 3": {
+            "[0.0] -> [1.0]": "only the errors of the full fit are read",
+            "[0.0] * 3 -> [0.0] * 4": _SPARE,
+        },
+        "scatter = max(1.0, math.sqrt(max(rest, 0.0) / (n - 3)))": {
+            "max(rest, 0.0) -> max(rest, 1.0)": "the scatter is at least 1 anyway"
+        },
+        "if values[1] < 0:": {"values[1] < 0 -> values[1] <= 0": _ZERO},
+        "if values[0] < 0:": {"values[0] < 0 -> values[0] <= 0": _ZERO},
+        "free = (1, 2) if values[1] > 0 else (2,)": {
+            "values[1] > 0 -> values[1] >= 0": (
+                "in practice a g set to 0 becomes negative again without a"
+            ),
+            "values[1] -> values[2]": (
+                "in practice a g set to 0 becomes negative again without a"
+            ),
+        },
+        "if values[2] <= 0:  # ENE-35.7: the start values": {
+            "values[2] <= 0 -> values[2] < 0": "a fitted value is never exactly 0"
+        },
+        "i = bisect_right(self._months, at, key=lambda m: m[0])": {
+            "m[0] -> m[1]": _AGAIN
+        },
+        "if change.detected >= month:": {
+            "change.detected >= month -> change.detected > month": (
+                "the model of the month a section ends in exists before its change"
+            )
+        },
+        "return Coefficient(value, error, enough and error <= limit)": {
+            "error <= limit -> error < limit": _EPS
+        },
+        "base = enough and errors[2] <= p.base_uncertainty_max * b + _EPS": {
+            "errors[2] <= p.base_uncertainty_max * b + _EPS"
+            " -> errors[2] < p.base_uncertainty_max * b + _EPS": _EPS
+        },
+        "begins = [0, 0]": {
+            "[0, 0] -> [1, 0]": _BEGIN,
+            "[0, 0] -> [0, 1]": _BEGIN,
         },
     },
     "periods": {
@@ -251,6 +291,23 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
         "if value is not None and km >= self._p.period_min_distance - EPS:": {
             "km >= self._p.period_min_distance - EPS"
             " -> km > self._p.period_min_distance - EPS": _EPS
+        },
+        "first = 0  # begin of the section": {
+            "first = 0 -> first = 1": "set with the first interval of a section"
+        },
+        "if drop + self._point < lo - EPS or drop - self._point > hi + EPS:": {
+            "drop + self._point < lo - EPS -> drop + self._point <= lo - EPS": _EPS,
+            "lo - EPS -> lo + EPS": _EPS,
+            "drop - self._point > hi + EPS -> drop - self._point >= hi + EPS": _EPS,
+            "hi + EPS -> hi - EPS": _EPS,
+        },
+        "if shown < p.efficiency_min_gain - EPS:": {
+            "shown < p.efficiency_min_gain - EPS"
+            " -> shown <= p.efficiency_min_gain - EPS": _EPS
+        },
+        "low > eta_hi + EPS or (high is not None and high < eta_lo - EPS),": {
+            "low > eta_hi + EPS -> low >= eta_hi + EPS": _EPS,
+            "high < eta_lo - EPS -> high <= eta_lo - EPS": _EPS,
         },
         "if run.last < start or run.first >= end:": {
             "run.last < start or run.first >= end"

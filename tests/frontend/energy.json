@@ -8,7 +8,8 @@
       "consumption": 15.399,
       "method": "window",
       "reason": null,
-      "flags": []
+      "flags": [],
+      "expected": null
     },
     "allocated": {
       "value": 4.235,
@@ -20,7 +21,8 @@
       "reason": null,
       "flags": [
         "provisional"
-      ]
+      ],
+      "expected": null
     },
     "implausible": {
       "value": 11.55,
@@ -33,17 +35,19 @@
       "flags": [
         "provisional",
         "implausible"
-      ]
+      ],
+      "expected": null
     },
     "estimate": {
       "value": null,
       "lo": 0.0,
       "hi": 1.54,
-      "estimate": 1.127,
+      "estimate": 1.094,
       "consumption": null,
       "method": "estimate",
       "reason": "below_resolution",
-      "flags": []
+      "flags": [],
+      "expected": null
     },
     "unexplained": {
       "value": 3.079,
@@ -55,7 +59,8 @@
       "reason": null,
       "flags": [
         "provisional"
-      ]
+      ],
+      "expected": null
     },
     "conflict": {
       "value": null,
@@ -67,20 +72,22 @@
       "reason": "conflict",
       "flags": [
         "provisional"
-      ]
+      ],
+      "expected": null
     },
     "assumed": {
       "value": 2.689,
       "lo": 1.54,
       "hi": 3.08,
       "estimate": null,
-      "consumption": 13.446,
+      "consumption": 13.445,
       "method": "allocated",
       "reason": null,
       "flags": [
         "provisional",
         "assumed_uncharged"
-      ]
+      ],
+      "expected": null
     },
     "possible": {
       "value": null,
@@ -90,19 +97,21 @@
       "consumption": null,
       "method": null,
       "reason": "charging_possible",
-      "flags": []
+      "flags": [],
+      "expected": null
     },
     "replaced": {
       "value": null,
       "lo": -1.0,
       "hi": null,
-      "estimate": 2.303,
+      "estimate": 2.262,
       "consumption": null,
       "method": "estimate",
       "reason": "charge_bridged",
       "flags": [
         "charge_bridged"
-      ]
+      ],
+      "expected": null
     },
     "bridged": {
       "value": null,
@@ -115,7 +124,8 @@
       "flags": [
         "provisional",
         "charge_bridged"
-      ]
+      ],
+      "expected": null
     },
     "nothing": {
       "value": null,
@@ -127,7 +137,8 @@
       "reason": "no_anchor",
       "flags": [
         "provisional"
-      ]
+      ],
+      "expected": null
     },
     "surrounding": {
       "value": null,
@@ -140,7 +151,8 @@
       "flags": [
         "charge_bridged",
         "start_unsettled"
-      ]
+      ],
+      "expected": null
     },
     "after_full": {
       "value": 3.078,
@@ -153,7 +165,8 @@
       "flags": [
         "provisional",
         "near_full"
-      ]
+      ],
+      "expected": null
     }
   },
   "charges": {
@@ -334,7 +347,7 @@
   "periods": {
     "month": {
       "driving": {
-        "value": 26.516,
+        "value": 26.503,
         "lo": 21.127,
         "hi": 33.88
       },
@@ -344,18 +357,18 @@
         "hi": 11.55
       },
       "consumption": {
-        "value": 17.107,
+        "value": 17.099,
         "lo": 13.63,
         "hi": 21.858
       },
       "standby": {
-        "value": 0.078,
+        "value": 0.081,
         "lo": 0.0,
         "hi": 0.477
       },
       "standby_coverage": 0.836,
       "estimated": null,
-      "unexplained": 1.896,
+      "unexplained": 1.906,
       "wallbox": {
         "lo": 12.4,
         "hi": 12.4
@@ -379,7 +392,7 @@
         "hi": null
       },
       "consumption": {
-        "value": 20.529,
+        "value": 20.528,
         "lo": 19.663,
         "hi": 22.244
       },
@@ -389,7 +402,7 @@
         "hi": 0.087
       },
       "standby_coverage": 0.963,
-      "estimated": 2.303,
+      "estimated": 2.262,
       "unexplained": 0.0,
       "wallbox": {
         "lo": null,
