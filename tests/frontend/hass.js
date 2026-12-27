@@ -313,6 +313,8 @@ export class Backend {
   #command(message) {
     const next = this.answers.shift();
     if (next && !next.lost) throw { code: next, message: "synthetic" };
+    const own = [undefined, this.options.vehicles[0].id].includes(message.vehicle);
+    if (!own && message.concerns) throw { code: "not_found", message: "synthetic" };
     const answer = this.store.command(message);
     if (answer.stored) this.publish();
     if (next?.lost) throw { code: next.code, message: "synthetic" };

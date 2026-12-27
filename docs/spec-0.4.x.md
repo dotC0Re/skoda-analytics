@@ -280,6 +280,10 @@ Found while building:
 | Topic | Approved text | Now | Reason |
 |---|---|---|---|
 | Fields of the answers (LOG-30.11) | All others unchanged | Every row, command and entry in question also has `unit` | Otherwise the page could not name a distance if a vehicle changed between km and mi |
+| `concerned` of an undo (LOG-30.5) | The kind of the command in `concerns` | The kind of the first command that is not an undo; new `redone` tells whether it took effect again | After undo, redo and undo the page called everything restored |
+| Mark "Undone" (LOG-36.4) | Every command without effect | New field `undone`; only undone ones | Joined splits and removed trips were called undone |
+| Leaving the page (LOG-31.10) | Closes the input | Not when Home Assistant takes the page away after minutes in the background and puts it back | A text was lost without a word |
+| Full note (LOG-31.11) | Nothing more can be entered | What is typed in front does not push out the end | The end of the note was lost |
 
 ## 8 Not in this stage
 
@@ -319,3 +323,20 @@ right. Changed:
 | Input could open again on a trip where it is not allowed | LOG-31.8 |
 | No time left beside a manual trip; two contents for the lower bar; trips already ticked | LOG-30.2, 31.3, 33.2 |
 | Consequences missing in the decisions | F-70, F-71, F-74 |
+
+After the implementation an independent reviewer examined the code on
+2026-12-27, with experiments and faults put into the page. Fixed, each with a
+test:
+
+| Finding | Result |
+|---|---|
+| Text and selection lost when Home Assistant took the page away for a while | LOG-31.10 |
+| "Undo" after a change of the vehicle went to the other one | LOG-31.4 |
+| Half a date was stored as none | LOG-31.12 |
+| Typing in a full note removed its end | LOG-31.11 |
+| Reading `info` and "Show more" forgotten when an input opened | LOG-31.9 |
+| A selection could still store after a new version | LOG-31.14 |
+| Focus lost after "Try again", "Save anyway" and "Discard"; the same result not announced twice | LOG-31.15 |
+| Trips could be ticked while the selection was being stored, or dropped out when a new day began | LOG-33.4 |
+| Restored entries, joined splits and removed trips named wrongly | LOG-36.4 |
+| Rules without a test that decides them | Section 5; faults put into the page are found |

@@ -1,6 +1,6 @@
 // The logbook of the stand-in for Home Assistant: it stores entries and answers
-// like the interface, as far as the page can tell. A simplification: it knows
-// one vehicle, and a trip is a range of whole kilometres.
+// like the interface, as far as the page can tell. A simplification: only its
+// first vehicle has entries, and a trip is a range of whole kilometres.
 
 const FIELD = {
   assign: "driver", hide: "hidden", restore: "hidden", note: "note", split: "split",
@@ -287,9 +287,11 @@ export class Store {
   }
 
   log(names = {}) {
-    const { on } = this.#state();
+    const { on, undone } = this.#state();
     return this.commands.toReversed().map((c) => {
       const { targets } = this.#root(c);
+      let [about, undos] = [this.#command(c.concerns), c.kind === "undo"];
+      while (about?.kind === "undo") [about, undos] = [this.#command(about.concerns), !undos];
       const km = targets.filter((t) => !t.item);
       const { charge: _, ...fields } = c.fields;
       return {
@@ -299,7 +301,8 @@ export class Store {
         user: names.user ?? "Test <i>user</i>",
         driver: c.driver,
         concerns: c.concerns,
-        concerned: c.concerns === null ? null : this.#command(c.concerns).kind,
+        concerned: about?.kind ?? null,
+        redone: c.kind === "undo" && !undos,
         fields,
         count: targets.length,
         distance: km.length ? km.reduce((s, t) => s + t.hi - t.lo, 0) : null,
@@ -307,6 +310,7 @@ export class Store {
         start: targets.length ? Math.min(...targets.map((t) => t.start)) : null,
         end: targets.length ? Math.max(...targets.map((t) => t.end)) : null,
         effective: on(c),
+        undone: undone.has(c.command),
         undo: this.#undoRefused(c) === null,
       };
     });

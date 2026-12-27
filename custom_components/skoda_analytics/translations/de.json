@@ -2180,6 +2180,7 @@
       "sessions": "Wallbox ohne Ladevorgang",
       "look": "Bitte ansehen",
       "no_trip": "Keine passende Fahrt",
+      "no_charge": "Kein passender Ladevorgang",
       "recorded": "Fahrt wurde aufgezeichnet",
       "drivers": "Fahrer",
       "inactive": "deaktiviert",

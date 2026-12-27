@@ -123,6 +123,7 @@ dt{color:var(--ink2)}dd{margin:0}
 .item+.acts,.item+.form,h2+.acts,.form+.acts{margin-top:12px}.reason{margin:2px 0 0;font-size:14px}
 .foot{position:sticky;bottom:0;z-index:4;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 16px calc(10px + var(--safe-area-inset-bottom,0px));background:var(--card);border-top:1px solid var(--grid);box-shadow:0 -2px 8px rgba(0,0,0,.15)}
 .foot[hidden]{display:none}.foot p{margin:0;flex:1 1 180px;max-height:25vh;overflow:auto;white-space:pre-line;overflow-wrap:anywhere}
+.voice{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .foot .acts{max-height:35vh;overflow:auto;padding:2px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 `;

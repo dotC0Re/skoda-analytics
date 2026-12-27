@@ -157,9 +157,22 @@ export const clean = (text) =>
     .replace(/(?!\n)[\p{Cc}\p{Cs}]/gu, "");
 export const cleanName = (text) => clean(text).replaceAll("\n", "").trim();
 
-/** The first characters of a text, counted like the server counts them. */
-export const cut = (text, most) =>
-  text.length <= most ? text : [...text].slice(0, most).join("");
+/**
+ * What stays of a text just typed or pasted up to `cursor`: of the new part as
+ * much as there is room for, and all of the text before (LOG-31.11). Characters
+ * are counted like the server counts them.
+ */
+export function fitted(before, after, cursor, most) {
+  if ([...after].length <= most) return { text: after, cursor };
+  const tail = after.slice(cursor);
+  const [old, typed] = [[...before], [...after.slice(0, cursor)]];
+  let same = 0;
+  while (same < typed.length && typed[same] === old[same]) same += 1;
+  same = Math.min(same, Math.max(0, old.length - [...tail].length));
+  const room = Math.max(0, most - same - [...tail].length);
+  const head = typed.slice(0, same + room).join("");
+  return { text: head + tail, cursor: head.length };
+}
 
 /** A number with a comma or point as decimal separator (LOG-31.12). */
 export function number(text) {

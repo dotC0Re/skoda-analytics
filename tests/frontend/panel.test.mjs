@@ -103,6 +103,13 @@ async function openTrip(page, i = -2) {
   await page.tap(trip.key);
   return trip;
 }
+/** Choose something in a select. */
+async function choose(page, id, value) {
+  const select = page.find(id);
+  select.value = value;
+  select.fire("change");
+  await settled();
+}
 const driver = (page) => page.backend.store.drivers.find((d) => d.active).driver;
 
 test("a tap stores the driver, with undo and redo", async () => {
@@ -219,7 +226,7 @@ test("an unclear answer: the same command until it is clear", async () => {
   for (const [code, says] of [
     ["timeout", "Takes too long"], ["paused", "Paused for backup"], ["no_writer", "Recording stopped"],
     ["not_loaded", "Integration not running"], ["unauthorized", "Administrators only"],
-    ["failed", "No data received"], [3, "No data received"], ["unheard_of", "No data received"],
+    ["failed", ""], [3, "No data received"], ["unheard_of", ""],
   ]) {
     const page = await open("trips");
     const trip = await openTrip(page);
@@ -227,7 +234,8 @@ test("an unclear answer: the same command until it is clear", async () => {
     page.type("note", "text");
     page.backend.answers = [{ code, lost: true }, code];
     await page.save();
-    assert.equal(page.bar(), `Not confirmed · ${says}`);
+    const bar = ["Not confirmed", says].filter(Boolean).join(" · ");
+    assert.equal(page.bar(), bar);
     assert.deepEqual(page.offers(), ["again", "discard"]);
     assert.equal(page.find("field-note").readOnly, true);
     await page.save();
@@ -240,7 +248,7 @@ test("an unclear answer: the same command until it is clear", async () => {
     assert.deepEqual(page.offers(), ["again", "discard"]);
     page.go("charges"); // it stays in another area
     await settled();
-    assert.equal(page.bar(), `Not confirmed · ${says}`);
+    assert.equal(page.bar(), bar);
     await page.tap("again");
     assert.equal(page.bar(), "Saved · Note: text");
     const ids = new Set(page.sent().map((m) => JSON.stringify(m)));
@@ -258,7 +266,8 @@ test("an unclear answer: the same command until it is clear", async () => {
   await page.tap("discard");
   assert.equal(page.all("form").length, 0);
   assert.equal(page.bar(), "");
-  assert.ok(page.root.text.includes("text")); // it was stored after all
+  assert.ok(page.all("text").some((p) => p.text === "text")); // it was stored after all
+  assert.equal(page.focus(), `note-${trip.key}`); // LOG-31.15
 });
 
 test("a refused entry keeps its input", async () => {
@@ -310,6 +319,21 @@ test("a conflict shows the present value and can be stored", async () => {
   assert.equal(page.bar(), "Saved · Note: mine, later");
   const notes = page.rows().find((r) => r.key === trip.key).notes;
   assert.deepEqual(notes, ["mine, later"]);
+  assert.equal(page.focus(), `note-${trip.key}`); // LOG-31.15
+  // refused, the input stays and has the focus
+  await page.tap(`note-${trip.key}`);
+  page.type("note", "more");
+  const second = page.rows().find((r) => r.key === trip.key);
+  elsewhere(page, "note", { targets: at(second, "note"), note: "theirs" });
+  await page.save();
+  page.backend.answers = ["not_allowed"];
+  await page.tap("anyway");
+  assert.equal(page.focus(), "field-note");
+  // given up, it cannot be stored from the bar any more
+  await page.save();
+  assert.deepEqual(page.offers(), ["anyway", "close"]);
+  await page.tap("cancel");
+  assert.equal(page.bar(), "");
   // a tap; and an undo that cannot be forced
   const present = page.rows().find((r) => r.key === trip.key);
   const anna = driver(page);
@@ -320,6 +344,147 @@ test("a conflict shows the present value and can be stored", async () => {
   await page.tap("undo");
   assert.equal(page.bar(), "Changed in the meantime");
   assert.deepEqual(page.offers(), ["close"]);
+  // after a new version nothing can be forced any more (LOG-31.14)
+  await page.tap(`driver-${trip.key}-${anna}`);
+  await page.tap(`driver-${trip.key}-none`);
+  elsewhere(page, "assign", {
+    targets: at(page.rows().find((r) => r.key === trip.key), "driver"), driver: anna,
+  });
+  await page.tap(`driver-${trip.key}-${anna}`);
+  assert.deepEqual(page.offers(), ["anyway", "close"]);
+  page.backend.options.version = "0.0.1";
+  page.hass.connection.dispatchEvent(new Event("ready"));
+  await settled();
+  assert.deepEqual(page.offers(), ["close"]);
+});
+
+test("the present value for every field", async () => {
+  // LOG-31.7
+  const page = await open("trips");
+  const trip = await openTrip(page);
+  const anna = driver(page);
+  const now = () => page.rows().find((r) => r.key === trip.key);
+  const other = page.backend.store.command({ command_id: "c", kind: "create_driver", name: "Cleo" });
+  for (const [kind, field, change, button, says] of [
+    ["assign", "driver", { driver: other.driver }, `driver-${trip.key}-${anna}`, "Cleo"],
+    ["assign", "driver", { driver: null }, `driver-${trip.key}-${anna}`, "No driver"],
+    ["hide", "hidden", {}, `hide-${trip.key}`, "Hidden"],
+  ]) {
+    elsewhere(page, kind, { targets: at(now(), field), ...change });
+    await page.tap(button);
+    assert.equal(page.bar(), `Changed in the meantime · ${says}`);
+    assert.ok(page.offers().includes("anyway"));
+  }
+  const drivers = await open("entries");
+  elsewhere(drivers, "rename_driver", { driver: anna, expected: drivers.backend.store.drivers[0].number, name: "Annabel" });
+  await drivers.tap(`active-${anna}`);
+  assert.equal(drivers.bar(), "Changed in the meantime · Annabel");
+});
+
+test("Home Assistant takes the page away for a while", async () => {
+  // LOG-31.10, LOG-33.4: it does so after some minutes in the background
+  const away = async (page, meanwhile = () => {}) => {
+    page.panel.isConnected = false;
+    page.panel.disconnectedCallback();
+    meanwhile();
+    await settled();
+    page.panel.isConnected = true;
+    page.panel.connectedCallback();
+    await settled();
+  };
+  const page = await open("trips");
+  const trip = await openTrip(page);
+  await page.tap(`note-${trip.key}`);
+  page.type("note", "half a sen");
+  await away(page);
+  assert.equal(page.text("note"), "half a sen");
+  await page.save();
+  assert.equal(page.bar(), "Saved · Note: half a sen");
+  await page.tap("select");
+  await page.tap(trip.key);
+  const before = page.loads();
+  await away(page);
+  assert.equal(page.bar(), "1 selected");
+  assert.ok(page.loads() > before);
+  // another version meanwhile: nothing can be stored any more (LOG-31.14)
+  await away(page, () => (page.backend.options.version = "0.0.1"));
+  assert.equal(page.bar(), "");
+  assert.ok(plain(page.all("banner")[0].text).startsWith("New version installed"));
+});
+
+test("what was left out while an input is open", async () => {
+  // LOG-31.9, LOG-31.14
+  const page = await open("trips", { pageDays: 3 });
+  const trip = await openTrip(page);
+  const days = () => page.all("day").length;
+  // further days were on their way when the input opened
+  const button = page.find("more");
+  button.fire("click");
+  await page.tap(`note-${trip.key}`);
+  assert.equal(days(), 3);
+  await page.tap("cancel");
+  assert.equal(days(), 6);
+  page.backend.publish();
+  await settled();
+  assert.equal(days(), 6); // as many as before
+  // so was the version after a restart
+  page.backend.options.version = "0.0.1";
+  page.hass.connection.dispatchEvent(new Event("ready"));
+  await page.tap(`note-${trip.key}`);
+  assert.equal(page.all("banner").length, 0);
+  await page.tap("cancel");
+  assert.ok(plain(page.all("banner")[0].text).startsWith("New version installed"));
+});
+
+test("two vehicles", async () => {
+  // LOG-31.3, LOG-31.4, LOG-31.10, LOG-33.4
+  const vehicles = [{ id: "car-a", label: "A" }, { id: "car-b", label: "B" }];
+  const page = await open("trips", { vehicles });
+  const trip = await openTrip(page);
+  const anna = driver(page);
+  await page.tap(`note-${trip.key}`);
+  page.type("note", "text");
+  await choose(page, "vehicle", "car-b");
+  assert.deepEqual([page.text("note"), page.find("vehicle").value], ["text", "car-a"]);
+  page.type("note", "");
+  await choose(page, "vehicle", "car-b");
+  assert.equal(page.all("form").length, 0);
+  await page.tap("select");
+  await choose(page, "vehicle", "car-a");
+  assert.equal(page.bar(), "");
+  if (!page.find(`note-${trip.key}`)) await page.tap(trip.key);
+  await page.tap(`driver-${trip.key}-${anna}`);
+  assert.ok(page.bar());
+  await choose(page, "vehicle", "car-b");
+  assert.equal(page.bar(), "");
+  // the answer comes when the other vehicle is shown: "Undo" still means the first
+  await choose(page, "vehicle", "car-a");
+  if (!page.find(`note-${trip.key}`)) await page.tap(trip.key);
+  page.find(`driver-${trip.key}-none`).fire("click");
+  await choose(page, "vehicle", "car-b");
+  assert.equal(page.bar(), "Saved · Driver: None");
+  await page.tap("undo");
+  assert.equal(page.bar(), "Undone");
+  assert.equal(page.sent().at(-1).vehicle, "car-a");
+});
+
+test("results are read out, the same one again too", async () => {
+  // LOG-31.15
+  const page = await open("trips");
+  const voice = page.all("voice")[0];
+  const read = async () => {
+    await new Promise((done) => setTimeout(done, 120));
+    return plain(voice.text);
+  };
+  assert.equal(voice.attributes.role, "status");
+  const trip = await openTrip(page);
+  for (const next of [trip, await openTrip(page, -3)]) {
+    await page.tap(`driver-${next.key}-${driver(page)}`);
+    assert.equal(voice.text, ""); // emptied, so that it changes in any case
+    assert.equal(await read(), "Saved · Driver: Anna <b>B.</b> & Co");
+  }
+  await page.tap("close");
+  assert.equal(await read(), "");
 });
 
 test("a trip that changed under an input", async () => {
@@ -362,6 +527,17 @@ test("a trip that changed under an input", async () => {
   elsewhere(page, "split", { targets: at(now, "split"), at: now.places.lo + 1, time: null });
   await page.save();
   assert.equal(page.bar(), "No longer available: again");
+  // the answer comes when another area is shown
+  const left = page.rows().find((r) => r.key === trip.key);
+  await page.tap(`note-${left.key}`);
+  page.type("note", "elsewhere");
+  once(() => {});
+  page.all("form")[0].fire("submit");
+  page.go("charges");
+  await settled();
+  assert.equal(page.bar(), "Changed, please check: elsewhere");
+  page.go("trips");
+  await settled();
   // a tap without an input
   const part = page.rows().find((r) => r.key === trip.key);
   once(() => {});
@@ -438,6 +614,40 @@ test("a selection over all pages, up to the limit", async () => {
   assert.ok(page.find("select") && !page.find("select-all"));
 });
 
+test("the selection on its way", async () => {
+  // LOG-31.2, LOG-33.4, LOG-33.7
+  const page = await open("trips", { pageDays: 6 });
+  await page.tap("select");
+  const keys = page.root.querySelectorAll("[role=checkbox]").map((b) => b.dataset.id);
+  const [one, two] = [keys.at(-1), keys.at(-2)];
+  await page.tap(one);
+  // a new day moves the oldest one to the next page
+  page.backend.options.pageDays = 5;
+  page.backend.publish();
+  await settled();
+  assert.equal(page.bar(), "1 selected");
+  page.find("select-hide").fire("click");
+  assert.equal(page.find("select-none").attributes["aria-disabled"], "true");
+  page.find(two).fire("click"); // too late for this entry
+  page.find("select-all").fire("click");
+  assert.equal(page.find(two).attributes["aria-checked"], "false");
+  await settled();
+  assert.equal(page.bar(), "Saved · Hidden · 1 trip");
+  assert.equal(page.sent()[0].targets.length, 1);
+  assert.ok(page.find("more"));
+  page.find("undo").fire("click");
+  assert.equal(page.find("undo").attributes["aria-disabled"], "true");
+  await settled();
+  // "All" is given up if the other pages cannot be read
+  await page.tap("select");
+  page.backend.failure = "timeout";
+  await page.tap("select-all");
+  page.backend.failure = null;
+  page.backend.publish();
+  await settled();
+  assert.equal(page.bar(), "0 selected");
+});
+
 test("a selection keeps up with changes", async () => {
   // LOG-33.4 to LOG-33.6
   const page = await open("trips");
@@ -486,11 +696,52 @@ test("the list of all entries", async () => {
   await page.tap("more");
   assert.equal(shown(), 6);
   assert.ok(read(page).at(-1).cursor);
-  page.backend.revision += 1; // published before the page has heard of it
+  // published between two pages, before the page has heard of it: once more
+  const { call } = page.backend;
+  page.backend.call = function (message) {
+    if (message.cursor) {
+      this.revision += 1;
+      this.call = call;
+    }
+    return call.call(this, message);
+  };
+  const before = read(page).length;
   await page.tap("more");
   assert.equal(shown(), Math.min(9, all));
+  assert.equal(read(page).length, before + 2 + Math.ceil(Math.min(9, all) / 3));
   const revisions = new Set(read(page).slice(-2).map((c) => c.revision));
   assert.deepEqual([...revisions], [String(page.backend.revision)]);
+});
+
+test("undone and restored in the list", async () => {
+  // LOG-36.1, LOG-36.4, LOG-32.3
+  const page = await open("trips");
+  const areas = page.root.querySelectorAll("nav button").map((b) => b.dataset.id.slice(5));
+  assert.deepEqual(areas, ["overview", "trips", "charges", "vehicle", "entries", "quality"]);
+  const trip = await openTrip(page);
+  await page.tap(`driver-${trip.key}-${driver(page)}`);
+  await page.tap("undo");
+  await page.tap("undo");
+  await page.tap("undo");
+  await page.tap("area-entries");
+  const lines = () => page.all("item")
+    .filter((e) => /^entry-/.test(e.attributes["data-row"]))
+    .map((e) => plain(e.all("b")[0].text));
+  assert.deepEqual(lines().slice(0, 3), ["Undone: Driver", "Restored: Driver", "Undone: Driver"]);
+  const [last] = page.backend.store.log();
+  await page.tap(`undo-${last.command}`);
+  assert.equal(page.bar(), "Restored");
+  // why an undo was refused stands at its entry
+  page.backend.answers = ["overlap"];
+  const [now] = page.backend.store.log();
+  await page.tap(`undo-${now.command}`);
+  const at = page.root.querySelector(`[data-row="entry-${now.command}"]`);
+  assert.deepEqual(at.all("problem").map((p) => plain(p.text)), ["Overlaps another entry"]);
+  // without a driver the trips lead here
+  for (const d of page.backend.store.drivers) d.active = false;
+  await page.tap("area-trips"); // the trip is still open
+  await page.tap(`drivers-${trip.key}`);
+  assert.ok(page.root.text.includes("All entries"));
 });
 
 test("versions of files, program and configuration", async () => {
@@ -531,10 +782,54 @@ test("the focus after an entry", async () => {
   await page.tap(`driver-${trip.key}-${driver(page)}`);
   assert.equal(page.find(trip.key), null);
   assert.equal(page.focus(), next);
-  assert.equal(page.root.all("foot")[0].children[0].attributes.role, "status");
-  // nothing left: the heading of the area
+  // an entry whose button is gone: its row
   const none = await open("entries");
   const [marked] = none.backend.store.commands.filter((c) => c.kind === "note");
   await none.tap(`undo-${marked.command}`);
   assert.equal(none.root.activeElement.dataset.row, `entry-${marked.command}`);
+  // no row left: the heading of the area
+  const former = page.backend.store.drivers.find((d) => !d.active).driver;
+  await choose(page, "filter-driver", former);
+  const [last] = page.root.querySelectorAll("[data-row]").map((r) => r.dataset.row);
+  await page.tap(last);
+  await page.tap(`driver-${last}-${driver(page)}`);
+  assert.equal(page.root.querySelectorAll("[data-row]").length, 0);
+  assert.equal(page.root.activeElement, page.all("area")[0]);
+});
+
+test("an event on its way", async () => {
+  // LOG-31.2, LOG-31.10, LOG-31.13, LOG-31.14
+  const page = await open("vehicle");
+  await page.tap("marker-new");
+  const [form] = page.all("form");
+  const kind = page.find("field-marker");
+  page.backend.answers = [{ code: "timeout", lost: true }];
+  await page.save(); // as it was offered, so nothing is changed
+  assert.equal(kind.disabled, true);
+  form.fire("keydown", { key: "Escape" });
+  await page.tap("cancel");
+  assert.equal(page.all("form").length, 1);
+  await page.tap("discard");
+  assert.equal(page.all("form").length, 0);
+  // times are those of Home Assistant, not of this device
+  await page.tap("marker-new");
+  page.type("at", "2031-05-01T10:00");
+  await page.save();
+  assert.equal(page.sent().at(-1).at, Date.UTC(2031, 4, 1, 8) * 1000);
+  assert.deepEqual(page.offers(), ["undo", "close"]);
+  // a new version meanwhile: nothing to undo from here
+  page.backend.options.version = "0.0.1";
+  page.hass.connection.dispatchEvent(new Event("ready"));
+  await settled();
+  assert.deepEqual(page.offers(), ["close"]);
+});
+
+test("the switch for sessions without a charge", async () => {
+  // LOG-35.4
+  const page = await open("charges");
+  const asks = () => page.backend.calls.findLast((c) => /(logbook|entries)$/.test(c.type));
+  assert.equal(asks().sessions, undefined);
+  await page.tap("filter-sessions");
+  assert.equal(asks().sessions, true);
+  assert.equal(page.find("filter-sessions").attributes["aria-checked"], "true");
 });

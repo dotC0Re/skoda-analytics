@@ -8,7 +8,7 @@ import {
   clean,
   cleanName,
   commandId,
-  cut,
+  fitted,
   Entering,
   number,
   whole,
@@ -185,10 +185,18 @@ test("texts as the server accepts them", () => {
     assert.equal(clean(text), wanted, JSON.stringify(text));
   }
   assert.equal(cleanName(" \tA\nnna \u00a0"), "Anna");
-  assert.equal(cut("abc", 3), "abc");
-  assert.equal(cut("abcd", 3), "abc");
-  assert.equal(cut("🚗🚗🚗", 3), "🚗🚗🚗"); // six units, three characters
-  assert.equal(cut("🚗🚗🚗🚗", 3), "🚗🚗🚗");
+  // `|` is the cursor; what does not fit is refused, the text before stays
+  for (const [before, after, wanted] of [
+    ["ab", "abc|", "abc|"], ["abc", "abcd|", "abc|"], ["abc", "X|abc", "|abc"],
+    ["abc", "aX|bc", "a|bc"], ["aaa", "aa|aa", "a|aa"], ["ab", "aXY|b", "aX|b"],
+    ["abc", "aXYZ|c", "aX|c"], ["", "abcd|", "abc|"], ["abc", "WXYZ|", "WXY|"],
+    ["🚗🚗", "🚗🚗🚗|", "🚗🚗🚗|"], ["🚗🚗🚗", "🚗X|🚗🚗", "🚗|🚗🚗"],
+  ]) {
+    const cursor = after.indexOf("|");
+    const kept = fitted(before, after.replace("|", ""), cursor, 3);
+    const shown = `${kept.text.slice(0, kept.cursor)}|${kept.text.slice(kept.cursor)}`;
+    assert.equal(shown, wanted, `${before} ${after}`);
+  }
 });
 
 test("numbers with a comma or a point", () => {

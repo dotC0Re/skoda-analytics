@@ -1117,7 +1117,9 @@ async def test_entries_and_what_is_left_of_them(book: Book) -> None:
     big = await book.do("assign", driver=driver, targets=all_rows)
     one = await book.do("note", note="x", targets=await book.on("note", many - 1))
     undone = await book.do("undo", concerns=one["command"])
-    await book.do("undo", concerns=undone["command"])
+    again = await book.do("undo", concerns=undone["command"])
+    third = await book.do("undo", concerns=again["command"])
+    await book.do("undo", concerns=third["command"])
     made = await book.do("marker", marker="software", at=START)
     fields = {"concerns": made["command"], "expected": made["command"]}
     await book.do("change_marker", **fields, marker="workshop", at=START)
@@ -1137,6 +1139,9 @@ async def test_entries_and_what_is_left_of_them(book: Book) -> None:
     shown = [
         (c["kind"], c["concerned"], {k: c[k] for k in extent}) for c in commands_
     ]  # fmt: skip
+    # an undo of an undo restores, and so on
+    assert [c["redone"] for c in commands_[2:7]] == [True, False, True, False, False]
+    assert [c["undone"] for c in commands_[2:7]] == [False, True, False, True, False]
     nothing = {"count": 0, "distance": None, "unit": None, "start": None, "end": None}
     whole = {
         "count": many,
@@ -1147,11 +1152,11 @@ async def test_entries_and_what_is_left_of_them(book: Book) -> None:
     }
     assert shown == [
         ("change_marker", "marker", nothing), ("marker", None, nothing),
-        ("undo", "undo", extent), ("undo", "note", extent), ("note", None, extent),
+        *[("undo", "note", extent)] * 4, ("note", None, extent),
         ("assign", None, whole),
     ]  # fmt: skip
     assert not any("targets" in c for c in commands_)
-    assert commands_[4]["fields"] == {"note": "x"}
+    assert commands_[6]["fields"] == {"note": "x"}
 
     # Two of them vanish: only these are named, and nothing is offered that
     # would take the driver from the others.

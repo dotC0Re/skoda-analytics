@@ -126,6 +126,9 @@ export class Node {
   scrollIntoView() {
     Node.shown = this;
   }
+  setSelectionRange(from) {
+    this.selectionEnd = from;
+  }
   focus() {
     Node.active = this;
   }

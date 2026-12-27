@@ -2,7 +2,7 @@
 // it comes and which command it becomes. Limits come from the API (D-84).
 
 import { h } from "./dom.js";
-import { clean, cleanName, cut, number, whole } from "./entering.js";
+import { clean, cleanName, fitted, number, whole } from "./entering.js";
 import { moment } from "./parts.js";
 import { selectable } from "./selection.js";
 import { resolve, toText } from "./times.js";
@@ -214,13 +214,16 @@ class Form {
   locked = false;
   #controls = {};
   #initial = {};
+  #last = {}; // the texts before the present key
   #spec;
+  #incomplete;
 
   constructor(c, kind, item, spec, actions) {
     this.kind = kind;
     this.item = item;
     this.id = formId(kind, item);
     this.#spec = spec;
+    this.#incomplete = c.t("entry.time");
     const id = (name) => `${this.id}-${name}`;
     this.preview = h("p", { class: "sub", "aria-live": "polite" });
     this.warning = h("p", { class: "problem", role: "alert" });
@@ -228,6 +231,7 @@ class Form {
       const control = this.#control(field, id(field.name));
       this.#controls[field.name] = control;
       this.#initial[field.name] = field.value;
+      this.#last[field.name] = field.value;
       return h(
         "div",
         { class: "field" },
@@ -257,7 +261,7 @@ class Form {
           actions.save();
         },
         onkeydown: (event) => {
-          if (event.key === "Escape" && !this.changed && !this.locked) actions.cancel();
+          if (event.key === "Escape" && !this.changed) actions.cancel();
         },
       },
       spec.above ?? [],
@@ -270,7 +274,13 @@ class Form {
   }
 
   #control(field, id) {
-    const common = { id, "data-id": `field-${field.name}`, oninput: () => this.#input(field) };
+    const common = {
+      id,
+      "data-id": `field-${field.name}`,
+      // while a character is being composed, its text is not final
+      oninput: (event) => event.isComposing || this.#input(field),
+      oncompositionend: () => this.#input(field),
+    };
     if (field.hint) common["aria-describedby"] = `${id}-hint`;
     let control;
     if (field.type === "choice") {
@@ -295,9 +305,14 @@ class Form {
   #input(field) {
     const control = this.#controls[field.name];
     if (field.most) {
-      const text = cut(control.value, field.most);
-      if (text !== control.value) control.value = text;
+      const { value, selectionEnd } = control;
+      const kept = fitted(this.#last[field.name], value, selectionEnd ?? value.length, field.most);
+      if (kept.text !== value) {
+        control.value = kept.text;
+        control.setSelectionRange(kept.cursor, kept.cursor);
+      }
     }
+    this.#last[field.name] = control.value;
     this.warn("");
     this.#update();
   }
@@ -315,19 +330,27 @@ class Form {
   /** Put back the text of an input that was open on the row before (31.8). */
   set values(values) {
     for (const [name, control] of Object.entries(this.#controls)) {
-      if (values[name] !== undefined) control.value = values[name];
+      if (values[name] === undefined) continue;
+      control.value = this.#last[name] = values[name];
     }
     this.#update();
   }
 
+  /** A field with half a date or time; its value is empty then. */
+  get #half() {
+    return Object.keys(this.#controls).find((name) => this.#controls[name].validity?.badInput);
+  }
+
   get changed() {
     const values = this.values;
-    return Object.keys(values).some((name) => values[name] !== this.#initial[name]);
+    const differs = Object.keys(values).some((name) => values[name] !== this.#initial[name]);
+    return differs || this.#half !== undefined;
   }
 
   /** The command, or null after saying what is wrong. */
   read() {
     try {
+      if (this.#half) throw new Problem(this.#half, this.#incomplete);
       return this.#spec.read(this.values);
     } catch (problem) {
       if (!(problem instanceof Problem)) throw problem;

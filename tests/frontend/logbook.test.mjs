@@ -206,6 +206,14 @@ test("the input of a note", async () => {
   input.value = "🚗".repeat(501);
   input.fire("input");
   assert.equal([...input.value].length, 500);
+  // in a full note a key stroke in front takes nothing away
+  const full = await form("note", { ...TRIP, notes: ["b".repeat(500)] });
+  const [text] = full.made.element.all("textarea");
+  Object.assign(text, { value: `a${"b".repeat(500)}`, selectionEnd: 1 });
+  text.fire("input", { isComposing: true });
+  assert.equal(text.value.length, 501); // not before the character is final
+  text.fire("compositionend");
+  assert.deepEqual([text.value, text.selectionEnd], ["b".repeat(500), 0]);
   assert.equal((await form("note", { ...TRIP, class: "unallocated" })).made, null);
 });
 
@@ -239,6 +247,14 @@ test("the input for splitting", async () => {
     const found = set({ ...whole, time });
     assert.equal(found.time ?? found, wanted, time);
   }
+  // half a time has no value, but was meant
+  const half = await form("split", trip);
+  const time = half.made.element.all("input")[1];
+  assert.ok(!half.made.changed);
+  time.validity = { badInput: true };
+  assert.ok(half.made.changed);
+  assert.equal(half.set(whole), "Enter date and time");
+  assert.equal(time.attributes["aria-invalid"], "true");
   assert.equal((await form("split", { ...trip, places: null })).made, null);
 });
 
@@ -302,6 +318,7 @@ test("the inputs of an event and a driver", async () => {
   assert.deepEqual(set({ marker: "workshop", at: "2031-05-01T10:00", note: "x" }), {
     kind: "marker", marker: "workshop", at: Date.UTC(2031, 4, 1, 8) * 1000, note: "x",
   });
+  assert.equal(set({ note: "a\tb" }).note, "a b");
   assert.equal(said(), "");
   assert.deepEqual(texts(made.element.all("option")), [
     "Summer tyres", "Winter tyres", "Software update", "Workshop",
@@ -309,6 +326,10 @@ test("the inputs of an event and a driver", async () => {
   const old = { command: 4, number: 6, marker: "tyres_winter", at: NOW - 1, note: "" };
   const change = await form("marker", old, { markers: [old] });
   assert.equal(change.said(), "");
+  const software = { ...old, marker: "software" };
+  const first = await form("marker", software, { markers: [software] });
+  first.set({ marker: "tyres_summer" });
+  assert.equal(first.said(), tyres);
   assert.deepEqual(change.set({ note: "y" }), {
     kind: "change_marker", concerns: 4, expected: 6, marker: "tyres_winter", at: NOW - 1, note: "y",
   }); // its seconds stay
@@ -408,7 +429,8 @@ const DAY = 86_400_000_000;
 const ENTRY = {
   command: 5, kind: "hide", at: 40 * DAY, user: "Test", driver: null, concerns: null,
   concerned: null, fields: {}, count: 1, distance: 12, unit: "km", start: 30 * DAY,
-  end: 30 * DAY + MIN, effective: true, undo: true,
+  end: 30 * DAY + MIN, redone: false,
+  effective: true, undone: false, undo: true,
 };
 const NONE = { orphaned: [], superseded: [], unused: [], mixed: [] };
 const log = (c, commands, attention = NONE) =>
@@ -435,7 +457,7 @@ test("every kind of entry in words", async () => {
     [{ kind: "change_marker", fields: { marker: "workshop", at: 0, note: "" } }, "Event changed: Workshop · Jan 1, 1970"],
     [{ kind: "remove_marker", concerned: "marker" }, "Event removed"],
     [{ kind: "undo", concerned: "assign" }, "Undone: Driver"],
-    [{ kind: "undo", concerned: "undo" }, "Restored"],
+    [{ kind: "undo", concerned: "assign", redone: true }, "Restored: Driver"],
   ]) {
     const found = log(c, [{ ...ENTRY, ...changes }]);
     assert.equal(plain(found.all("item").at(-1).all("b")[0].text), wanted);
@@ -456,7 +478,9 @@ test("which entries can be undone, and for what they were", async () => {
   );
   assert.ok(plain(last({ count: 3, end: 32 * DAY }).text).includes("3 trips · Jan 31, 1970 – Feb 2, 1970 · 12 km"));
   assert.ok(!last({}).text.includes("trip"));
-  assert.deepEqual(texts(last({ effective: false, undo: false }).all("tag")), ["Undone"]);
+  assert.deepEqual(texts(last({ effective: false, undone: true, undo: false }).all("tag")), ["Undone"]);
+  // joined or removed again is not undone
+  assert.equal(last({ effective: false }).all("tag").length, 0);
   assert.deepEqual(buttons(last({ undo: false })), []);
   press(last({ command: 6 }), "Undo");
   assert.deepEqual(undone, [6]);
@@ -475,7 +499,7 @@ test("what needs a look", async () => {
   assert.ok(log(c, []).text.includes("No entries"));
   const receipt = { ...ENTRY, kind: "receipt", fields: { kwh: 4 }, distance: null, unit: null, undo: false };
   const found = log(c, [], {
-    orphaned: [{ ...ENTRY, count: 1, of: 3, undo: false }, { ...ENTRY, of: 1 }],
+    orphaned: [{ ...ENTRY, count: 1, of: 3, undo: false }, { ...ENTRY, of: 1 }, { ...receipt, of: 1 }],
     superseded: [{ ...ENTRY, kind: "manual_trip", fields: { lo: 0, hi: 12 } }],
     unused: ["conflict", "not_counted", "several"].map((reason) => ({ ...receipt, reason })),
     mixed: [{ ...TRIP, driver_state: "mixed" }],
@@ -483,10 +507,10 @@ test("what needs a look", async () => {
   assert.deepEqual(heads(found), ["Needs a look", "Drivers", "All entries"]);
   const items = found.all("card")[0].all("item");
   assert.deepEqual(items.map((x) => plain(x.all("reason")[0].text)), [
-    "No matching trip", "No matching trip", "Trip was recorded", "Contradicts the battery level",
+    "No matching trip", "No matching trip", "No matching charge", "Trip was recorded", "Contradicts the battery level",
     "Recorded charges used", "Several for one charge", "Several drivers",
   ]);
-  assert.deepEqual(items.map((x) => buttons(x).length), [0, 1, 1, 0, 0, 0, 0]);
+  assert.deepEqual(items.map((x) => buttons(x).length), [0, 1, 0, 1, 0, 0, 0, 0]);
   assert.ok(items[0].text.includes("1 of 3 trips") && !items[1].text.includes(" of "));
   assert.equal(plain(items.at(-1).all("b")[0].text), "Jan 1, 1970, 01:00 AM");
 });

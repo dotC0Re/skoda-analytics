@@ -2180,6 +2180,7 @@
       "sessions": "Wallbox without charge",
       "look": "Needs a look",
       "no_trip": "No matching trip",
+      "no_charge": "No matching charge",
       "recorded": "Trip was recorded",
       "drivers": "Drivers",
       "inactive": "inactive",

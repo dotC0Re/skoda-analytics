@@ -9,9 +9,8 @@ const date = (c, at) =>
   c.f.day(c.f.iso(at), { day: "numeric", month: "short", year: "numeric" });
 
 /** What was entered, in words: from a stored command or from one just sent. */
-export function described(c, { kind, driver, fields, concerned }) {
-  if (concerned === "undo") return c.t("entry.redone");
-  const named = c.tv("entry_kind", kind);
+export function described(c, { kind, driver, fields, concerned, redone }) {
+  const named = redone ? c.t("entry.redone") : c.tv("entry_kind", kind);
   const { note: text, kwh, to, marker, at, lo, hi } = fields;
   const detail = {
     assign: () => (driver === null ? c.t("entry.none") : c.driverName(driver)),
@@ -72,7 +71,8 @@ const sub = (text) => (text ? note(text) : null);
 
 function attention(c, found) {
   const reasons = {
-    orphaned: () => c.t("entry.no_trip"),
+    orphaned: ({ kind }) =>
+      c.t(["receipt", "link"].includes(kind) ? "entry.no_charge" : "entry.no_trip"),
     superseded: () => c.t("entry.recorded"),
     unused: (entry) => c.tv("receipt", entry.reason),
   };
@@ -159,7 +159,7 @@ function command(c, entry) {
       h("b", {}, described(c, unitOf(entry))),
       sub(concerning(c, entry)),
       sub([moment(c, entry.at), entry.user].filter(Boolean).join(" · ")),
-      entry.effective ? null : h("span", { class: "tags" }, tag(c.t("entry.undone"))),
+      entry.undone ? h("span", { class: "tags" }, tag(c.t("entry.undone"))) : null,
       refused ? h("p", { class: "problem" }, refused) : null,
     ],
     undoing(c, entry, "undo"),

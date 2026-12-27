@@ -67,7 +67,9 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #from = null; // the button an entry was made with
   #filter = { ...NO_FILTER };
   #form = null;
-  #missed = null; // { load, info } while an input is open
+  #missed = false; // a loading left out while an input is open
+  #infoDue = false; // `info` is to be read with the next loading
+  #extra = 0; // further pages asked for
   #loading = false;
   #reopen = null; // an input to open again after loading (LOG-31.8)
   #selection = null;
@@ -78,10 +80,12 @@ class SkodaAnalyticsPanel extends HTMLElement {
     () => this.#onEntering(),
   );
   #page = h("div", { class: "page" });
-  #status = h("p", { role: "status" });
+  #status = h("p");
   #buttons = h("div", { class: "acts" });
   #foot = h("div", { class: "foot", hidden: true }, this.#status, this.#buttons);
-  #root = h("div", {}, this.#page, this.#foot);
+  #voice = h("p", { class: "voice", role: "status" }); // reads the bar out
+  #said = null; // the answer and the text read out last
+  #root = h("div", {}, this.#voice, this.#page, this.#foot);
   #resize = new ResizeObserver(() => this.#measure());
   #onReady = () => this.#start();
 
@@ -149,8 +153,10 @@ class SkodaAnalyticsPanel extends HTMLElement {
     this.#showTip(null);
     this.#hass?.connection.removeEventListener("ready", this.#onReady);
     this.#stop();
-    this.#leave();
+    // Home Assistant removes the page after some minutes in the background and
+    // puts it back later: an input and a selection stay (LOG-31.10).
     this.#run += 1;
+    this.#loading = false;
   }
 
   // -- connection -----------------------------------------------------------
@@ -223,13 +229,17 @@ class SkodaAnalyticsPanel extends HTMLElement {
     return request;
   }
 
-  /** The visible area with as many pages as wanted, all of one revision. */
-  async #fetch(area, request, wanted) {
+  /**
+   * The visible area with as many pages as wanted, all of one revision, and at
+   * least up to the day `until`: a new day moves the others (LOG-33.4).
+   */
+  async #fetch(area, request, wanted, until) {
     const name = COMMANDS[area] ?? area;
     for (let attempt = 1; ; attempt += 1) {
       try {
         const pages = [await this.#call(name, request)];
-        while (pages.length < wanted && pages.at(-1).cursor) {
+        const reached = () => (pages.at(-1).days?.at(-1)?.date ?? "") <= until;
+        while (pages.at(-1).cursor && (pages.length < wanted || !reached())) {
           const { revision, cursor } = pages.at(-1);
           pages.push(await this.#call(name, { ...request, revision, cursor }));
         }
@@ -242,8 +252,10 @@ class SkodaAnalyticsPanel extends HTMLElement {
 
   async #load(info = false, extra = 0) {
     if (!this.#hass || !this.isConnected) return;
+    this.#infoDue ||= info || !this.#info;
+    this.#extra = Math.max(this.#extra, extra);
     if (this.#form) {
-      this.#missed = { load: true, info: info || Boolean(this.#missed?.info) };
+      this.#missed = true;
       return;
     }
     this.#run += 1;
@@ -252,10 +264,11 @@ class SkodaAnalyticsPanel extends HTMLElement {
     const area = this.#area;
     this.#render();
     try {
-      if (info || !this.#info) {
+      if (this.#infoDue) {
         const found = await this.#call("info");
         if (run !== this.#run) return;
         this.#info = found;
+        this.#infoDue = false;
         this.#live = found.live;
       }
       const ids = this.#info.vehicles.map((v) => v.id);
@@ -269,18 +282,20 @@ class SkodaAnalyticsPanel extends HTMLElement {
       }
       const request = this.#request();
       const id = JSON.stringify([area, request]);
-      const loaded = id === this.#shown && this.#pages ? this.#pages.length : 1;
-      const more = this.#taking === null ? extra : Infinity;
-      const wanted = PAGED.includes(area) ? loaded + more : 1;
+      const same = id === this.#shown && this.#pages;
+      const some = same && PAGED.includes(area) ? same.length + this.#extra : 1;
+      const wanted = this.#taking === null ? some : Infinity;
+      const until = (same && same.at(-1).days?.at(-1)?.date) || "9999";
       const second = BESIDE[area];
       const [pages, beside] = await Promise.all([
-        this.#fetch(area, request, wanted),
+        this.#fetch(area, request, wanted, until),
         second
           ? this.#call(second, second === "markers" ? { vehicle: this.#vehicle } : {})
           : {},
       ]);
       if (run !== this.#run) return;
       this.#loading = false;
+      this.#extra = 0;
       this.#pages = pages; // in one step
       this.#beside = beside;
       this.#shown = id;
@@ -297,6 +312,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #fail(error) {
     this.#loading = false;
     this.#taking = null;
+    this.#extra = 0;
     this.#error = error?.code || "unknown";
     this.#waiting = WAITING.includes(this.#error);
     if (this.#error === "unauthorized") this.#pages = null;
@@ -310,6 +326,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
   }
 
   #afterLoading() {
+    if (this.#outdated) this.#endSelection(); // nothing can be entered (LOG-31.14)
     if (this.#selection && this.#pages) {
       this.#selection.refresh(this.#rows);
       if (this.#taking !== null) this.#selection.take(this.#rows, this.#taking);
@@ -326,11 +343,16 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #leave() {
     this.#pages = null;
     this.#form = null;
-    this.#missed = null;
+    this.#missed = false;
     this.#reopen = null;
     this.#endSelection();
     this.#message = null;
     if (!this.#entering.busy) this.#entering.close();
+  }
+
+  /** Whether the selected trips are on their way: no other ones then. */
+  get #storingSelection() {
+    return this.#entering.busy && this.#entering.running.about.selection === this.#selection;
   }
 
   #endSelection() {
@@ -352,11 +374,14 @@ class SkodaAnalyticsPanel extends HTMLElement {
 
   /** Close the input and make up for what it held back. */
   #close() {
-    if (!this.#form) return;
+    const form = this.#form;
+    if (!form) return;
     const missed = this.#missed;
     this.#form = null;
-    this.#missed = null;
-    if (missed?.load) this.#load(missed.info);
+    this.#missed = false;
+    // "Save anyway" would store what was just given up
+    if (this.#entering.result?.about.form === form) this.#entering.close();
+    if (missed) this.#load();
     else this.#render();
   }
 
@@ -368,7 +393,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
     });
     if (!form) return false;
     if (values) form.values = values;
-    this.#missed = this.#loading ? { load: true, info: !this.#info } : null;
+    this.#missed = this.#loading;
     if (this.#loading) this.#run += 1;
     this.#loading = false;
     this.#form = form;
@@ -378,6 +403,11 @@ class SkodaAnalyticsPanel extends HTMLElement {
     form.element.scrollIntoView({ block: "center" });
     form.focus();
     return true;
+  }
+
+  #endForm() {
+    this.#form = null;
+    this.#missed = false;
   }
 
   #cancel() {
@@ -392,13 +422,13 @@ class SkodaAnalyticsPanel extends HTMLElement {
   }
 
   /** The input of a changed row again, with its text (LOG-31.8). */
-  #again({ area, kind, item, values, text }) {
+  #again({ area, vehicle, kind, item, values, text }) {
     const same = (row) =>
       item.type
         ? JSON.stringify([row.type, row.start, row.end]) ===
           JSON.stringify([item.type, item.start, item.end])
         : sameRow(row) === sameRow(item);
-    const here = area === this.#area;
+    const here = area === this.#area && vehicle === this.#vehicle;
     const found = here ? this.#rows.find(same) : undefined;
     const there = found && (!kind || this.#edit(kind, found, values));
     const says = this.#t(there || !here ? "entry.check" : "entry.gone");
@@ -429,7 +459,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
     const selection = about.selection === this.#selection ? this.#selection : null;
     if (state === "stored") {
       if (selection) this.#endSelection();
-      if (form) this.#form = this.#missed = null;
+      if (form) this.#endForm();
       this.#load();
       return;
     }
@@ -442,9 +472,10 @@ class SkodaAnalyticsPanel extends HTMLElement {
     }
     if (state === "outdated") {
       const item = about.form?.item ?? about.item;
-      if (form) this.#form = this.#missed = null;
+      if (form) this.#endForm();
       this.#reopen = item && {
         area: about.area,
+        vehicle: message.vehicle ?? this.#vehicle,
         kind: form?.kind,
         item,
         values: form?.values,
@@ -478,14 +509,14 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #discard() {
     const { form } = this.#entering.running.about;
     if (!this.#entering.discard()) return;
-    if (form && form === this.#form) this.#form = this.#missed = null;
+    if (form && form === this.#form) this.#endForm();
     this.#load();
   }
 
   /** `entry` is a command of the log or the one just stored (LOG-31.4). */
-  #undo(entry) {
-    const redone = entry.kind === "undo" && entry.concerned !== "undo";
-    this.#store({ kind: "undo", concerns: entry.command }, { redone });
+  #undo({ command, kind, redone, vehicle = this.#vehicle }) {
+    const again = kind === "undo" && !redone;
+    this.#store({ kind: "undo", concerns: command, vehicle }, { redone: again });
   }
 
   // -- the lower bar ----------------------------------------------------------
@@ -507,7 +538,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
     if (message.kind === "undo") return t(about.redone ? "entry.redone" : "entry.undone");
     const { kind, driver = null } = message;
     const fields = { ...message, unit: about.form?.item?.unit };
-    const many = message.targets?.length > 1;
+    const many = about.selection || message.targets?.length > 1;
     return [
       t("entry.saved"),
       OF_DRIVERS.includes(kind)
@@ -534,13 +565,14 @@ class SkodaAnalyticsPanel extends HTMLElement {
 
   #bar(c) {
     const e = this.#entering;
-    const button = (id, key, onclick) =>
+    const button = (id, key, onclick, stores = false) =>
       h(
         "button",
         {
           class: "act",
           "data-id": id,
           "aria-disabled": e.running?.waiting ? "true" : null,
+          "data-stores": stores,
           onclick: () => {
             if (!e.running?.waiting) onclick();
           },
@@ -549,9 +581,12 @@ class SkodaAnalyticsPanel extends HTMLElement {
       );
     if (e.unclear) {
       const { code } = e.running;
-      const known = [...WAITING, "unauthorized"].includes(code) ? code : "unknown";
+      const known = [...WAITING, "unauthorized"].includes(code);
+      // Only a lost connection has no code of its own.
+      const lost = typeof code !== "string";
+      const reason = known || lost ? c.tv("error", known ? code : "unknown") : "";
       return {
-        text: `${c.t("entry.unclear")} · ${c.tv("error", known)}`,
+        text: [c.t("entry.unclear"), reason].filter(Boolean).join(" · "),
         buttons: [
           button("again", "entry.try_again", () =>
             e.again().then((result) => this.#settle(result)),
@@ -568,20 +603,20 @@ class SkodaAnalyticsPanel extends HTMLElement {
     if (this.#message) return { text: this.#message, buttons: [close] };
     const { result } = e;
     if (!result) return null;
-    const undone = result.message.kind === "undo" && !result.about.redone;
-    const { message, answer } = result;
+    const { message, answer, about } = result;
+    const undone = message.kind === "undo" && !about.redone;
     return {
       text: this.#resultText(result),
       buttons: [
         result.undo && c.canEnter
           ? button("undo", undone ? "entry.redo" : "entry.undo", () =>
-              this.#undo({
-                command: answer.command,
-                kind: undone ? "undo" : message.kind === "undo" ? "redo" : message.kind,
-              }),
+              this.#undo({ ...message, redone: about.redone, command: answer.command }),
+              true,
             )
           : null,
-        e.renewable ? button("anyway", "entry.anyway", () => this.#anyway()) : null,
+        e.renewable && c.canEnter
+          ? button("anyway", "entry.anyway", () => this.#anyway(), true)
+          : null,
         close,
       ],
     };
@@ -597,9 +632,23 @@ class SkodaAnalyticsPanel extends HTMLElement {
     const id = this.#buttons.contains(active) ? active.dataset.id : null;
     const text = bar?.text ?? "";
     if (this.#status.textContent !== text) this.#status.textContent = text;
+    this.#say(text);
     this.#buttons.replaceChildren(...nodes(bar?.buttons ?? []));
     this.#foot.hidden = !bar;
-    if (id && !this.#focus(this.#buttons, id)) this.#find({ id: this.#from });
+    if (!id || this.#focus(this.#buttons, id)) return;
+    if (this.#form) this.#form.focus(); // drawing finds its button if it closes
+    else this.#find({ id: this.#from });
+  }
+
+  /** Read out what the bar says, the same text again for another result. */
+  #say(text) {
+    const answer = this.#entering.result ?? this.#entering.running;
+    if (this.#said?.text === text && this.#said.answer === answer) return;
+    this.#said = { text, answer };
+    this.#voice.textContent = "";
+    setTimeout(() => {
+      if (this.#said.text === text) this.#voice.textContent = text;
+    }, 100);
   }
 
   // -- texts ----------------------------------------------------------------
@@ -694,10 +743,13 @@ class SkodaAnalyticsPanel extends HTMLElement {
       },
       selection: this.#selection,
       select: act(() => {
+        this.#message = null; // the bar is for the selection now
+        if (!this.#entering.busy) this.#entering.close();
         this.#selection = new Selection(this.#info.limits.items);
         this.#render();
       }),
       tick: (row) => {
+        if (this.#storingSelection) return;
         this.#selection.toggle(row);
         this.#render();
       },
@@ -745,8 +797,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
   }
 
   #render() {
-    if (this.#form) this.#missed ??= { load: false, info: false };
-    else this.#draw();
+    if (!this.#form) this.#draw(); // closing it draws in any case
   }
 
   #draw() {

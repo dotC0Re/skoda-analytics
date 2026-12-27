@@ -304,7 +304,9 @@ def _command_rows(
         shown = json.loads(fields)
         shown.pop("replaces", None)
         c = book.commands[no]
-        before = book.commands.get(concerns)
+        about, undos = book.commands.get(concerns), kind == "undo"
+        while about and about.kind == "undo":  # an undo of an undo (LOG-36.4)
+            about, undos = book.commands.get(about.concerns), not undos
         out.append(
             {
                 "command": no,
@@ -313,10 +315,12 @@ def _command_rows(
                 "user": user,
                 "driver": driver,
                 "concerns": concerns,
-                "concerned": before and before.kind,
+                "concerned": about and about.kind,
+                "redone": kind == "undo" and not undos,
                 "fields": shown,
                 **_extent(_counted(root(c, book.commands))),
                 "effective": book.effective(no),
+                "undone": no in book.ineffective,
                 "undo": book.undo_refused(no) is None,
             }
         )
