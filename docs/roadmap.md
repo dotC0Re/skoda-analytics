@@ -16,7 +16,7 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.1.x | History import (chapter 13) | 0.1.2 released and running on R since 2026-12-12 |
 | 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed; 0.2.0 released and running on R since 2026-12-26 |
 | 0.2.x frontend | Read API and panel for trips, charging and data quality | Stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) independently reviewed and approved on 2026-12-26; 0.2.1 and 0.2.2 (corrections) released on 2026-12-26, open: update and T-LOG-04 on R |
-| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Stages C to E of the plan below: 0.3.0 (energy balance) released on 2026-12-26, 0.3.1 (energy views) and 0.3.2 (learned consumption) on 2026-12-27; 0.3.1 runs on R, its energy values are checked there; open: update to 0.3.2 and T-ENE-27 on R; along [`spec-0.3.md`](spec-0.3.md) (1.1; 1.0 reviewed by two independent reviewers and approved by the owner on 2026-12-26, F-37 to F-44) and [`spec-0.3.x.md`](spec-0.3.x.md); stage E along [`spec-0.3-model.md`](spec-0.3-model.md), approved on 2026-12-27 (F-48 to F-52) |
+| 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Stages C to F of the plan below: 0.3.0 (energy balance) released on 2026-12-26, 0.3.1 (energy views), 0.3.2 (learned consumption) and 0.3.3 (area "Vehicle") on 2026-12-27; 0.3.1 runs on R, its energy values are checked there; open: update to 0.3.3, T-ENE-27 and the model part of T-LOG-04 on R; along [`spec-0.3.md`](spec-0.3.md) (1.1; 1.0 reviewed by two independent reviewers and approved by the owner on 2026-12-26, F-37 to F-44) and [`spec-0.3.x.md`](spec-0.3.x.md); stage E along [`spec-0.3-model.md`](spec-0.3-model.md), approved on 2026-12-27 (F-48 to F-52) |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Later |
 | 0.5 | Statistics (chapter 18), then its frontend | Later |
 | Optional | Driver assignment (chapter 19), then its frontend | Optional |
@@ -238,14 +238,14 @@ relation a(T) + b · distance fitted over the sections between two charges.
 
 Specification [`spec-0.3-model-views.md`](spec-0.3-model-views.md), reviewed
 twice by an independent reviewer and approved by the owner on 2026-12-27
-(F-53 to F-56). Planned as 0.3.3. By decision of the owner it is built before
-0.3.2 has been checked on R (T-ENE-27).
+(F-53 to F-56). By decision of the owner it was built before 0.3.2 had been
+checked on R (T-ENE-27). Released as 0.3.3 on the same day.
 
 Built on 2026-12-27: read API (LOG-17), area "Vehicle" (LOG-18), trips and
 overview (LOG-19); T-LOG-18 to T-LOG-20 passed (P, N and B). An independent
 review of the code found no wrong number or text; its seven findings, among
 them a page that hung with the answers of 0.3.2, are corrected. Open: the
-release and the model part of T-LOG-04 on R.
+update on R with the owner's approval, then the model part of T-LOG-04.
 
 ### G Logbook and corrections, backend (0.4.0)
 
