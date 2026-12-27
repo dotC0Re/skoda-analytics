@@ -275,6 +275,12 @@ rest could follow as 0.4.2 if the owner wants to use the drivers earlier.
 | The page (LOG-08) | Shows only | Stores entries | This stage |
 | "Restart Home Assistant" (LOG-18.2) | Only in the area "Vehicle" | For the whole page | D-86 |
 
+Found while building:
+
+| Topic | Approved text | Now | Reason |
+|---|---|---|---|
+| Fields of the answers (LOG-30.11) | All others unchanged | Every row, command and entry in question also has `unit` | Otherwise the page could not name a distance if a vehicle changed between km and mi |
+
 ## 8 Not in this stage
 
 - Suggestions for drivers (K), distance per driver and other sums (I, J), export.

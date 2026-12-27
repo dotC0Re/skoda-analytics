@@ -12,8 +12,9 @@ charging and their energy from them. Not yet recommended for general use.
 Page in the sidebar (since 0.2.1, English and German):
 
 - "Škoda Analytics" shows an overview, the trips and the charges per week,
-  month or year, what the vehicle usually consumes (since 0.3.3) and the data
-  quality. It only reads, and only administrators see it. Lighter parts of a day's strip mean that the exact time is unknown.
+  month or year, what the vehicle usually consumes (since 0.3.3), your entries
+  (since 0.4.1) and the data quality. Only administrators see it. Lighter parts
+  of a day's strip mean that the exact time is unknown.
 - The page needs no setup. After an update, reload it once if it says so.
 - With debug logging of `homeassistant.components.websocket_api`, Home
   Assistant itself writes the page's answers, and with them trips and times,
@@ -94,13 +95,17 @@ Energy (since 0.3.0):
   `total_increasing`. For the energy dashboard of Home Assistant use the energy
   counter of your wallbox.
 
-Logbook and corrections (since 0.4.0, so far without a page of its own):
+Logbook and corrections (since 0.4.0, on the page since 0.4.1):
 
 - An administrator can assign drivers, add notes, hide a trip, split it, enter
   a trip where distance is unexplained, enter the energy of a charging receipt,
   link a wallbox session to a charge, and mark tyre changes, software updates
-  and workshop visits. For now this works through the WebSocket API only; the
-  page for it follows in the next release.
+  and workshop visits.
+- Start in the area "Entries" with the drivers. Open a trip or a charge to
+  enter something for it; "Select" assigns many trips at once. Events are in
+  the area "Vehicle".
+- "Entries" also lists everything entered, with "Undo", and what needs a look,
+  for example an entry whose trip no longer exists.
 - An entry never changes recorded data. It stays with its kilometres when the
   evaluation is rebuilt or history is imported later, and every entry can be
   undone.
