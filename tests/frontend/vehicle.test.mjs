@@ -181,7 +181,7 @@ test("energy per start: each part is known or unknown on its own", async () => {
   const cold = ["+ 0.26 kWh per 10 °C colder", "probably between 0.21 and 0.31"];
   const date = "As of May 1, 2031";
   for (const missing of [false, true]) {
-    const reason = missing ? "Outdoor temperature missing" : "Not known yet";
+    const reason = missing ? "Too few trips with outdoor temperature" : "Not known yet";
     for (const [a, g, wanted] of [
       ["learned", "learned", [...start, ...cold]],
       ["learned", "uncertain", [...start, `Below 15 °C: ${reason}`]],
@@ -244,7 +244,7 @@ test("changes, the newest first, and whether they are looked for", async () => {
   assert.deepEqual(lines([OLD, NEW]), [NEW_LINE, OLD_LINE, "✓No further change found"]);
   assert.deepEqual(lines([OLD, NEW], false), [NEW_LINE, OLD_LINE, "–Currently not checked"]);
   assert.deepEqual(lines([], false), ["–Currently not checked"]);
-  assert.deepEqual(lines([], false, true), ["–Currently not checkedOutdoor temperature missing"]);
+  assert.deepEqual(lines([], false, true), ["–Currently not checkedToo few trips with outdoor temperature"]);
   assert.deepEqual(lines([], true, true), ["✓No change found"]);
   // a size or bound that rounds to 0 has no sign, a range may contain 0
   for (const [size, lo, hi, text] of [
@@ -324,7 +324,7 @@ test("usual consumption: a line per distance, or its table", async () => {
   const heights = card(c, { ...m, curve: flat }, title).all("best").map((x) => x.attributes.y);
   assert.ok(heights[1] - heights[0] >= 14 && heights[2] - heights[1] >= 14);
   for (const [temperature_missing, text] of [
-    [false, "Not known yet"], [true, "Outdoor temperature missing"],
+    [false, "Not known yet"], [true, "Too few trips with outdoor temperature"],
   ]) {
     const none = card(c, { ...m, curve: null, temperature_missing }, title);
     assert.equal(none.text, title + text);
@@ -404,7 +404,7 @@ test("every example has all its texts in both languages", async () => {
   const found = tiles(c, LEARNED)["Energie je Start"];
   assert.equal(found[1], "bei 15 °C oder wärmer");
   // what the examples of the model must lead to
-  assert.ok(shown.no_temperature.en.includes("Outdoor temperature missing"));
+  assert.ok(shown.no_temperature.en.includes("Too few trips with outdoor temperature"));
   assert.ok(!shown.no_temperature.en.includes(EFFICIENCY));
   assert.ok(shown.nothing.en.includes("0 of 20 measurements"));
   assert.ok(shown.partly.en.includes("Higher consumption since"));

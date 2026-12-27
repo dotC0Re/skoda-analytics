@@ -2031,7 +2031,7 @@
       "wallbox_full": "From the wallbox for 100%: {value}",
       "check_capacity": "Check battery capacity",
       "capacity": "Usable battery capacity",
-      "temperature_missing": "Outdoor temperature missing",
+      "temperature_missing": "Too few trips with outdoor temperature",
       "changed": "Changed consumption",
       "more": "Higher consumption since {date}",
       "less": "Lower consumption since {date}",

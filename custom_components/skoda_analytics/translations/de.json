@@ -2031,7 +2031,7 @@
       "wallbox_full": "Aus der Wallbox für 100 %: {value}",
       "check_capacity": "Akkukapazität prüfen",
       "capacity": "Nutzbare Akkukapazität",
-      "temperature_missing": "Außentemperatur fehlt",
+      "temperature_missing": "Zu wenige Fahrten mit Außentemperatur",
       "changed": "Geänderter Verbrauch",
       "more": "Höherer Verbrauch seit {date}",
       "less": "Niedrigerer Verbrauch seit {date}",
