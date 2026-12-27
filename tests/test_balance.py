@@ -621,7 +621,7 @@ def test_charge_inside_a_trip() -> None:
 def test_wallbox_of_a_charge_inside_a_trip() -> None:
     """T-ENE-06: ENE-28.1, 29.4: it narrows the range or is dropped."""
 
-    def day(energy: float, q0: float | None = 65):
+    def day(energy: float, q0: float | None = 65, **entered: Any):
         log = Log()
         log.trip(0, 100, 100, 80, 70)
         log.rows.segments[0] = log.rows.segments[0]._replace(
@@ -630,7 +630,7 @@ def test_wallbox_of_a_charge_inside_a_trip() -> None:
         s = log.session(50, 70, {"reset": True, "high": [us(70), energy],
                                  "peak": 11.0})  # fmt: skip
         log.charge(50, 70, q0, 65, 78, gain=13, session=s)
-        return log.vehicle().charges[1]
+        return log.entered(**entered).vehicles["v"].charges[1]
 
     # 12 to 19 points by the SoC, 0.80 to 0.98 of the wallbox energy.
     assert rng(day(12.0)) == (9.6, 11.76)
@@ -640,9 +640,12 @@ def test_wallbox_of_a_charge_inside_a_trip() -> None:
     apart = day(9.24 / 0.98 - 0.01)
     assert rng(apart) == (near(12 * P), near(19 * P))
     assert "source_conflict" in apart.flags and apart.source == "soc"
-    # Without a SoC of its own nothing contradicts it, nor does the trip.
-    assert rng(day(30.0, None)) == (24.0, 29.4)
-    assert day(30.0, None).source == "wallbox"
+    # Without a SoC of its own nothing contradicts it, not even a trip that
+    # cannot have used so much; with a wrong receipt neither (ENE-40.4).
+    for receipts in ({}, {1: 200.0}):
+        alone = day(90.0, None, receipts=receipts)
+        assert (rng(alone), alone.source) == ((72.0, 88.2), "wallbox")
+        assert ("source_conflict" in alone.flags) is bool(receipts)
 
 
 def test_parking_after_a_charge_inside_a_trip() -> None:

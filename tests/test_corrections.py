@@ -615,6 +615,14 @@ def test_entries_of_a_trip_that_is_unexplained_again() -> None:
             else:
                 assert {r.driver for r in (trip, *more)} == {"B"}
                 assert book.orphaned == {1}
+    # Unexplained distance beside it, or in a part of it, takes nothing away.
+    for rows in (
+        [gap(99, 100, 9, 10), seg(101, 102, 10)],
+        [seg(100, 100.5, 12), gap(100.5, 101, 12.1, 13)],
+    ):
+        log = Log()
+        log.assign("A", seg(100, 101, 10))
+        assert drivers(log.book(*rows)) == ["A"]
     # Only its times are others: still the same trip.
     log = Log()
     log.assign("A", T := seg(100, 101, 10))

@@ -277,12 +277,6 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "Item(CHARGE, *limits, 0.0, c.wallbox, c.receipt)"
             " -> Item(CHARGE, *limits, 1.0, c.wallbox, c.receipt)": _CHARGE
         },
-        'self.row.kind == "imported_public" and self.row.soc_gain is None': {
-            "self.row.kind == 'imported_public' and self.row.soc_gain is None"
-            " -> self.row.kind == 'imported_public' or self.row.soc_gain is None": (
-                "the second computation without the receipt gives the same"
-            )
-        },
         "shown = drop >= self._p.point_min_drop - EPS": {
             "drop >= self._p.point_min_drop - EPS"
             " -> drop > self._p.point_min_drop - EPS": _EPS

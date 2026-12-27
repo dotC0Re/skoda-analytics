@@ -453,13 +453,12 @@ def _row(s: Segment) -> Row:
 
 
 def _made_for(c: Command) -> Target:
-    """The unexplained distance of a manual trip with the times entered.
+    """The unexplained distance of a manual trip, from its start on.
 
     After an outage a segment has only its last time, the trip may be days older.
     """
     t = c.targets[0]
-    at_lo, at_hi = min(t.at_lo, c.fields["start"]), max(t.at_hi, c.fields["end"])
-    return t._replace(at_lo=at_lo, at_hi=at_hi)
+    return t._replace(at_lo=min(t.at_lo, c.fields["start"]))
 
 
 def _manual_trips(
