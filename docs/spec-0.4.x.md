@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Version** | 0.3 (draft, not approved; reviewed twice by an independent reviewer, section 9) |
+| **Version** | 1.0 (approved by the owner on 2026-12-27; reviewed twice by an independent reviewer, section 9) |
 | **Date** | 2026-12-27 |
 | **Refines** | Stage H of `roadmap.md`: LOG-01 (logbook, drivers), LOG-02 (operation), the display of LOG-20 to LOG-29 and ENE-39 to ENE-41, the write part of T-LOG-04 of `specification.md` 3.3 |
 | **Release** | 0.4.1: everything 0.4.0 can store can be entered on the page; no schema change, no new evaluation |
-| **Status** | Draft. Earlier stage specifications stay in force; this document adds to them and replaces only what section 7 lists. |
+| **Status** | Binding. Earlier stage specifications stay in force; this document adds to them and replaces only what section 7 lists. |
 
 Release 0.4.0 stores drivers, notes, splits, manual trips, receipts, wallbox
 links and events, but only through the API. This stage puts them on the page.
@@ -47,6 +47,8 @@ Found in the code and in the documentation of browsers, not assumed:
   (LOG-30.4, 30.8, 30.9).
 
 ## 2 Owner decisions
+
+Decided by the owner on 2026-12-27, each as recommended.
 
 | ID | Question | Recommendation | Affects |
 |---|---|---|---|

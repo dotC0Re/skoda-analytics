@@ -273,6 +273,11 @@ open: the update on R after a current backup, with the owner's approval.
 5. Write API with server-side authorization (SEC-05); 0.4 domain sensors
    (driver coverage, open assignments).
 
+### H Logbook views (0.4.1)
+
+Implementation specification: `docs/spec-0.4.x.md`, approved by the owner on
+2026-12-27 (F-68 to F-74). In progress; its section 6 has the order of work.
+
 ### I Statistics, backend (0.5.0)
 
 1. Filters and periods with time zone, DST, ISO weeks, seasons and partial
