@@ -406,7 +406,7 @@ class Logbook:
             if r.segment_id != row.segment_id or r.command is None:
                 continue
             if r.hi <= row.lo:
-                lo = max(lo or 0, r.end[1])
+                lo = r.end[1] if lo is None else max(lo, r.end[1])
             else:
                 hi = min(hi, r.start[1])
         return lo, hi

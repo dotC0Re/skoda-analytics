@@ -645,6 +645,62 @@ def test_manual_trip_after_a_long_outage() -> None:
     assert [r.numbers["manual"] for r in left] == [no, no]
 
 
+def test_places_offered() -> None:
+    """LOG-30.2: the whole numbers a split and a manual trip can use."""
+    for make, lo, hi, want in (
+        (seg, 100, 101, None), (seg, 100, 102, (101, 101)), (seg, 100, 103, (101, 102)),
+        (seg, 100.4, 101, None), (seg, 100.4, 101.2, (101, 101)),
+        (seg, 100.4, 103.2, (101, 103)),
+        (gap, 100, 101, (100, 101)), (gap, 100.4, 101.9, None),
+        (gap, 100.4, 102, (101, 102)), (gap, 100.4, 103.2, (101, 103)),
+    ):  # fmt: skip
+        (row,) = Log().book(make(lo, hi, 10, 11)).rows
+        assert row.places == want, (make.__name__, lo, hi)
+
+
+def test_times_offered() -> None:
+    """LOG-30.2: beside a manual trip less time is left; LOG-30.4: the day."""
+    before, empty = seg(90, 100, 5, 6), gap(100, 150, 10, 40, start_lo=None)
+    late = gap(200, 210, 60, 70, start_lo=h(55))
+    log = Log()
+    book = log.book(before, empty, late)
+    times = {r.lo: book.times(r) for r in book.rows}
+    assert times == {
+        90: (h(5) - 5 * MIN, h(6)),
+        100: (h(6), h(40)),  # not before the end of the trip before it
+        200: (h(55), h(70)),
+    }
+    miles = seg(50, 60, 7, 8, unit="mi")  # says nothing about kilometres
+    beside = seg(80, 90, 10, 12)  # began in the same instant
+    for more, first in ((miles, h(6)), (beside, h(12))):
+        book = log.book(before, more, empty)
+        (row,) = (r for r in book.rows if r.lo == 100)
+        assert book.times(row)[0] == first
+    alone = log.book(empty)
+    assert alone.times(alone.rows[0]) == (None, h(40))
+    log.add("manual_trip", empty, lo=110, hi=130, start=h(20), end=h(21))
+    log.add("manual_trip", empty, lo=130, hi=140, start=h(25), end=h(26))
+    for rows, first in (([before, empty, late], h(6)), ([empty], None)):
+        book = log.book(*rows)
+        times = {r.lo: book.times(r) for r in book.rows if 100 <= r.lo < 200}
+        assert times == {
+            100: (first, h(20)), 110: (h(20), h(21)), 130: (h(25), h(26)),
+            140: (h(26), h(40)),
+        }  # fmt: skip
+    log.add("split", before, at=95, time=h(5.5))
+    parts = log.book(before, empty).rows[:2]
+    assert [(r.start[1], r.begin) for r in parts] == [(h(5), h(5)), (h(5.5), h(5))]
+
+
+def test_nothing_left_of_an_entry() -> None:
+    """LOG-30.9: only an entry without any row is gone."""
+    log = Log()
+    no = log.assign("A", T1, T2)
+    lost = gap(90, 100, 5, 14), gap(100, 120, 15, 30)
+    for rows, gone in (((T1, T2), False), ((T1, lost[1]), False), (lost, True)):
+        assert log.book(*rows).gone(no) == gone
+
+
 def test_manual_trips_do_not_overlap() -> None:
     """LOG-26.2: neither in distance nor in time, which rise together."""
     empty = gap(100, 150, 10, 40)

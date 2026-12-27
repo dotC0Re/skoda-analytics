@@ -472,6 +472,27 @@ test("a selection keeps up with changes", async () => {
   assert.equal(page.bar(), "Saved · Shown again · 2 trips");
 });
 
+test("the list of all entries", async () => {
+  // LOG-36.5
+  const read = (page) => page.backend.calls.filter((c) => c.type.endsWith("/corrections"));
+  for (const area of ["overview", "trips", "charges", "vehicle", "quality"]) {
+    assert.equal(read(await open(area)).length, 0, area);
+  }
+  const page = await open("entries", { pageCommands: 3 });
+  const all = page.backend.store.log().length;
+  const shown = () => page.all("item").filter((e) => /^entry-/.test(e.attributes["data-row"])).length;
+  assert.ok(all > 6);
+  assert.equal(shown(), 3);
+  await page.tap("more");
+  assert.equal(shown(), 6);
+  assert.ok(read(page).at(-1).cursor);
+  page.backend.revision += 1; // published before the page has heard of it
+  await page.tap("more");
+  assert.equal(shown(), Math.min(9, all));
+  const revisions = new Set(read(page).slice(-2).map((c) => c.revision));
+  assert.deepEqual([...revisions], [String(page.backend.revision)]);
+});
+
 test("versions of files, program and configuration", async () => {
   // LOG-31.14, D-86
   const other = "0.0.1";
