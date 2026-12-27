@@ -121,10 +121,10 @@ def test_texts_of_the_page() -> None:
     page = english["config_panel"]
     code = "".join(
         (PACKAGE / "frontend" / f"{name}.js").read_text(encoding="utf-8")
-        for name in ("panel", "views", "energy")
+        for name in ("panel", "views", "energy", "vehicle", "chart")
     )
     # `named` reads a fixed list like `tv`; the others pass their key to `t`
-    names = "t|tv|tn|button|named|tile|share|some|line"
+    names = "t|tv|tn|button|named|amountTile|share|some|line"
     call_of = rf"\b(?=({names})\(((?:[^(){{}}]|\([^()]*\))*))"  # nested ones too
     calls = re.findall(call_of, code)
     used = set()
@@ -145,7 +145,7 @@ def test_texts_of_the_page() -> None:
     flags = {**views.TRIP_MARKS, **views.CHARGE_MARKS}
     bases = {segments.DEPARTURE_REPORT, segments.FIRST_POLL, segments.MYSKODA}
     values: dict[str, set[str]] = {
-        "area": {"overview", "trips", "charges", "quality"},
+        "area": {"overview", "trips", "charges", "vehicle", "quality"},
         "granularity": set(views.GRANULARITIES),
         "class": _database_values("segment", "class") - {segments.CANDIDATE_TRIP},
         "state": _database_values("segment", "state"),

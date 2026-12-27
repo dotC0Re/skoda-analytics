@@ -196,6 +196,14 @@ class ChargingEfficiency:
 
 
 @dataclass(frozen=True, slots=True)
+class UsualConsumption:
+    """The consumption usual for trips of one distance (LOG-17.4)."""
+
+    distance: float  # km
+    points: tuple[tuple[float, float], ...]  # °C, kWh/100 km
+
+
+@dataclass(frozen=True, slots=True)
 class Learned:
     """What the vehicle has shown until a time (ENE-35 to ENE-38)."""
 
@@ -204,6 +212,8 @@ class Learned:
     changes: tuple[ConsumptionChange, ...] = ()  # oldest first
     examined: bool = False  # whether the last closed section was
     charging: ChargingEfficiency = ChargingEfficiency()
+    usual: tuple[UsualConsumption, ...] = ()  # empty while unknown (LOG-17.6)
+    temperature_missing: bool = False  # enough intervals but for it (LOG-17.3)
 
 
 class VehicleEnergy(Protocol):

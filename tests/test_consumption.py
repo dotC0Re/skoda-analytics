@@ -324,6 +324,94 @@ def test_each_state_alone(known: int, monkeypatch: pytest.MonkeyPatch) -> None:
     assert (model.expected(JULY, Drive(10.0, 20.0)) is not None) is (known == 2)
 
 
+# ----------------------------------------------------- usual consumption
+
+
+def held(monkeypatch: pytest.MonkeyPatch, uncertain: int | None = None) -> None:
+    """The fit gives a = 0.1, g = 0.03 and b = 0.18, all or all but one learned."""
+    errors = [1.0 if i == uncertain else 0.001 for i in range(3)]
+    monkeypatch.setattr(Consumption, "_fit", lambda *_: ([0.1, 0.03, 0.18], errors, 1))
+
+
+def driven(*temperatures: float | None, n: int = 20) -> Section:
+    """`n` intervals; the trips of the first one have these temperatures."""
+    warm = Interval(4.0, (Drive(20.0, 12.0),))
+    first = Interval(4.0, tuple(Drive(9.0, t) for t in temperatures))
+    return Section(JULY - 2 * DAY, JULY - DAY, (first, *[warm] * (n - 1)))
+
+
+def temperatures(model: Consumption, at: int = JULY) -> list[float]:
+    """Those of the points, the same for every distance."""
+    curves = [[t for t, _ in u.points] for u in model.usual(at)]
+    assert all(c == curves[0] for c in curves)
+    return curves[0] if curves else []
+
+
+@pytest.mark.parametrize(
+    ("coldest", "warmest", "points"),
+    [  # the other trips have 12 °C
+        (-10, 20, [-10, -5, 0, 5, 10, 15, 20]),
+        (-9.9, 19.9, [-5, 0, 5, 10, 15]),
+        (-10.1, 20.1, [-10, -5, 0, 5, 10, 15, 20]),
+        (5, 12, [5, 10]),  # never as warm as 15 °C
+        (5.1, 12, []),  # one point is no line
+        (10, 15, [10, 15]),
+        (10.1, 30, []),  # none below 15 °C
+    ],
+)
+def test_usual_consumption(
+    coldest: float, warmest: float, points: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-LOG-18: LOG-17.4 to 17.6: that of one trip, only as cold as driven."""
+    held(monkeypatch)
+    # The mean of the section would be neither of the two.
+    model = Consumption([driven(coldest, warmest)], P, TZ)
+    assert temperatures(model) == points
+    for u in model.usual(JULY):
+        for t, use in u.points:
+            expected = model.expected(JULY, Drive(u.distance, t))
+            assert use == pytest.approx(100 * expected / u.distance)
+    if points == [5, 10]:  # 0.1 + 0.03 · 10 or · 5, and 18 per 100 km
+        assert [
+            (u.distance, [use for _, use in u.points]) for u in model.usual(JULY)
+        ] == [
+            (5, pytest.approx([26, 23])),
+            (10, pytest.approx([22, 20.5])),
+            (30, pytest.approx([18 + 4 / 3, 18 + 2.5 / 3])),
+        ]
+
+
+def test_usual_consumption_of_the_basis(monkeypatch: pytest.MonkeyPatch) -> None:
+    """T-LOG-18: LOG-17.5, 17.6: other trips do not count, nor an uncertain model."""
+    held(monkeypatch)
+    basis = driven(5, 20)
+    others = [
+        one(4.0, t=-20.0, end=JULY - 365 * DAY - 1),  # too old
+        one(4.0, t=-20.0, end=JULY),  # not closed before the month
+        driven(-20, None),  # left out for its other trip
+    ]
+    assert temperatures(Consumption([basis, *others], P, TZ)) == [5, 10, 15, 20]
+    old = one(4.0, t=-20.0, end=JULY - 365 * DAY)
+    assert temperatures(Consumption([basis, old], P, TZ))[0] == -20
+    for i in range(3):
+        held(monkeypatch, uncertain=i)
+        assert Consumption([basis], P, TZ).usual(JULY) == (), i
+    assert Consumption([], P, TZ).usual(JULY) == ()
+
+
+@pytest.mark.parametrize(
+    ("known", "unknown", "missing"),
+    [(0, 19, False), (0, 20, True), (19, 0, False), (19, 1, True), (20, 9, False)],
+)
+def test_temperature_missing(known: int, unknown: int, missing: bool) -> None:
+    """T-LOG-18: LOG-17.3: only if there are enough intervals without one."""
+    data = [one(4.0, t=9.0, end=JULY - i - 1) for i in range(known)]
+    data += [one(4.0, t=None, end=JULY - DAY - i) for i in range(unknown)]
+    model = Consumption(data, P, TZ)
+    assert model.temperature_missing(JULY) is missing
+    assert not model.temperature_missing(JULY - DAY * 60)  # an earlier month
+
+
 # ---------------------------------------------------------------- change
 
 
@@ -487,6 +575,15 @@ def test_basis_after_two_changes(fixed: list) -> None:
         assert [c.more for c in model.changes(september)] == [True, False]
         assert model.model(august).intervals == 25
         assert model.model(september).intervals == used  # not the 20 of June
+
+
+def test_usual_consumption_after_a_change(fixed: list) -> None:
+    """T-LOG-18: LOG-17.5: a trip before the change is not in the basis."""
+    data = [*past(10, t=-20.0), *past(10), *later(*[11.0] * 20)]
+    data += [one(4.0, t=t, end=JULY + 25 * DAY, start=JULY + 24 * DAY) for t in (5, 25)]
+    model = Consumption(data, P, TZ)
+    assert temperatures(model)[0] == -20
+    assert temperatures(model, us(2026, 8, 1)) == [5, 10, 15, 20, 25]
 
 
 def test_change_detected_as_the_month_begins(fixed: list) -> None:

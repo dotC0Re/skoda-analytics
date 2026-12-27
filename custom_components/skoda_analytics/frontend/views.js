@@ -1,9 +1,10 @@
-// The four areas as elements (LOG-08). `c` is the context of one rendering:
+// Four of the five areas as elements (LOG-08; the fifth is in vehicle.js). `c` is the context of one rendering:
 // texts (`t`, `tv` for a value of a fixed list, `tn` for a number), formats
 // (`f`), the loaded content and the actions of the page.
 
 import { axis, boundTime, hourTicks, rowTime, spans } from "./format.js";
-import { h, note, state, tag } from "./dom.js";
+import { chartCard, plot, table, target } from "./chart.js";
+import { h, note, state, tag, tile } from "./dom.js";
 import {
   chargeEnergy,
   energyCard,
@@ -13,6 +14,7 @@ import {
   energyTiles,
   tripEnergy,
 } from "./energy.js";
+import { changeCard } from "./vehicle.js";
 
 /** Today, yesterday or the date. */
 function dayName(c, date, options) {
@@ -152,48 +154,51 @@ export function overview(c) {
   const { current, previous, last_trip: last } = data;
   const unit = c.period.unit;
   const km = (v) => (v === null ? "–" : c.f.distance(v, unit));
-  const tile = (label, value, detail) =>
-    h(
-      "div",
-      { class: "card tile" },
-      h("div", { class: "l" }, label),
-      h("div", { class: "v" }, value),
-      h("div", { class: "d" }, detail),
-    );
   const found = current.detected_sections;
   const driven = current.known_distance - current.unexplained_distance;
   const date = last ? c.f.iso(last.start.hi) : null;
   return [
+    changeCard(c, data.change),
     h(
       "div",
       { class: "tiles" },
       tile(
         c.t("tile.known"),
         km(current.known_distance),
-        previous.known_distance === null
-          ? c.t("tile.before_none")
-          : c.t("tile.before", { distance: km(previous.known_distance) }),
+        "",
+        [
+          previous.known_distance === null
+            ? c.t("tile.before_none")
+            : c.t("tile.before", { distance: km(previous.known_distance) }),
+        ],
       ),
       tile(
         c.t("tile.unexplained"),
         km(current.unexplained_distance),
-        current.unexplained_distance === null
-          ? c.t("no_data")
-          : current.unexplained_distance
-            ? c.t("tile.unassigned")
-            : c.t("tile.all_assigned"),
+        "",
+        [
+          current.unexplained_distance === null
+            ? c.t("no_data")
+            : current.unexplained_distance
+              ? c.t("tile.unassigned")
+              : c.t("tile.all_assigned"),
+        ],
       ),
       tile(
         c.t("tile.trips"),
         found === null ? "–" : c.f.number(found),
-        found
-          ? c.t("tile.average", { distance: c.f.distance(Math.round(driven / found), unit) })
-          : c.t(found === null ? "no_data" : "trips.none"),
+        "",
+        [
+          found
+            ? c.t("tile.average", { distance: c.f.distance(Math.round(driven / found), unit) })
+            : c.t(found === null ? "no_data" : "trips.none"),
+        ],
       ),
       tile(
         c.t("tile.charges"),
         c.f.number(data.charges),
-        c.t("tile.at_wallbox", { count: c.f.number(data.charges_wallbox) }),
+        "",
+        [c.t("tile.at_wallbox", { count: c.f.number(data.charges_wallbox) })],
       ),
     ),
     otherUnit(c),
@@ -270,88 +275,36 @@ function chart(c, bars, unit) {
     );
   const value = (b) =>
     b.distance === null ? c.t("no_data") : c.f.distance(b.distance, unit);
-  const card = h(
-    "section",
-    { class: "card" },
-    h(
-      "div",
-      { class: "head" },
-      h(
-        "div",
-        {},
-        h("h2", {}, c.t(yearly ? "chart.per_month" : "chart.per_day")),
-        h("p", { class: "sub" }, unit || "km"),
+  return chartCard(c, {
+    id: "bars",
+    title: c.t(yearly ? "chart.per_month" : "chart.per_day"),
+    sub: unit || "km",
+    table: () =>
+      table(
+        [c.t(yearly ? "chart.month" : "chart.day"), c.t("chart.distance")],
+        bars.filter((b) => b.date <= today).map((b) => [name(b), value(b)]),
       ),
-      h(
-        "button",
-        { class: "link", "data-id": "table", onclick: () => c.toggleTable() },
-        c.t(c.table ? "chart.as_chart" : "chart.as_table"),
-      ),
-    ),
-  );
-  const past = bars.filter((b) => b.date <= today);
-  if (c.table) {
-    card.append(
-      h(
-        "div",
-        { class: "scroll" },
-        h(
-          "table",
-          {},
-          h(
-            "thead",
-            {},
-            h(
-              "tr",
-              {},
-              h("th", { scope: "col" }, c.t(yearly ? "chart.month" : "chart.day")),
-              h("th", { scope: "col", class: "n" }, c.t("chart.distance")),
-            ),
-          ),
-          h(
-            "tbody",
-            {},
-            past.map((b) =>
-              h("tr", {}, h("td", {}, name(b)), h("td", { class: "n" }, value(b))),
-            ),
-          ),
-        ),
-      ),
-    );
-    return card;
-  }
-  const W = c.small ? 380 : 960;
-  const H = 210;
+    svg: () => barChart(c, bars, today, name, value),
+  });
+}
+
+function barChart(c, bars, today, name, value) {
   const left = 44;
-  const base = H - 24;
-  const { step, max } = axis(bars.map((b) => b.distance));
-  const y = (v) => base - (v / max) * (H - 40);
+  const { svg, y, width: W, height: H, base } = plot(c, {
+    label: c.t("chart.label"),
+    left,
+    axis: axis(bars.map((b) => b.distance)),
+  });
   const slot = (W - left) / bars.length;
   const width = Math.min(24, slot * 0.68);
-  const svg = h("svg", {
-    viewBox: `0 0 ${W} ${H}`,
-    role: "group",
-    "aria-label": c.t("chart.label"),
-  });
-  for (let v = 0; v <= max; v += step) {
-    svg.append(
-      h("line", {
-        x1: left,
-        x2: W,
-        y1: y(v),
-        y2: y(v),
-        style: `stroke:var(${v ? "--grid" : "--ink2"})`,
-      }),
-      h("text", { x: left - 8, y: y(v) + 4, "text-anchor": "end" }, c.f.number(v)),
-    );
-  }
   const best = bars.reduce((m, b, i) => (b.distance > (bars[m].distance ?? 0) ? i : m), 0);
   const every = bars.length > 12 ? (c.small ? 5 : 2) : 1;
-  const label = yearly
-    ? { month: c.small ? "narrow" : "short" }
-    : c.period.granularity === "week"
-      ? { weekday: "short" }
-      : { day: "numeric" };
+  const label =
+    c.period.granularity === "year"
+      ? { month: c.small ? "narrow" : "short" }
+      : c.period.granularity === "week"
+        ? { weekday: "short" }
+        : { day: "numeric" };
   bars.forEach((b, i) => {
     const x = left + slot * i + (slot - width) / 2;
     if (b.distance) {
@@ -383,28 +336,11 @@ function chart(c, bars, unit) {
       );
     }
     if (b.date <= today) {
-      const show = (event) => c.tip(event.currentTarget, value(b), name(b));
-      svg.append(
-        h("rect", {
-          x: left + slot * i,
-          y: 0,
-          width: slot,
-          height: base,
-          fill: "transparent",
-          tabindex: 0,
-          role: "img",
-          "data-id": `bar-${b.date}`,
-          "aria-label": `${name(b)}: ${value(b)}`,
-          onpointerenter: show,
-          onpointerleave: () => c.tip(null),
-          onfocus: show,
-          onblur: () => c.tip(null),
-        }),
-      );
+      const place = { x: left + slot * i, width: slot, height: base };
+      svg.append(target(c, `bar-${b.date}`, place, value(b), name(b)));
     }
   });
-  card.append(svg);
-  return card;
+  return svg;
 }
 
 // -------------------------------------------------------------------- trips

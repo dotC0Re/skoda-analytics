@@ -7,13 +7,16 @@ import { test } from "node:test";
 
 import {
   HOUR,
+  apart,
   axis,
   boundTime,
   createFormat,
   hourTicks,
   rowTime,
+  span,
   spans,
 } from "../../custom_components/skoda_analytics/frontend/format.js";
+import COMMANDS from "./commands.json" with { type: "json" };
 import { Backend } from "./hass.js";
 
 const at = (iso) => Date.parse(iso) * 1000;
@@ -148,6 +151,40 @@ test("a round axis with at most four steps", () => {
   }
 });
 
+test("a round axis around its values", () => {
+  // LOG-18.9
+  for (const [values, step, min, max] of [
+    [[18], 1, 18, 19], // all equal and on a step: never without a height
+    [[18.3, 18.3], 1, 18, 19],
+    [[17.999, 18], 1, 17, 18],
+    [[18, 18.001], 1, 18, 19],
+    [[15, 19], 1, 15, 19], // exactly four steps
+    [[15, 19.001], 2, 14, 20],
+    [[14.999, 19], 2, 14, 20],
+    [[17.6, 34.2], 5, 15, 35],
+    [[0, 0.2], 1, 0, 1],
+    [[3, 1234], 500, 0, 1500],
+    [[3, 9999], 4000, 0, 12000],
+  ]) {
+    assert.deepEqual(span(values), { step, min, max }, String(values));
+  }
+});
+
+test("names of lines keep their order and a distance", () => {
+  // LOG-18.7
+  for (const [heights, places] of [
+    [[20, 60, 100], [20, 60, 100]],
+    [[20, 34, 48], [20, 34, 48]], // exactly the distance
+    [[20, 33, 48], [20, 34, 48]],
+    [[50, 50, 50], [50, 64, 78]],
+    [[180, 180, 180], [152, 166, 180]], // not below the axis
+    [[20, 179, 180], [20, 166, 180]],
+    [[70], [70]],
+  ]) {
+    assert.deepEqual(apart(heights, 14, 180), places, String(heights));
+  }
+});
+
 test("the test page answers in the shape of the read API", async () => {
   const shape = (value, path = "") => {
     if (Array.isArray(value)) {
@@ -163,10 +200,11 @@ test("the test page answers in the shape of the read API", async () => {
   const wanted = JSON.parse(readFileSync(url, "utf8"));
   const backend = new Backend();
   for (const name of Object.keys(wanted)) {
+    const period = COMMANDS[name]?.includes("granularity") ? { granularity: "month" } : {};
     const answer =
       name === "subscribe"
         ? { type: "live", live: backend.live }
-        : await backend.call({ type: `x/${name}`, granularity: "month" });
+        : await backend.call({ type: `x/${name}`, ...period });
     assert.deepEqual([...new Set(shape(answer))].sort(), wanted[name], name);
   }
 });

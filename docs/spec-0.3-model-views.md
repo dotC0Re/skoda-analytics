@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Version** | 0.3 (draft, reviewed twice by an independent reviewer, section 10) |
+| **Version** | 1.0 (approved by the owner on 2026-12-27; reviewed twice by an independent reviewer, section 10) |
 | **Date** | 2026-12-27 |
 | **Refines** | Stage F of `roadmap.md`: ENE-21 (display), LOG-01 for the vehicle model, F-52, the model part of T-LOG-04 of `specification.md` 3.3 |
 | **Release** | 0.3.3: the learned model on the page; no schema change, no new evaluation, algorithm version and energy version unchanged |
-| **Status** | Draft, not approved. LOG-04 to LOG-16 stay in force; this document adds to them and replaces only what section 8 lists. |
+| **Status** | Binding. LOG-04 to LOG-16 stay in force; this document adds to them and replaces only what section 8 lists. |
 
 Release 0.3.2 learns the consumption of the vehicle, notices a lasting change
 and determines the charging efficiency, but only sensors and the read API show
@@ -34,7 +34,7 @@ decide, as in `spec-0.3.md`.
 
 ## 2 Owner decisions
 
-Open until the approval; the recommendation comes first.
+Decided by the owner on 2026-12-27, each as recommended.
 
 | ID | Question | Recommendation | Affects |
 |---|---|---|---|
@@ -47,7 +47,7 @@ Open until the approval; the recommendation comes first.
 
 | ID | Decision | Reason |
 |---|---|---|
-| D-67 | The range of a coefficient and of the size of a change is the value ± twice the uncertainty, written "probably between … and …". The API delivers it | Unlike the ranges of energies, which are exact limits, it is statistical and holds in about 95 % of the cases. One standard error, as in the attributes of the sensor, would be left by the truth in about a third |
+| D-67 | The range of a coefficient and of the size of a change is the value ± twice the uncertainty, written "probably between … and …". The API delivers it. If both bounds are written alike, there is no range | Unlike the ranges of energies, which are exact limits, it is statistical and holds in about 95 % of the cases. One standard error, as in the attributes of the sensor, would be left by the truth in about a third |
 | D-68 | A coefficient that is `uncertain` has no number on the page | The sensor has none either (ANA-10.1). The number would mostly be the start value |
 | D-69 | Curve, limits and minimum numbers come from the API; the page contains none of them, except how many months it draws (PAR-98) and the conversion of `cold` to 10 °C (LOG-18.4) | One place for the formula and the parameters; the page computes nothing (LOG-11) |
 | D-70 | The curve covers only temperatures at which the vehicle was driven, and has no range | Outside of them the straight line is an assumption. The uncertainty stands at the coefficients; three overlapping bands would hide the lines |
@@ -74,7 +74,7 @@ Open until the approval; the recommendation comes first.
 1. **LOG-18.1** The page has a fifth area `vehicle` between `charges` and `quality`. It asks the command `model` for the vehicle alone, without a period, and shows no filter. On a narrow screen the row of areas scrolls; the current one is visible after every rendering.
 2. **LOG-18.2** The area shows, in this order: tiles for base consumption, energy per start, charging efficiency and battery capacity; changed consumption; usual consumption; base consumption over time. Unless the state of the energy is `ready`, one card takes the place of all this and names it, as in LOG-12.7.
 3. **LOG-18.3 Base consumption** shows value and range in kWh/100 km, "Without the energy per start", the number of measurements (`intervals`) and "As of" the first day of the current month in the time zone of Home Assistant. If it is `uncertain`, it shows a dash and "Not known yet" in place of value and range, and with fewer than `intervals_needed` measurements "{count} of {needed} measurements" instead of the number alone.
-4. **LOG-18.4 Energy per start** shows value and range in kWh at `cold_limit` or warmer, as further lines what is added per 10 °C colder, with its range, and "As of" as in LOG-18.3. The page multiplies value and bounds of `cold` by 10; this is its only conversion. Each of the two is replaced on its own if it is `uncertain`: by "Outdoor temperature missing" with `temperature_missing`, otherwise by "Not known yet".
+4. **LOG-18.4 Energy per start** shows value and range in kWh at `cold_limit` or warmer, as further lines what is added per 10 °C colder, with its range, and "As of" as in LOG-18.3. The page multiplies value and bounds of `cold` by 10; this is its only conversion. Each of the two is replaced on its own if it is `uncertain`, the increase with "Below" the limit before the reason: by "Outdoor temperature missing" with `temperature_missing`, otherwise by "Not known yet". If both are `uncertain`, the reason stands once.
 5. **LOG-18.5 Charging efficiency** shows value and range in percent, the capacity it was computed with, the number of charges and the wallbox energy for 100 %. With too few charges it shows only a dash and "{count} of {needed} charges". With `capacity_doubtful` it says "Check battery capacity" as a warning. Its range is written as in LOG-11.4, because it consists of limits (ENE-38.2). Without a wallbox role the tile is missing. **Battery capacity** shows the entered value and where it is entered.
 6. **LOG-18.6 Changed consumption:** a card with all changes, the newest first: "Higher consumption" or "Lower consumption" with "since" the day of the begin; the size as a signed whole percentage with its range; and "Detected on" the day of detection. If the size is unknown, it says "Size not known yet". A size or bound that rounds to 0 has no sign; a range that contains 0 is shown as it is. Dates include the year. The card names no cause (ENE-36.6). It also says whether changes are looked for: with `examined` "No change found" or, after a known one, "No further change found"; without it "Currently not checked", and with `temperature_missing` also "Outdoor temperature missing".
 7. **LOG-18.7 Usual consumption:** a card with a line chart, temperature on the horizontal axis, one line per distance, and a table instead on request. Each line is named at its cold end; names that would overlap are moved apart in the order of the distances, and the lines also differ by their dashes. With `curve` null it says "Not known yet", or "Outdoor temperature missing" with `temperature_missing`.
@@ -102,6 +102,7 @@ F-36 applies. The distances of the curve are always in km and temperatures in
 | at {limit} or warmer | bei {limit} oder wärmer |
 | + {value} per 10 °C colder | + {value} je 10 °C kälter |
 | probably between {lo} and {hi} | wahrscheinlich zwischen {lo} und {hi} |
+| Below {limit}: {text} | Unter {limit}: {text} |
 | As of {date} | Stand {date} |
 | Not known yet | Noch nicht bekannt |
 | {count} measurements | {count} Messungen |
@@ -109,7 +110,7 @@ F-36 applies. The distances of the curve are always in km and temperatures in
 | {count} charges | {count} Ladevorgänge |
 | {count} of {needed} charges | {count} von {needed} Ladevorgängen |
 | With {capacity} usable capacity | Bei {capacity} nutzbarer Kapazität |
-| From the wallbox for 100 %: {value} | Aus der Wallbox für 100 %: {value} |
+| From the wallbox for 100%: {value} | Aus der Wallbox für 100 %: {value} |
 | Check battery capacity | Akkukapazität prüfen |
 | Usable battery capacity | Nutzbare Akkukapazität |
 | Outdoor temperature missing | Außentemperatur fehlt |
@@ -167,8 +168,8 @@ this document as well once it is implemented. P, N and B as in
 4. README, support matrix, release 0.3.3 with the owner's approval.
 5. Update on R with the owner's approval after a current backup, then T-LOG-04 (model part).
 
-The implementation starts when 0.3.2 has been checked on R (T-ENE-27), as
-`roadmap.md` requires.
+By decision of the owner the implementation started before 0.3.2 was checked
+on R (T-ENE-27). A fault found there is corrected in 0.3.3 as well.
 
 ## 8 Differences
 
@@ -221,3 +222,10 @@ The same reviewer checked draft 0.2 and found the structure right. Changed:
 | Conversion to 10 °C assigned to nobody; two counts at once | LOG-18.3 to 18.5, D-69 |
 | Overview without `examined`; axis without a height | LOG-19.3, LOG-18.9 |
 | Figures, dates, texts, place of a test | Sections 1, 2 and 6, texts |
+
+Clarified while building, without a change of the approved content:
+
+| Case left open | Rule |
+|---|---|
+| Energy per start known, its increase in the cold not: "Not known yet" would not say what | LOG-18.4: "Below 15 °C: …"; both unknown: the reason once |
+| Both bounds of a learned value rounded alike | D-67: no range |

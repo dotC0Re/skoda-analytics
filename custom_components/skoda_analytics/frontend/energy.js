@@ -2,7 +2,7 @@
 // (LOG-11 to LOG-15). Nothing is computed here; ranges, reasons and flags are
 // shown as the read API delivers them.
 
-import { h, note, state, tag } from "./dom.js";
+import { h, note, state, tag, tile } from "./dom.js";
 
 const tenth = (c) => (value) => c.f.tenth(value);
 const kwh = (c) => (value) => c.f.energy(value);
@@ -38,22 +38,14 @@ export function energyState(c, value) {
 
 // ----------------------------------------------------------------- overview
 
-function tile(c, name, q, unit, lines) {
+function amountTile(c, name, q, unit, lines) {
+  const none = q.value === null;
   const known = [q.value, q.lo, q.hi].some((v) => v !== null);
-  const texts = lines.filter(Boolean);
-  return h(
-    "div",
-    { class: "card tile" },
-    h("div", { class: "l" }, c.t(name)),
-    h(
-      "div",
-      { class: "v" },
-      q.value === null ? "–" : c.f.tenth(q.value),
-      q.value === null ? null : h("small", {}, ` ${unit}`),
-    ),
-    (known || texts.length ? texts : [c.t("no_data")]).map((text) =>
-      h("div", { class: "d" }, text),
-    ),
+  return tile(
+    c.t(name),
+    none ? "–" : c.f.tenth(q.value),
+    none ? "" : unit,
+    known || lines.some(Boolean) ? lines : [c.t("no_data")],
   );
 }
 
@@ -87,7 +79,7 @@ export function energyTiles(c, data) {
     h(
       "div",
       { class: "tiles" },
-      tile(c, "energy.consumption", consumption, "kWh/100 km", [
+      amountTile(c, "energy.consumption", consumption, "kWh/100 km", [
         between(c, consumption, tenth(c)),
         share("energy.of_distance", consumption, e.coverage),
         consumption.value === null && !none && e.coverage !== null
@@ -97,21 +89,21 @@ export function energyTiles(c, data) {
           ? c.t("tile.before_none")
           : c.t("energy.before", { value: c.f.tenth(before) }),
       ]),
-      tile(c, "energy.driving", driving, "kWh", [
+      amountTile(c, "energy.driving", driving, "kWh", [
         range(c, driving),
         e.reason ? named(c, "energy_reason", e.reason) : "",
         share("energy.of_distance", driving, e.coverage),
         some(none ? "energy.estimated" : "energy.plus_estimated", e.estimated),
         some("energy.plus_unexplained", e.unexplained),
       ]),
-      tile(c, "energy.charging", charging, "kWh", [
+      amountTile(c, "energy.charging", charging, "kWh", [
         range(c, charging),
         e.charges_without_energy
           ? c.tn("energy.charges_without", e.charges_without_energy)
           : "",
         box ? c.t("energy.at_wallbox", { value: box }) : "",
       ]),
-      tile(c, "energy.standby", standby, "kWh", [
+      amountTile(c, "energy.standby", standby, "kWh", [
         range(c, standby),
         share("energy.of_parking", standby, e.standby_coverage),
       ]),
@@ -168,6 +160,13 @@ export function tripEnergy(c, trip) {
   return [
     [c.t("energy.title"), amount(c, e, reason)],
     [c.t("energy.possible"), range(c, e)],
+    // Only with a value and from the distance of ENE-27.5 on (LOG-19.1).
+    [
+      c.t("energy.usual"),
+      e.value === null || e.consumption === null || (e.expected ?? null) === null
+        ? ""
+        : about(c, e.expected),
+    ],
     [
       c.t("energy.consumption"),
       e.consumption === null ? "" : c.f.consumption(e.consumption),

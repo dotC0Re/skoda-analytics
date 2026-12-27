@@ -1557,7 +1557,7 @@
             "name": "Uncertainty (±)"
           },
           "intervals": {
-            "name": "Sections used"
+            "name": "Measurements used"
           },
           "start_energy": {
             "name": "Energy per start (kWh)"
@@ -1747,6 +1747,7 @@
       "overview": "Overview",
       "trips": "Trips",
       "charges": "Charging",
+      "vehicle": "Vehicle",
       "quality": "Data quality"
     },
     "granularity": {
@@ -1961,6 +1962,7 @@
       "estimated": "approx. {value} estimated",
       "unknown": "Energy unknown",
       "possible": "Possible",
+      "usual": "Usual",
       "origin": "Based on",
       "notes": "Notes on energy",
       "wallbox": "Energy from wallbox",
@@ -1998,11 +2000,52 @@
       "charge_bridged": "Contains a charge",
       "start_unsettled": "Battery level uncertain at the start of charging",
       "near_full": "Battery almost full",
-      "implausible": "Unusual consumption",
+      "implausible": "Consumption hardly plausible",
       "wallbox_candidate": "Wallbox charge possible",
       "source_conflict": "Battery and wallbox contradict each other",
       "meter_conflict": "Wallbox counters contradict each other",
       "power_conflict": "Charging power does not match"
+    },
+    "model": {
+      "base": "Base consumption",
+      "without_start": "Without the energy per start",
+      "start": "Energy per start",
+      "at_limit": "at {limit} or warmer",
+      "below": "Below {limit}: {text}",
+      "colder": "+ {value} per 10 °C colder",
+      "probably": "probably between {lo} and {hi}",
+      "as_of": "As of {date}",
+      "not_known": "Not known yet",
+      "measurements": {
+        "one": "{count} measurement",
+        "other": "{count} measurements"
+      },
+      "measurements_of": "{count} of {needed} measurements",
+      "charges": {
+        "one": "{count} charge",
+        "other": "{count} charges"
+      },
+      "charges_of": "{count} of {needed} charges",
+      "with_capacity": "With {capacity} usable capacity",
+      "wallbox_full": "From the wallbox for 100%: {value}",
+      "check_capacity": "Check battery capacity",
+      "capacity": "Usable battery capacity",
+      "temperature_missing": "Outdoor temperature missing",
+      "changed": "Changed consumption",
+      "more": "Higher consumption since {date}",
+      "less": "Lower consumption since {date}",
+      "detected": "Detected on {date}",
+      "size_unknown": "Size not known yet",
+      "no_change": "No change found",
+      "no_further_change": "No further change found",
+      "not_examined": "Currently not checked",
+      "usual": "Usual consumption",
+      "usual_sub": "kWh/100 km by outdoor temperature and distance",
+      "temperature": "Outdoor temperature",
+      "usual_chart": "Line chart of the usual consumption",
+      "history": "Base consumption over time",
+      "history_sub": "As of the 1st, from up to 12 months before",
+      "history_chart": "Chart of the base consumption per month"
     }
   }
 }

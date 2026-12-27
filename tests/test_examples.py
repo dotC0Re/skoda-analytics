@@ -1,23 +1,36 @@
-"""Examples of energy for the tests of the page (T-LOG-15).
+"""Examples of energy for the tests of the page (T-LOG-15, T-LOG-19).
 
 The page is tested with what the balance really delivers, not with invented
 combinations: `tests/frontend/energy.json` holds the answers of the read API
-for the synthetic rows below.
+for the synthetic rows below, and `model.json` those for simulated vehicles.
 """
 
 from __future__ import annotations
 
 import json
+import math
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from custom_components.skoda_analytics import views
-from custom_components.skoda_analytics.energy_model import FLAGS, REASONS
+from custom_components.skoda_analytics.consumption import Consumption
+from custom_components.skoda_analytics.energy_model import (
+    FLAGS,
+    REASONS,
+    ChargingEfficiency,
+    Learned,
+    Quantity,
+)
 
-from .test_balance import DAY, Log, _ene_10, gap, us
+from . import synthetic_consumption as simulated
+from .synthetic_energy import FakeVehicle
+from .test_balance import DAY, TZ, Log, _ene_10, gap, us
 
 FILE = Path(__file__).parent / "frontend" / "energy.json"
+MODELS = FILE.with_name("model.json")
+NOW = 1_937_143_800_000_000  # that of the page's tests, 2031-05-21
 
 
 def _trips(**logs: tuple[Log, int]) -> dict[str, Any]:
@@ -206,3 +219,65 @@ def test_examples_of_the_page() -> None:
     assert methods == {"window", "allocated", "estimate", None}
     sources = {r["source"] for r in examples["charges"].values()}
     assert sources == {"soc", "soc+wallbox", "wallbox", None}
+
+
+# ---------------------------------------------------- learned consumption
+
+
+def _learned(
+    seed: int = 0,
+    first: int = 0,
+    known: float = -math.inf,
+    charges: int = 7,
+    wallbox: bool = True,
+    **kind: Any,
+) -> dict[str, Any]:
+    """`model` for a vehicle that is recorded from a day on until `NOW`."""
+    shift = 1461 * simulated.DAY  # four years: the same seasons
+    rows = [
+        replace(s, start=s.start + shift, end=s.end + shift)
+        for s in simulated.sections(simulated.drive(seed, 446, **kind), known)
+        if s.start >= simulated.at(first * 24) and s.end + shift <= NOW
+    ]
+    model = Consumption(rows, simulated.POINT, TZ)
+    efficiency = Quantity(0.89, 0.86, 0.92), 86.5
+    car = FakeVehicle(capacity=77.0)
+    car.shown = Learned(
+        model.model(NOW),
+        model.history(NOW),
+        model.changes(NOW),
+        model.examined,
+        ChargingEfficiency(charges, *(efficiency if charges >= 5 else ())),
+        model.usual(NOW),
+        model.temperature_missing(NOW),
+    )
+    return views.learned_answer(car, wallbox, NOW)
+
+
+def test_examples_of_the_model() -> None:
+    """T-LOG-19: LOG-18: what the page can have to show, really learned."""
+    raised = {"changes": ((375, 1.15),)}
+    examples = {
+        "learned": _learned(6, **raised),
+        "partly": _learned(1, charges=3, **raised),  # not the energy per start
+        "young": _learned(3, first=400, charges=0),
+        "nothing": _learned(first=446, charges=0),
+        "no_temperature": _learned(3, known=math.inf, wallbox=False),
+        "flat": _learned(g=0.0),  # no influence of the cold
+    }
+    found = json.loads(MODELS.read_text(encoding="utf-8")) if MODELS.exists() else None
+    if found != examples:
+        print(json.dumps(examples, indent=1))  # the new content of the file
+    assert found == examples
+    states = {
+        name: "".join(e["current"][k]["state"][0] for k in ("base", "start", "cold"))
+        for name, e in examples.items()
+    }
+    assert states == {
+        "learned": "lll", "partly": "lul", "young": "uul", "nothing": "uuu",
+        "no_temperature": "luu", "flat": "lll",
+    }  # fmt: skip
+    curves = {name for name, e in examples.items() if e["curve"]}
+    assert curves == {"learned", "flat"}
+    changes = {name: len(e["changes"]) for name, e in examples.items()}
+    assert [n for n, count in changes.items() if count] == ["learned", "partly"]

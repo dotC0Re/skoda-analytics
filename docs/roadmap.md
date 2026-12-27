@@ -236,9 +236,14 @@ relation a(T) + b · distance fitted over the sections between two charges.
 
 ### F Vehicle model views (0.3.x)
 
-Draft specification [`spec-0.3-model-views.md`](spec-0.3-model-views.md),
-reviewed twice by an independent reviewer on 2026-12-27; open: approval by the
-owner (F-53 to F-56). Planned as 0.3.3, built after the check of 0.3.2 on R.
+Specification [`spec-0.3-model-views.md`](spec-0.3-model-views.md), reviewed
+twice by an independent reviewer and approved by the owner on 2026-12-27
+(F-53 to F-56). Planned as 0.3.3. By decision of the owner it is built before
+0.3.2 has been checked on R (T-ENE-27).
+
+Built on 2026-12-27: read API (LOG-17), area "Vehicle" (LOG-18), trips and
+overview (LOG-19); T-LOG-18 to T-LOG-20 passed (P, N and B). Open: the
+release and the model part of T-LOG-04 on R.
 
 ### G Logbook and corrections, backend (0.4.0)
 

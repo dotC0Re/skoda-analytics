@@ -1,6 +1,6 @@
 """Read API: rights, contents, revisions and live state (LOG-04, LOG-05, LOG-10).
 
-T-LOG-03, T-LOG-05, T-LOG-07, T-LOG-10, T-LOG-11, T-LOG-12 and the parts of
+T-LOG-03, T-LOG-05, T-LOG-07, T-LOG-10 to T-LOG-12, T-LOG-18 and the parts of
 T-ANA-06 for the answers and the diagnostics. All rows and energies are
 synthetic; the energies come from `FakeVehicle`, apart from one real
 computation.
@@ -41,6 +41,7 @@ from custom_components.skoda_analytics.energy_model import (
     PeriodEnergy,
     Quantity,
     TripEnergy,
+    UsualConsumption,
 )
 from custom_components.skoda_analytics.evaluation import Evaluator, config_hash
 from custom_components.skoda_analytics.evidence import read_bindings
@@ -890,20 +891,28 @@ def learned() -> Learned:
     charging = ChargingEfficiency(
         6, Quantity(0.91234, lo=0.88888, hi=0.95), 84.44444, True
     )
-    return Learned(new, (old, new), changes, True, charging)
+    usual = tuple(
+        UsualConsumption(km, ((10.0, 20.12345 + km), (15.0, 19.87654 + km)))
+        for km in (5.0, 10.0, 30.0)
+    )
+    return Learned(new, (old, new), changes, True, charging, usual, False)
 
 
 async def test_the_learned_consumption(
     hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """T-LOG-17: LOG-16.1 to 16.3: the model of the published run or nothing."""
+    """T-LOG-17, T-LOG-18: LOG-16.1 to 16.3, 17.1, 17.2, 17.4, 17.6 and 17.8.
+
+    The model of the published run, or nothing at all.
+    """
     runtime = hub.runtime_data
     capacity: list[float | None] = [61.234]
     monkeypatch.setattr(runtime, "capacity", lambda _vehicle: capacity[0])
     run = await march(runtime)
     fake = fake_march()
     fake.shown = learned()
-    full = EnergyResult(run, 1, {A: fake})
+    other = FakeVehicle()
+    full = EnergyResult(run, 1, {A: fake, B: other}, HubEnergy())
     runtime.energy = full
     head = await client.ok("overview", **MARCH)
     before = now_us()
@@ -911,24 +920,27 @@ async def test_the_learned_consumption(
     # The sensors may ask at the same time, with a time of their own.
     assert any(before <= t <= now_us() for t in fake.times)
 
-    def one(value: float, uncertainty: float, state: str) -> dict[str, Any]:
-        return {"value": value, "uncertainty": uncertainty, "state": state}
+    def one(
+        value: float, lo: float, hi: float, uncertainty: float, state: str
+    ) -> dict[str, Any]:
+        found = {"value": value, "lo": lo, "hi": hi}
+        return found | {"uncertainty": uncertainty, "state": state}
 
     current = {
         "month": us(2025, 3, 1),
         "intervals": 45,
-        "base": one(17.654, 0.457, "learned"),  # kWh/100 km
-        "start": one(0.123, 0.068, "learned"),
-        "cold": one(0.023, 0.017, "uncertain"),
+        "base": one(17.654, 16.741, 18.568, 0.457, "learned"),  # kWh/100 km
+        "start": one(0.123, 0.0, 0.259, 0.068, "learned"),
+        "cold": one(0.023, 0.0, 0.057, 0.017, "uncertain"),
     }
     old = {
         "month": us(2025, 2, 1),
         "intervals": 3,
-        "base": one(20.0, 5.0, "uncertain"),
-        "start": one(0.15, 0.1, "uncertain"),
-        "cold": one(0.02, 0.02, "uncertain"),
+        "base": one(20.0, 10.0, 30.0, 5.0, "uncertain"),
+        "start": one(0.15, 0.0, 0.35, 0.1, "uncertain"),
+        "cold": one(0.02, 0.0, 0.06, 0.02, "uncertain"),
     }
-    names = ("begin", "detected", "size", "uncertainty")
+    names = ("begin", "detected", "size", "size_lo", "size_hi", "uncertainty")
     assert answer == {
         "revision": head["revision"],
         "published_at": head["published_at"],
@@ -938,19 +950,45 @@ async def test_the_learned_consumption(
         "changes": [
             {"direction": d} | dict(zip(names, values, strict=True))
             for d, *values in (
-                ("more", us(2024, 5, 6), us(2024, 6, 7), 0.123, 0.035),
-                ("less", us(2025, 3, 2), us(2025, 3, 9), None, None),
+                ("more", us(2024, 5, 6), us(2024, 6, 7), 0.123, 0.054, 0.193, 0.035),
+                ("less", us(2025, 3, 2), us(2025, 3, 9), None, None, None, None),
             )
         ],
         "examined": True,
         "charging": {
             "charges": 6,
+            "charges_needed": 5,
             "efficiency": quantity(0.912, 0.889, 0.95),
             "wallbox_full": 84.444,
             "capacity_doubtful": True,
         },
-    }
-    nothing = dict.fromkeys(("current", "history", "changes", "examined", "charging"))
+        "capacity": 61.234,
+        "cold_limit": 15.0,
+        "intervals_needed": 20,
+        "temperature_missing": False,
+        "curve": [
+            {
+                "distance": km,
+                "points": [
+                    {"temperature": 10.0, "consumption": cold},
+                    {"temperature": 15.0, "consumption": warm},
+                ],
+            }
+            for km, cold, warm in (
+                (5, 25.123, 24.877), (10, 30.123, 29.877), (30, 50.123, 49.877)
+            )
+        ],
+    }  # fmt: skip
+    nothing = dict.fromkeys(answer.keys() - head.keys())
+    assert {"curve", "capacity", "examined"} <= nothing.keys()
+    # Another vehicle has nothing of the first one; its curve is unknown.
+    young = await client.ok("model", vehicle=B)
+    assert (young["changes"], young["curve"], young["capacity"]) == ([], None, 61.234)
+    # Without a wallbox role; the temperature is missing.
+    runtime.energy = replace(full, hub=None)
+    fake.shown = replace(learned(), temperature_missing=True)
+    answer = await client.ok("model", vehicle=A)
+    assert answer["charging"] is None and answer["temperature_missing"] is True
     for result, usable, state in (
         (None, 61.234, "unavailable"),
         (replace(full, run_id=run - 1), 61.234, "unavailable"),
@@ -961,6 +999,40 @@ async def test_the_learned_consumption(
         answer = await client.ok("model", vehicle=A)
         assert answer["energy_state"] == state
         assert {k: answer[k] for k in nothing} == nothing
+
+
+async def test_the_newest_change(
+    hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-LOG-18: LOG-17.7, 17.8: for 60 days, in any period, of this vehicle."""
+    runtime = hub.runtime_data
+    monkeypatch.setattr(runtime, "capacity", lambda _vehicle: 61.234)
+    run = await march(runtime)
+    now, days = now_us(), 24 * HOUR
+    old = ConsumptionChange(True, now - 90 * days, now - 50 * days, 0.1, 0.02)
+    fake = fake_march()
+
+    def shown(*changes: ConsumptionChange) -> Any:
+        fake.shown = replace(learned(), changes=changes)
+        return views._recent_change(fake, now)
+
+    for off, news in ((-1, False), (0, True), (1, True)):
+        one = replace(old, detected=now - 60 * days + off)
+        assert (shown(one) is not None) is news, off
+    assert shown() is None
+    young = ConsumptionChange(False, now - 9 * days, now - 2 * days)
+    assert shown(old, young) == {
+        "direction": "less", "begin": young.begin, "detected": young.detected,
+        "size": None, "size_lo": None, "size_hi": None, "uncertainty": None,
+    }  # fmt: skip
+    runtime.energy = EnergyResult(run, 1, {A: fake, B: FakeVehicle()})
+    today = {"granularity": "week"}
+    for period in (MARCH, {"vehicle": A} | today):
+        answer = await client.ok("overview", **period)
+        assert answer["change"]["detected"] == young.detected
+    assert (await client.ok("overview", vehicle=B, **today))["change"] is None
+    runtime.energy = None
+    assert (await client.ok("overview", **MARCH))["change"] is None
 
 
 async def test_no_energy_without_a_result_for_the_run(
@@ -1153,7 +1225,8 @@ async def test_shapes_of_the_answers(
         counts,
     )
     fake = FakeVehicle(trips={1: TripEnergy()}, charges={1: ChargeEnergy()})
-    fake.shown = learned()
+    young = replace(learned().changes[0], detected=now_us())
+    fake.shown = replace(learned(), changes=(young,))
     hub.runtime_data.energy = EnergyResult(run, 1, {A: fake}, HubEnergy())
 
     def finding(db: Any, _session: int) -> None:
@@ -1175,3 +1248,10 @@ async def test_shapes_of_the_answers(
         shapes[name] = sorted(_shape(answer))
     path = Path(__file__).parent / "frontend" / "shapes.json"
     assert shapes == json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_fields_of_the_requests() -> None:
+    """T-LOG-19: LOG-18.1: the simulated backend refuses every other field."""
+    fields = {name: sorted(map(str, c[1])) for name, c in api.COMMANDS.items()}
+    path = Path(__file__).parent / "frontend" / "commands.json"
+    assert fields == json.loads(path.read_text(encoding="utf-8"))

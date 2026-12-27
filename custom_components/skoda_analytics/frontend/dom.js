@@ -1,6 +1,6 @@
 // Elements from data. Text is only ever added as text nodes (LOG-06, XSS).
 
-const SVG = new Set(["svg", "rect", "line", "text", "path"]);
+const SVG = new Set(["svg", "rect", "line", "text", "path", "circle"]);
 
 /** Create an element; `on…` attributes are listeners, false ones are left out. */
 export function h(tag, attributes = {}, ...children) {
@@ -35,6 +35,19 @@ export function state(level, text, detail) {
     { class: "state" },
     h("span", { class: `dot ${level}`, "aria-hidden": "true" }, dot[level]),
     h("div", {}, text, detail ? h("div", { class: "sub" }, detail) : null),
+  );
+}
+
+/** A tile: name, value with its unit and further lines, texts or elements. */
+export function tile(name, value, unit, lines) {
+  return h(
+    "div",
+    { class: "card tile" },
+    h("div", { class: "l" }, name),
+    h("div", { class: "v" }, value, unit ? h("small", {}, ` ${unit}`) : null),
+    lines
+      .filter(Boolean)
+      .map((line) => (typeof line === "string" ? h("div", { class: "d" }, line) : line)),
   );
 }
 

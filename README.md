@@ -11,9 +11,9 @@ charging and their energy from them. Not yet recommended for general use.
 
 Page in the sidebar (since 0.2.1, English and German):
 
-- "Škoda Analytics" shows an overview, the trips, the charges and the data
-  quality per week, month or year. It only reads, and only administrators see
-  it. Lighter parts of a day's strip mean that the exact time is unknown.
+- "Škoda Analytics" shows an overview, the trips and the charges per week,
+  month or year, what the vehicle usually consumes (since 0.3.3) and the data
+  quality. It only reads, and only administrators see it. Lighter parts of a day's strip mean that the exact time is unknown.
 - The page needs no setup. After an update, reload it once if it says so.
 - With debug logging of `homeassistant.components.websocket_api`, Home
   Assistant itself writes the page's answers, and with them trips and times,
@@ -72,6 +72,13 @@ Energy (since 0.3.0):
   energy that reaches the battery, from at least five charges of 30 % or more
   within a year. It is only as right as the battery capacity you entered; if
   both cannot fit, the attribute `capacity_doubtful` appears.
+- The area "Vehicle" (since 0.3.3) shows both with their probable range, how the
+  base consumption developed, a lasting change, and the usual consumption by
+  outdoor temperature for trips of 5, 10 and 30 km. That chart needs trips
+  below 15 °C and contains only the extra energy of a start in the cold, not a
+  higher consumption while driving. An opened trip from 5 km on shows what is
+  usual for it; short trips look more usual than they were, because their
+  energy is allocated with the same model.
 - Marks say what a value rests on: `provisional` (can still change),
   `assumed_uncharged` (no charge was seen while not observed),
   `charge_bridged` (a charge could not be separated: range only),

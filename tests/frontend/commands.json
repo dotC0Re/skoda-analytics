@@ -1,0 +1,28 @@
+{
+  "info": [],
+  "overview": [
+    "date",
+    "granularity",
+    "vehicle"
+  ],
+  "trips": [
+    "cursor",
+    "date",
+    "granularity",
+    "revision",
+    "vehicle"
+  ],
+  "charges": [
+    "cursor",
+    "date",
+    "granularity",
+    "revision",
+    "vehicle"
+  ],
+  "model": [
+    "vehicle"
+  ],
+  "quality": [
+    "vehicle"
+  ]
+}

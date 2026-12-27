@@ -8,6 +8,12 @@
 <script type="module">
   const frame = document.getElementById("frame");
   const faults = [];
+  addEventListener("unhandledrejection", (event) => stopped(event.reason));
+  addEventListener("error", (event) => stopped(event.error));
+  const stopped = (error) => {
+    document.title = "failed";
+    document.getElementById("out").textContent = `stopped: ${error?.stack}\n${faults.join("\n")}`;
+  };
   let checks = 0;
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const expect = (ok, text) => {
@@ -56,7 +62,7 @@
     }
     return layers.reduceRight((below, top) => over(top, below), [255, 255, 255, 1]);
   };
-  const names = new Set(["km", "kW", "kWh", "AM", "PM"]);
+  const names = new Set(["km", "kW", "kWh", "C", "AM", "PM"]);
   for (const lang of ["de", "en"]) {
     for (let i = 0; i < 84; i += 1) {
       const at = Date.UTC(2031, i, 1 + (i % 7));
@@ -68,6 +74,14 @@
       }
     }
   }
+
+  const currentVisible = (page) => {
+    const row = all(page, "nav")[0].getBoundingClientRect();
+    const own = all(page, "nav [aria-current]")[0].getBoundingClientRect();
+    return own.left >= row.left - 1 && own.right <= row.right + 1;
+  };
+  const tables = (page) =>
+    all(page, "[data-id^=table-]").forEach((b) => one(page, b.dataset.id).click());
 
   function display(page, where, width) {
     const root = page.document.documentElement;
@@ -95,11 +109,24 @@
       const ratio = contrast(parse(style.backgroundColor), backdrop(page, e.parentElement));
       expect(ratio >= 3, `${where}: contrast of ${e.className} ${ratio.toFixed(1)}`);
     }
+    for (const chart of all(page, "svg")) {
+      const boxes = [...chart.querySelectorAll("text")].map((e) => [e.textContent, e.getBoundingClientRect()]);
+      boxes.forEach(([text, a], i) => {
+        expect(a.left >= -1 && a.right <= width + 1, `${where}: "${text}" beyond the edge`);
+        for (const [other, b] of boxes.slice(i + 1)) {
+          const apart = a.right <= b.left || b.right <= a.left || a.bottom <= b.top + 3 || b.bottom <= a.top + 3;
+          expect(apart, `${where}: "${text}" over "${other}"`);
+        }
+      });
+    }
+    expect(currentVisible(page), `${where}: current area hidden`);
+    expect(!one(page, "retry"), `${where}: an error`);
     expect(!page.missingTexts, `${where}: missing ${page.missingTexts}`);
     expect(!page.panel.shadowRoot.textContent.includes("MISSING"), `${where}: value missing`);
   }
 
-  const AREAS = ["overview", "trips", "charges", "quality"];
+  const AREAS = ["overview", "trips", "charges", "vehicle", "quality"];
+  const LEARNED = ["partly", "young", "nothing", "no_temperature", "flat", "long", "two_years"];
   const pages = [];
   for (const area of AREAS) {
     for (const width of [320, 390, 1100]) {
@@ -108,7 +135,8 @@
         pages.push([{ area, lang, dark: Number(lang === "de") }, width]);
       }
     }
-    for (const situation of ["empty", "none", "two", "paged", "unavailable", "sparse"]) {
+    const more = area === "vehicle" ? LEARNED : ["paged", "sparse"];
+    for (const situation of ["empty", "none", "two", "unavailable", ...more]) {
       pages.push([{ area, lang: "de", case: situation }, 320]);
       pages.push([{ area, lang: "en", case: situation }, 1100]);
     }
@@ -118,7 +146,7 @@
     const page = await open(query, width);
     display(page, where, width);
     all(page, ".row").slice(0, 12).forEach((_, i) => all(page, ".row")[i].click());
-    one(page, "table")?.click();
+    tables(page);
     display(page, `${where} opened`, width);
     if (query.case) continue;
     one(page, "g-year")?.click();
@@ -230,6 +258,35 @@
   expect(all(page, ".period")[0].textContent.includes("–"), "race: the week stays");
 
   // chart by keyboard, vehicle names as text, a new version
+  page = await open({ area: "vehicle" }, 320);
+  one(page, "table-usual").click();
+  expect(all(page, "table").length === 1 && all(page, "svg").length === 1, "each card has its own table");
+  one(page, "table-usual").click();
+  page.focus();
+  for (const id of [all(page, "[data-id^=usual-]")[0].dataset.id, "month-2031-05-01"]) {
+    one(page, id).focus();
+    if (!page.document.hasFocus()) one(page, id).dispatchEvent(new FocusEvent("focus"));
+    expect(all(page, ".tip").length === 1, `chart: tooltip of ${id}`);
+    const box = all(page, ".tip")[0]?.getBoundingClientRect();
+    expect(box?.left >= 0 && box.right <= 320, `chart: tooltip of ${id} beyond the edge`);
+  }
+  page.backend.publish();
+  await sleep(80);
+  expect(page.panel.shadowRoot.activeElement?.dataset.id === "month-2031-05-01", "chart: focus kept");
+  page.go("quality");
+  await sleep(80);
+  const nav = all(page, "nav")[0].scrollLeft;
+  expect(nav > 0 && currentVisible(page), "areas: the last one in view");
+  page.backend.publish();
+  await sleep(80);
+  expect(all(page, "nav")[0].scrollLeft === nav, "areas: place kept after a refresh");
+  page.go("overview");
+  await sleep(80);
+  expect(currentVisible(page), "areas: the first one in view");
+  one(page, "change").click();
+  await sleep(80);
+  expect(page.location.pathname === "/skoda-analytics/vehicle" && one(page, "table-usual"), "change: leads to the vehicle");
+
   page = await open({ case: "two" }, 1100);
   page.focus();
   one(page, "bar-2031-05-07").focus();

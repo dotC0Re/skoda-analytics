@@ -1557,7 +1557,7 @@
             "name": "Unsicherheit (±)"
           },
           "intervals": {
-            "name": "Genutzte Abschnitte"
+            "name": "Genutzte Messungen"
           },
           "start_energy": {
             "name": "Energie je Start (kWh)"
@@ -1747,6 +1747,7 @@
       "overview": "Übersicht",
       "trips": "Fahrten",
       "charges": "Laden",
+      "vehicle": "Fahrzeug",
       "quality": "Datenqualität"
     },
     "granularity": {
@@ -1961,6 +1962,7 @@
       "estimated": "ca. {value} geschätzt",
       "unknown": "Energie unbekannt",
       "possible": "Möglich",
+      "usual": "Üblich",
       "origin": "Grundlage",
       "notes": "Hinweise zur Energie",
       "wallbox": "Energie aus der Wallbox",
@@ -1998,11 +2000,52 @@
       "charge_bridged": "Enthält einen Ladevorgang",
       "start_unsettled": "Akkustand bei Ladebeginn unsicher",
       "near_full": "Akku fast voll",
-      "implausible": "Ungewöhnlicher Verbrauch",
+      "implausible": "Verbrauch kaum plausibel",
       "wallbox_candidate": "Wallbox-Ladung möglich",
       "source_conflict": "Akku und Wallbox widersprechen sich",
       "meter_conflict": "Wallbox-Zähler widersprechen sich",
       "power_conflict": "Ladeleistung passt nicht"
+    },
+    "model": {
+      "base": "Grundverbrauch",
+      "without_start": "Ohne Energie je Start",
+      "start": "Energie je Start",
+      "at_limit": "bei {limit} oder wärmer",
+      "below": "Unter {limit}: {text}",
+      "colder": "+ {value} je 10 °C kälter",
+      "probably": "wahrscheinlich zwischen {lo} und {hi}",
+      "as_of": "Stand {date}",
+      "not_known": "Noch nicht bekannt",
+      "measurements": {
+        "one": "{count} Messung",
+        "other": "{count} Messungen"
+      },
+      "measurements_of": "{count} von {needed} Messungen",
+      "charges": {
+        "one": "{count} Ladevorgang",
+        "other": "{count} Ladevorgänge"
+      },
+      "charges_of": "{count} von {needed} Ladevorgängen",
+      "with_capacity": "Bei {capacity} nutzbarer Kapazität",
+      "wallbox_full": "Aus der Wallbox für 100 %: {value}",
+      "check_capacity": "Akkukapazität prüfen",
+      "capacity": "Nutzbare Akkukapazität",
+      "temperature_missing": "Außentemperatur fehlt",
+      "changed": "Geänderter Verbrauch",
+      "more": "Höherer Verbrauch seit {date}",
+      "less": "Niedrigerer Verbrauch seit {date}",
+      "detected": "Erkannt am {date}",
+      "size_unknown": "Höhe noch nicht bekannt",
+      "no_change": "Keine Änderung erkannt",
+      "no_further_change": "Keine weitere Änderung erkannt",
+      "not_examined": "Derzeit nicht geprüft",
+      "usual": "Üblicher Verbrauch",
+      "usual_sub": "kWh/100 km nach Außentemperatur und Strecke",
+      "temperature": "Außentemperatur",
+      "usual_chart": "Liniendiagramm des üblichen Verbrauchs",
+      "history": "Grundverbrauch im Verlauf",
+      "history_sub": "Stand am Monatsersten, aus bis zu 12 Monaten davor",
+      "history_chart": "Diagramm des Grundverbrauchs je Monat"
     }
   }
 }

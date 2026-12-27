@@ -19,7 +19,9 @@ from hashlib import blake2b
 from typing import TYPE_CHECKING, Any, Final
 
 from . import segments
+from .balance import BalanceParams
 from .charging import ChargeFlag
+from .consumption import ConsumptionParams
 from .energy_model import FLAGS
 from .evaluation import config_hash
 from .evidence import mileage_evidence, read_bindings
@@ -37,6 +39,7 @@ if TYPE_CHECKING:
     from .db import Database
     from .energy_model import (
         Coefficient,
+        ConsumptionChange,
         ConsumptionModel,
         EnergyResult,
         HubEnergy,
@@ -467,6 +470,7 @@ def read_overview(db: Database, ctx: Context, req: Request) -> dict[str, Any]:
         "charges": charges,
         "charges_wallbox": wallbox,
         "last_trip": _public(last[0]) if last else None,
+        "change": _recent_change(energy, ctx.now),
     }
 
 
@@ -594,9 +598,16 @@ def read_charges(
 # ---------------------------------------------------- learned consumption
 
 
+_MODEL: Final = ConsumptionParams()
+_BALANCE: Final = BalanceParams()
+CHANGE_SHOWN: Final = 60 * 24 * 3_600_000_000  # PAR-97, µs
+
+
 def _coefficient(c: Coefficient, factor: int = 1) -> dict[str, Any]:
     return {
         "value": _round(factor * c.value),
+        "lo": _round(factor * max(0.0, c.value - 2 * c.uncertainty)),
+        "hi": _round(factor * (c.value + 2 * c.uncertainty)),
         "uncertainty": _round(factor * c.uncertainty),
         "state": "learned" if c.learned else "uncertain",
     }
@@ -612,37 +623,88 @@ def _model(m: ConsumptionModel) -> dict[str, Any]:
     }
 
 
+def _change(c: ConsumptionChange) -> dict[str, Any]:
+    lo = hi = None
+    if c.size is not None and c.uncertainty is not None:
+        lo, hi = c.size - 2 * c.uncertainty, c.size + 2 * c.uncertainty
+    return {
+        "direction": "more" if c.more else "less",
+        "begin": c.begin,
+        "detected": c.detected,
+        "size": _round(c.size),  # 0.1 is 10 % more
+        "size_lo": _round(lo),
+        "size_hi": _round(hi),
+        "uncertainty": _round(c.uncertainty),
+    }
+
+
+def _recent_change(energy: VehicleEnergy | None, now: int) -> dict[str, Any] | None:
+    """The newest change while it is news (LOG-17.7)."""
+    changes = energy.learned(now).changes if energy else ()
+    if not changes or changes[-1].detected < now - CHANGE_SHOWN:
+        return None
+    return _change(changes[-1])
+
+
+_LEARNED: Final = (
+    "current",
+    "history",
+    "changes",
+    "examined",
+    "charging",
+    "capacity",
+    "cold_limit",
+    "intervals_needed",
+    "temperature_missing",
+    "curve",
+)
+
+
+def learned_answer(energy: VehicleEnergy, wallbox: bool, now: int) -> dict[str, Any]:
+    """What `model` says about a vehicle with energy (LOG-16, LOG-17)."""
+    learned = energy.learned(now)
+    charging = learned.charging
+    values = (
+        _model(learned.current),
+        [_model(m) for m in learned.history],
+        [_change(c) for c in learned.changes],
+        learned.examined,
+        {
+            "charges": charging.charges,
+            "charges_needed": _BALANCE.efficiency_min_charges,
+            "efficiency": _quantity(charging.efficiency),
+            "wallbox_full": _round(charging.wallbox_full),
+            "capacity_doubtful": charging.capacity_doubtful,
+        }
+        if wallbox
+        else None,
+        energy.capacity,
+        _MODEL.cold_limit,
+        _MODEL.model_min_intervals,
+        learned.temperature_missing,
+        [
+            {
+                "distance": u.distance,
+                "points": [
+                    {"temperature": t, "consumption": _round(use)}
+                    for t, use in u.points
+                ],
+            }
+            for u in learned.usual
+        ]
+        or None,
+    )
+    return dict(zip(_LEARNED, values, strict=True))
+
+
 def read_model(db: Database, ctx: Context, vehicle: str) -> dict[str, Any]:
     """`model`: consumption, its changes and the charging efficiency (LOG-16)."""
     head, run = _head(db, ctx)
     state, energy = _vehicle_energy(ctx, run, vehicle)
     answer: dict[str, Any] = {**head, "energy_state": state}
     if energy is None:
-        names = ("current", "history", "changes", "examined", "charging")
-        return answer | dict.fromkeys(names)
-    learned = energy.learned(ctx.now)
-    charging = learned.charging
-    return answer | {
-        "current": _model(learned.current),
-        "history": [_model(m) for m in learned.history],
-        "changes": [
-            {
-                "direction": "more" if c.more else "less",
-                "begin": c.begin,
-                "detected": c.detected,
-                "size": _round(c.size),  # 0.1 is 10 % more
-                "uncertainty": _round(c.uncertainty),
-            }
-            for c in learned.changes
-        ],
-        "examined": learned.examined,
-        "charging": {
-            "charges": charging.charges,
-            "efficiency": _quantity(charging.efficiency),
-            "wallbox_full": _round(charging.wallbox_full),
-            "capacity_doubtful": charging.capacity_doubtful,
-        },
-    }
+        return answer | dict.fromkeys(_LEARNED)
+    return answer | learned_answer(energy, run["energy"].hub is not None, ctx.now)
 
 
 # ------------------------------------------------------------- data quality

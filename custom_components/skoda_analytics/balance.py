@@ -1324,6 +1324,8 @@ class Vehicle:
             model.changes(now),
             model.examined,
             self._charging_efficiency(now),
+            model.usual(now),
+            model.temperature_missing(now),
         )
 
     def _charging_efficiency(self, now: int) -> ChargingEfficiency:

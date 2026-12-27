@@ -4,11 +4,14 @@
 import { h, nodes } from "./dom.js";
 import { createFormat } from "./format.js";
 import { CSS as STYLE } from "./style.js";
+import { vehicle } from "./vehicle.js";
 import { charges, filters, overview, quality, trips } from "./views.js";
 
 const DOMAIN = "skoda_analytics";
 const BASE = "/skoda-analytics";
-const AREAS = { overview, trips, charges, quality };
+const AREAS = { overview, trips, charges, vehicle, quality };
+const COMMANDS = { vehicle: "model" }; // where it is not the name of the area
+const TIMELESS = ["vehicle", "quality"]; // without a period and its filter
 const PAGED = ["trips", "charges"];
 // The content cannot be read now, but will be later: keep what is shown.
 const WAITING = ["paused", "no_writer", "not_loaded", "timeout"];
@@ -30,7 +33,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #error = null;
   #waiting = false; // content is missing until it can be read again
   #open = new Set();
-  #table = false;
+  #tables = new Set(); // charts shown as a table
   #small = false;
   #narrow = false;
   #texts = null;
@@ -169,7 +172,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
 
   #request() {
     const request = { vehicle: this.#vehicle };
-    if (this.#area !== "quality") {
+    if (!TIMELESS.includes(this.#area)) {
       request.granularity = this.#granularity;
       if (this.#date) request.date = this.#date;
     }
@@ -178,12 +181,13 @@ class SkodaAnalyticsPanel extends HTMLElement {
 
   /** The visible area with as many pages as wanted, all of one revision. */
   async #fetch(area, request, wanted) {
+    const name = COMMANDS[area] ?? area;
     for (let attempt = 1; ; attempt += 1) {
       try {
-        const pages = [await this.#call(area, request)];
+        const pages = [await this.#call(name, request)];
         while (pages.length < wanted && pages.at(-1).cursor) {
           const { revision, cursor } = pages.at(-1);
-          pages.push(await this.#call(area, { ...request, revision, cursor }));
+          pages.push(await this.#call(name, { ...request, revision, cursor }));
         }
         return pages;
       } catch (error) {
@@ -283,18 +287,12 @@ class SkodaAnalyticsPanel extends HTMLElement {
       period: this.#pages?.[0].period ?? null,
       granularity: this.#granularity,
       open: this.#open,
-      table: this.#table,
+      tables: this.#tables,
       small: this.#small,
       tip: (target, value, label) => this.#showTip(target, value, label),
       go: (area) => this.#go(area),
-      toggle: (key) => {
-        if (!this.#open.delete(key)) this.#open.add(key);
-        this.#render();
-      },
-      toggleTable: () => {
-        this.#table = !this.#table;
-        this.#render();
-      },
+      toggle: (key) => this.#toggle(this.#open, key),
+      toggleTable: (id) => this.#toggle(this.#tables, id),
       setGranularity: (granularity) => {
         this.#granularity = granularity;
         this.#date = null;
@@ -306,6 +304,11 @@ class SkodaAnalyticsPanel extends HTMLElement {
       },
       loadMore: () => this.#load(false, 1),
     };
+  }
+
+  #toggle(set, key) {
+    if (!set.delete(key)) set.add(key);
+    this.#render();
   }
 
   #go(area) {
@@ -334,12 +337,24 @@ class SkodaAnalyticsPanel extends HTMLElement {
     const focused = this.shadowRoot.activeElement?.dataset?.id;
     this.#showTip(null);
     this.#root.className = this.#small ? "small" : "";
+    const scrolled = this.#root.querySelector("nav")?.scrollLeft ?? 0;
     this.#root.replaceChildren(this.#header(c), this.#main(c));
+    this.#showArea(scrolled);
     if (focused) {
       this.#root
         .querySelector(`[data-id="${CSS.escape(focused)}"]`)
         ?.focus({ preventScroll: true });
     }
+  }
+
+  /** Keep the row of areas in place, but its current one visible (LOG-18.1). */
+  #showArea(scrolled) {
+    const nav = this.#root.querySelector("nav");
+    nav.scrollLeft = scrolled;
+    const row = nav.getBoundingClientRect();
+    const own = nav.querySelector("[aria-current]").getBoundingClientRect();
+    if (own.left < row.left) nav.scrollLeft += own.left - row.left;
+    else if (own.right > row.right) nav.scrollLeft += own.right - row.right;
   }
 
   #header(c) {
@@ -431,7 +446,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
       { "aria-busy": String(!ready && !this.#error) },
       nodes([
         this.#banner(c),
-        area !== "quality" && this.#error !== "unauthorized" && this.#vehicle
+        !TIMELESS.includes(area) && this.#error !== "unauthorized" && this.#vehicle
           ? filters(ready ? c : { ...c, period: null })
           : null,
         content,

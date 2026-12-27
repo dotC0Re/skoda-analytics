@@ -46,9 +46,12 @@ h2{font-size:16px;margin:0;font-weight:600}
 .tile .v small{font-size:14px;font-weight:400;color:var(--ink2)}
 .over{margin-bottom:-6px}main>.tags{margin-top:-8px}
 .row .e{display:block;color:var(--ink);font-size:14px}
+.tile .state{padding:4px 0 0;font-size:13px}td .sub{margin:0}
 .tile .l,.tile .d{color:var(--ink2);font-size:13px}
 svg{display:block;width:100%;height:auto;overflow:visible}
 svg text{fill:var(--ink2);font-size:12px;font-variant-numeric:tabular-nums}
+svg .line{fill:none;stroke:var(--trip);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+svg .point{fill:var(--trip)}svg .whisker{stroke:var(--trip);stroke-width:2;opacity:.45}
 svg .best{fill:var(--ink);font-weight:600}
 .legend{display:flex;gap:4px 16px;flex-wrap:wrap;color:var(--ink2);font-size:13px;margin-bottom:8px}
 .legend i{display:inline-block;width:14px;height:10px;border-radius:3px;margin-right:6px}

@@ -22,6 +22,14 @@
 </style>
 <script type="module">
   import { Backend, NOW, createHass } from "./hass.js";
+  /** So many months until May 2031, some of them unknown. */
+  const months = (n) =>
+    Array.from({ length: n }, (_, i) => {
+      const at = Date.UTC(2031, 5 - n + i, 1, -1) * 1000;
+      const state = i % 9 === 4 ? "uncertain" : "learned";
+      const value = 18 + (i % 7) / 4;
+      return { month: at, base: { value, lo: value - 0.8, hi: value + 0.8, state } };
+    });
   const query = new URLSearchParams(location.search);
   const language = query.get("lang") || "en";
   const dark = query.get("dark") === "1";
@@ -40,6 +48,11 @@
     two: { vehicles: [{ id: "car-a", label: "Enyaq" }, { id: "car-b", label: "Elroq" }] },
     paged: { pageDays: 5, otherUnit: 2 },
     none: { vehicles: [] },
+    long: { learned: { history: months(40) } },
+    two_years: { learned: { history: months(24) } },
+    ...Object.fromEntries(
+      ["partly", "young", "nothing", "no_temperature", "flat"].map((m) => [m, { model: m }]),
+    ),
   }[query.get("case")];
   await import(`${base}frontend/panel.js`);
   const panel = document.createElement("skoda-analytics-panel");

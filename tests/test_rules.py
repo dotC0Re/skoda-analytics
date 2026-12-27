@@ -65,6 +65,7 @@ def test_every_rule_and_only_rules_are_named() -> None:
         ("spec-0.3.md", 4),
         ("spec-0.3.x.md", 3),
         ("spec-0.3-model.md", 4),
+        ("spec-0.3-model-views.md", 4),
     ):
         spec = (ROOT / "docs" / name).read_text(encoding="utf-8")
         section = spec.split(f"\n## {first} ")[1].split(f"\n## {first + 1} ")[0]
@@ -72,6 +73,7 @@ def test_every_rule_and_only_rules_are_named() -> None:
     assert {"ENE-23.11", "ENE-33.6", "ANA-08.8", "ANA-09.5", "LOG-10.4"} <= rules
     assert {"LOG-11.7", "LOG-15.4"} <= rules
     assert {"ENE-35.7", "ENE-38.5", "ANA-10.4", "LOG-16.3"} <= rules
+    assert {"LOG-17.8", "LOG-18.10", "LOG-19.3"} <= rules
     # Replaced by the learned consumption (spec-0.3-model.md, section 8).
     rules -= REPLACED
     mentioned, decided = set(), set()

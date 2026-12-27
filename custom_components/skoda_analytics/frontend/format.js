@@ -58,17 +58,25 @@ export function createFormat(locale, timeZone) {
       maximumFractionDigits: digits,
       ...(style === "none" ? { useGrouping: false } : {}),
     }).format(value);
-  // Energies always show one decimal place, also 0.0 and 52.0.
-  const tenth = (value) =>
+  // Energies always show their decimal places, also 0.0 and 52.0.
+  const fixed = (value, digits) =>
     new Intl.NumberFormat(numbers, {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
       ...(style === "none" ? { useGrouping: false } : {}),
-    }).format(Math.abs(value) < 0.05 ? 0 : value);
+    }).format(Math.abs(value) < 0.5 / 10 ** digits ? 0 : value);
+  const tenth = (value) => fixed(value, 1);
   const percent = (value) =>
     new Intl.NumberFormat(numbers, {
       style: "percent",
       maximumFractionDigits: 0,
+    }).format(value);
+  // "+8%"; what rounds to 0 has no sign.
+  const signed = (value) =>
+    new Intl.NumberFormat(numbers, {
+      style: "percent",
+      maximumFractionDigits: 0,
+      signDisplay: "exceptZero",
     }).format(value);
   const plural = new Intl.PluralRules(lang);
   return {
@@ -78,10 +86,13 @@ export function createFormat(locale, timeZone) {
     day,
     number,
     percent,
+    signed,
     plural: (n) => (plural.select(n) === "one" ? "one" : "other"),
     distance: (value, unit) => `${number(value, 1)} ${unit || "km"}`,
     power: (value) => `${number(value, 1)} kW`,
     tenth,
+    hundredth: (value) => fixed(value, 2),
+    temperature: (value) => `${number(value)} °C`,
     energy: (value) => `${tenth(value)} kWh`,
     consumption: (value) => `${tenth(value)} kWh/100 km`,
     hour: (us) =>
@@ -178,14 +189,32 @@ export function hourTicks(dayStart, dayEnd, hourOf) {
   });
 }
 
-/** A round axis: step and maximum for at most four steps. */
-export function axis(values) {
-  const top = Math.max(...known(values), 1);
-  let step = 1;
-  for (const factor of [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000]) {
-    step = factor;
-    if (top / step <= 4) break;
+const STEPS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
+
+/** A round axis from `from` or 0 over all values: at most four steps. */
+function round(from, top) {
+  const over = (step) => {
+    const min = Math.floor(from / step) * step;
+    return { step, min, max: Math.max(Math.ceil(top / step) * step, min + step) };
+  };
+  const fits = ({ step, min, max }) => (max - min) / step <= 4;
+  let step = STEPS.find((s) => fits(over(s))) ?? STEPS.at(-1);
+  while (!fits(over(step))) step *= 2;
+  return over(step);
+}
+
+/** The axis of a chart that begins at 0. */
+export const axis = (values) => round(0, Math.max(...known(values), 1));
+
+/** The axis of a chart that shows only the range of its values (LOG-18.9). */
+export const span = (values) => round(Math.min(...values), Math.max(...values));
+
+/** Heights of names in their order, at least `gap` apart and above `bottom`. */
+export function apart(heights, gap, bottom) {
+  const places = [];
+  for (const y of heights) places.push(Math.max(y, (places.at(-1) ?? -Infinity) + gap));
+  for (let i = places.length - 1, limit = bottom; i >= 0; i -= 1, limit = places[i + 1] - gap) {
+    places[i] = Math.min(places[i], limit);
   }
-  while (top / step > 4) step *= 2;
-  return { step, max: Math.ceil(top / step) * step };
+  return places;
 }

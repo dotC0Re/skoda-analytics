@@ -1,0 +1,1995 @@
+{
+ "learned": {
+  "current": {
+   "month": 1935352800000000,
+   "intervals": 97,
+   "base": {
+    "value": 19.782,
+    "lo": 18.548,
+    "hi": 21.016,
+    "uncertainty": 0.617,
+    "state": "learned"
+   },
+   "start": {
+    "value": 0.105,
+    "lo": 0.0,
+    "hi": 0.228,
+    "uncertainty": 0.062,
+    "state": "learned"
+   },
+   "cold": {
+    "value": 0.028,
+    "lo": 0.002,
+    "hi": 0.054,
+    "uncertainty": 0.013,
+    "state": "learned"
+   }
+  },
+  "history": [
+   {
+    "month": 1898550000000000,
+    "intervals": 0,
+    "base": {
+     "value": 20.0,
+     "lo": 10.0,
+     "hi": 30.0,
+     "uncertainty": 5.0,
+     "state": "uncertain"
+    },
+    "start": {
+     "value": 0.15,
+     "lo": 0.0,
+     "hi": 0.35,
+     "uncertainty": 0.1,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.02,
+     "lo": 0.0,
+     "hi": 0.06,
+     "uncertainty": 0.02,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1901224800000000,
+    "intervals": 62,
+    "base": {
+     "value": 18.262,
+     "lo": 16.941,
+     "hi": 19.582,
+     "uncertainty": 0.66,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.167,
+     "lo": 0.0,
+     "hi": 0.336,
+     "uncertainty": 0.084,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.019,
+     "lo": 0.0,
+     "hi": 0.041,
+     "uncertainty": 0.011,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1903816800000000,
+    "intervals": 118,
+    "base": {
+     "value": 18.017,
+     "lo": 17.033,
+     "hi": 19.001,
+     "uncertainty": 0.492,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.124,
+     "lo": 0.0,
+     "hi": 0.274,
+     "uncertainty": 0.075,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.023,
+     "lo": 0.005,
+     "hi": 0.042,
+     "uncertainty": 0.009,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1906495200000000,
+    "intervals": 176,
+    "base": {
+     "value": 17.876,
+     "lo": 17.069,
+     "hi": 18.684,
+     "uncertainty": 0.404,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.116,
+     "lo": 0.005,
+     "hi": 0.228,
+     "uncertainty": 0.056,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.023,
+     "lo": 0.01,
+     "hi": 0.037,
+     "uncertainty": 0.007,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1909087200000000,
+    "intervals": 231,
+    "base": {
+     "value": 17.783,
+     "lo": 17.075,
+     "hi": 18.491,
+     "uncertainty": 0.354,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.106,
+     "lo": 0.027,
+     "hi": 0.185,
+     "uncertainty": 0.039,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.025,
+     "lo": 0.015,
+     "hi": 0.035,
+     "uncertainty": 0.005,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1911765600000000,
+    "intervals": 294,
+    "base": {
+     "value": 17.862,
+     "lo": 17.215,
+     "hi": 18.509,
+     "uncertainty": 0.324,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.096,
+     "lo": 0.028,
+     "hi": 0.164,
+     "uncertainty": 0.034,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.026,
+     "lo": 0.017,
+     "hi": 0.035,
+     "uncertainty": 0.004,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1914444000000000,
+    "intervals": 346,
+    "base": {
+     "value": 17.868,
+     "lo": 17.264,
+     "hi": 18.473,
+     "uncertainty": 0.302,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.068,
+     "lo": 0.008,
+     "hi": 0.129,
+     "uncertainty": 0.03,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.029,
+     "lo": 0.02,
+     "hi": 0.037,
+     "uncertainty": 0.004,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1917036000000000,
+    "intervals": 411,
+    "base": {
+     "value": 17.931,
+     "lo": 17.373,
+     "hi": 18.488,
+     "uncertainty": 0.279,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.058,
+     "lo": 0.003,
+     "hi": 0.113,
+     "uncertainty": 0.027,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.029,
+     "lo": 0.021,
+     "hi": 0.038,
+     "uncertainty": 0.004,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1919718000000000,
+    "intervals": 495,
+    "base": {
+     "value": 17.84,
+     "lo": 17.332,
+     "hi": 18.347,
+     "uncertainty": 0.254,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.063,
+     "lo": 0.014,
+     "hi": 0.112,
+     "uncertainty": 0.025,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.03,
+     "lo": 0.022,
+     "hi": 0.038,
+     "uncertainty": 0.004,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1922310000000000,
+    "intervals": 543,
+    "base": {
+     "value": 17.69,
+     "lo": 17.204,
+     "hi": 18.176,
+     "uncertainty": 0.243,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.075,
+     "lo": 0.027,
+     "hi": 0.123,
+     "uncertainty": 0.024,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.03,
+     "lo": 0.023,
+     "hi": 0.037,
+     "uncertainty": 0.004,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1924988400000000,
+    "intervals": 607,
+    "base": {
+     "value": 17.675,
+     "lo": 17.212,
+     "hi": 18.137,
+     "uncertainty": 0.231,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.075,
+     "lo": 0.029,
+     "hi": 0.122,
+     "uncertainty": 0.023,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.03,
+     "lo": 0.024,
+     "hi": 0.036,
+     "uncertainty": 0.003,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1927666800000000,
+    "intervals": 670,
+    "base": {
+     "value": 17.66,
+     "lo": 17.216,
+     "hi": 18.104,
+     "uncertainty": 0.222,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.076,
+     "lo": 0.031,
+     "hi": 0.122,
+     "uncertainty": 0.023,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.03,
+     "lo": 0.025,
+     "hi": 0.036,
+     "uncertainty": 0.003,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1930086000000000,
+    "intervals": 729,
+    "base": {
+     "value": 17.615,
+     "lo": 17.191,
+     "hi": 18.038,
+     "uncertainty": 0.212,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.08,
+     "lo": 0.035,
+     "hi": 0.124,
+     "uncertainty": 0.022,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.031,
+     "lo": 0.026,
+     "hi": 0.036,
+     "uncertainty": 0.002,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1932760800000000,
+    "intervals": 730,
+    "base": {
+     "value": 17.756,
+     "lo": 17.328,
+     "hi": 18.184,
+     "uncertainty": 0.214,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.069,
+     "lo": 0.025,
+     "hi": 0.114,
+     "uncertainty": 0.022,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.032,
+     "lo": 0.028,
+     "hi": 0.037,
+     "uncertainty": 0.002,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1935352800000000,
+    "intervals": 97,
+    "base": {
+     "value": 19.782,
+     "lo": 18.548,
+     "hi": 21.016,
+     "uncertainty": 0.617,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.105,
+     "lo": 0.0,
+     "hi": 0.228,
+     "uncertainty": 0.062,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.028,
+     "lo": 0.002,
+     "hi": 0.054,
+     "uncertainty": 0.013,
+     "state": "learned"
+    }
+   }
+  ],
+  "changes": [
+   {
+    "direction": "more",
+    "begin": 1931160759622931,
+    "detected": 1934052851867726,
+    "size": 0.123,
+    "size_lo": 0.048,
+    "size_hi": 0.198,
+    "uncertainty": 0.038
+   }
+  ],
+  "examined": true,
+  "charging": {
+   "charges": 7,
+   "charges_needed": 5,
+   "efficiency": {
+    "value": 0.89,
+    "lo": 0.86,
+    "hi": 0.92
+   },
+   "wallbox_full": 86.5,
+   "capacity_doubtful": false
+  },
+  "capacity": 77.0,
+  "cold_limit": 15.0,
+  "intervals_needed": 20,
+  "temperature_missing": false,
+  "curve": [
+   {
+    "distance": 5.0,
+    "points": [
+     {
+      "temperature": 5.0,
+      "consumption": 27.526
+     },
+     {
+      "temperature": 10.0,
+      "consumption": 24.706
+     },
+     {
+      "temperature": 15.0,
+      "consumption": 21.886
+     }
+    ]
+   },
+   {
+    "distance": 10.0,
+    "points": [
+     {
+      "temperature": 5.0,
+      "consumption": 23.654
+     },
+     {
+      "temperature": 10.0,
+      "consumption": 22.244
+     },
+     {
+      "temperature": 15.0,
+      "consumption": 20.834
+     }
+    ]
+   },
+   {
+    "distance": 30.0,
+    "points": [
+     {
+      "temperature": 5.0,
+      "consumption": 21.072
+     },
+     {
+      "temperature": 10.0,
+      "consumption": 20.602
+     },
+     {
+      "temperature": 15.0,
+      "consumption": 20.132
+     }
+    ]
+   }
+  ]
+ },
+ "partly": {
+  "current": {
+   "month": 1935352800000000,
+   "intervals": 102,
+   "base": {
+    "value": 20.726,
+    "lo": 19.63,
+    "hi": 21.822,
+    "uncertainty": 0.548,
+    "state": "learned"
+   },
+   "start": {
+    "value": 0.095,
+    "lo": 0.0,
+    "hi": 0.251,
+    "uncertainty": 0.078,
+    "state": "uncertain"
+   },
+   "cold": {
+    "value": 0.022,
+    "lo": 0.006,
+    "hi": 0.039,
+    "uncertainty": 0.008,
+    "state": "learned"
+   }
+  },
+  "history": [
+   {
+    "month": 1898550000000000,
+    "intervals": 0,
+    "base": {
+     "value": 20.0,
+     "lo": 10.0,
+     "hi": 30.0,
+     "uncertainty": 5.0,
+     "state": "uncertain"
+    },
+    "start": {
+     "value": 0.15,
+     "lo": 0.0,
+     "hi": 0.35,
+     "uncertainty": 0.1,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.02,
+     "lo": 0.0,
+     "hi": 0.06,
+     "uncertainty": 0.02,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1901224800000000,
+    "intervals": 64,
+    "base": {
+     "value": 17.783,
+     "lo": 16.512,
+     "hi": 19.054,
+     "uncertainty": 0.636,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.163,
+     "lo": 0.001,
+     "hi": 0.326,
+     "uncertainty": 0.081,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.03,
+     "lo": 0.012,
+     "hi": 0.049,
+     "uncertainty": 0.009,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1903816800000000,
+    "intervals": 125,
+    "base": {
+     "value": 17.725,
+     "lo": 16.769,
+     "hi": 18.68,
+     "uncertainty": 0.478,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.089,
+     "lo": 0.0,
+     "hi": 0.199,
+     "uncertainty": 0.055,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.034,
+     "lo": 0.02,
+     "hi": 0.047,
+     "uncertainty": 0.007,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1906495200000000,
+    "intervals": 180,
+    "base": {
+     "value": 17.733,
+     "lo": 16.922,
+     "hi": 18.543,
+     "uncertainty": 0.405,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.091,
+     "lo": 0.001,
+     "hi": 0.18,
+     "uncertainty": 0.045,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.032,
+     "lo": 0.02,
+     "hi": 0.044,
+     "uncertainty": 0.006,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1909087200000000,
+    "intervals": 247,
+    "base": {
+     "value": 18.036,
+     "lo": 17.35,
+     "hi": 18.723,
+     "uncertainty": 0.343,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.072,
+     "lo": 0.0,
+     "hi": 0.148,
+     "uncertainty": 0.038,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.031,
+     "lo": 0.02,
+     "hi": 0.042,
+     "uncertainty": 0.005,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1911765600000000,
+    "intervals": 299,
+    "base": {
+     "value": 18.013,
+     "lo": 17.374,
+     "hi": 18.653,
+     "uncertainty": 0.32,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.053,
+     "lo": 0.0,
+     "hi": 0.121,
+     "uncertainty": 0.034,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.033,
+     "lo": 0.024,
+     "hi": 0.043,
+     "uncertainty": 0.005,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1914444000000000,
+    "intervals": 363,
+    "base": {
+     "value": 18.02,
+     "lo": 17.43,
+     "hi": 18.611,
+     "uncertainty": 0.295,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.033,
+     "lo": 0.0,
+     "hi": 0.095,
+     "uncertainty": 0.031,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.036,
+     "lo": 0.026,
+     "hi": 0.045,
+     "uncertainty": 0.005,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1917036000000000,
+    "intervals": 427,
+    "base": {
+     "value": 18.082,
+     "lo": 17.53,
+     "hi": 18.634,
+     "uncertainty": 0.276,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.026,
+     "lo": 0.0,
+     "hi": 0.083,
+     "uncertainty": 0.029,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.036,
+     "lo": 0.027,
+     "hi": 0.045,
+     "uncertainty": 0.005,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1919718000000000,
+    "intervals": 481,
+    "base": {
+     "value": 18.064,
+     "lo": 17.548,
+     "hi": 18.58,
+     "uncertainty": 0.258,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.033,
+     "lo": 0.0,
+     "hi": 0.086,
+     "uncertainty": 0.027,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.037,
+     "lo": 0.028,
+     "hi": 0.046,
+     "uncertainty": 0.004,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1922310000000000,
+    "intervals": 563,
+    "base": {
+     "value": 17.892,
+     "lo": 17.418,
+     "hi": 18.366,
+     "uncertainty": 0.237,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.042,
+     "lo": 0.0,
+     "hi": 0.094,
+     "uncertainty": 0.026,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.038,
+     "lo": 0.031,
+     "hi": 0.045,
+     "uncertainty": 0.004,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1924988400000000,
+    "intervals": 625,
+    "base": {
+     "value": 18.024,
+     "lo": 17.572,
+     "hi": 18.476,
+     "uncertainty": 0.226,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.033,
+     "lo": 0.0,
+     "hi": 0.082,
+     "uncertainty": 0.025,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.038,
+     "lo": 0.033,
+     "hi": 0.043,
+     "uncertainty": 0.003,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1927666800000000,
+    "intervals": 692,
+    "base": {
+     "value": 18.023,
+     "lo": 17.592,
+     "hi": 18.454,
+     "uncertainty": 0.215,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.039,
+     "lo": 0.0,
+     "hi": 0.086,
+     "uncertainty": 0.024,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.035,
+     "lo": 0.03,
+     "hi": 0.039,
+     "uncertainty": 0.002,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1930086000000000,
+    "intervals": 753,
+    "base": {
+     "value": 18.01,
+     "lo": 17.594,
+     "hi": 18.427,
+     "uncertainty": 0.208,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.044,
+     "lo": 0.0,
+     "hi": 0.09,
+     "uncertainty": 0.023,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.032,
+     "lo": 0.028,
+     "hi": 0.036,
+     "uncertainty": 0.002,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1932760800000000,
+    "intervals": 752,
+    "base": {
+     "value": 18.146,
+     "lo": 17.723,
+     "hi": 18.568,
+     "uncertainty": 0.211,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.034,
+     "lo": 0.0,
+     "hi": 0.081,
+     "uncertainty": 0.023,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.033,
+     "lo": 0.029,
+     "hi": 0.037,
+     "uncertainty": 0.002,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1935352800000000,
+    "intervals": 102,
+    "base": {
+     "value": 20.726,
+     "lo": 19.63,
+     "hi": 21.822,
+     "uncertainty": 0.548,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.095,
+     "lo": 0.0,
+     "hi": 0.251,
+     "uncertainty": 0.078,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.022,
+     "lo": 0.006,
+     "hi": 0.039,
+     "uncertainty": 0.008,
+     "state": "learned"
+    }
+   }
+  ],
+  "changes": [
+   {
+    "direction": "more",
+    "begin": 1930574855784937,
+    "detected": 1933844986607716,
+    "size": 0.151,
+    "size_lo": 0.084,
+    "size_hi": 0.217,
+    "uncertainty": 0.033
+   }
+  ],
+  "examined": true,
+  "charging": {
+   "charges": 3,
+   "charges_needed": 5,
+   "efficiency": {
+    "value": null,
+    "lo": null,
+    "hi": null
+   },
+   "wallbox_full": null,
+   "capacity_doubtful": false
+  },
+  "capacity": 77.0,
+  "cold_limit": 15.0,
+  "intervals_needed": 20,
+  "temperature_missing": false,
+  "curve": null
+ },
+ "young": {
+  "current": {
+   "month": 1935352800000000,
+   "intervals": 26,
+   "base": {
+    "value": 17.282,
+    "lo": 15.352,
+    "hi": 19.212,
+    "uncertainty": 0.965,
+    "state": "uncertain"
+   },
+   "start": {
+    "value": 0.097,
+    "lo": 0.0,
+    "hi": 0.253,
+    "uncertainty": 0.078,
+    "state": "uncertain"
+   },
+   "cold": {
+    "value": 0.019,
+    "lo": 0.0,
+    "hi": 0.047,
+    "uncertainty": 0.014,
+    "state": "learned"
+   }
+  },
+  "history": [
+   {
+    "month": 1932760800000000,
+    "intervals": 0,
+    "base": {
+     "value": 20.0,
+     "lo": 10.0,
+     "hi": 30.0,
+     "uncertainty": 5.0,
+     "state": "uncertain"
+    },
+    "start": {
+     "value": 0.15,
+     "lo": 0.0,
+     "hi": 0.35,
+     "uncertainty": 0.1,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.02,
+     "lo": 0.0,
+     "hi": 0.06,
+     "uncertainty": 0.02,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1935352800000000,
+    "intervals": 26,
+    "base": {
+     "value": 17.282,
+     "lo": 15.352,
+     "hi": 19.212,
+     "uncertainty": 0.965,
+     "state": "uncertain"
+    },
+    "start": {
+     "value": 0.097,
+     "lo": 0.0,
+     "hi": 0.253,
+     "uncertainty": 0.078,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.019,
+     "lo": 0.0,
+     "hi": 0.047,
+     "uncertainty": 0.014,
+     "state": "learned"
+    }
+   }
+  ],
+  "changes": [],
+  "examined": true,
+  "charging": {
+   "charges": 0,
+   "charges_needed": 5,
+   "efficiency": {
+    "value": null,
+    "lo": null,
+    "hi": null
+   },
+   "wallbox_full": null,
+   "capacity_doubtful": false
+  },
+  "capacity": 77.0,
+  "cold_limit": 15.0,
+  "intervals_needed": 20,
+  "temperature_missing": false,
+  "curve": null
+ },
+ "nothing": {
+  "current": {
+   "month": 1935352800000000,
+   "intervals": 0,
+   "base": {
+    "value": 20.0,
+    "lo": 10.0,
+    "hi": 30.0,
+    "uncertainty": 5.0,
+    "state": "uncertain"
+   },
+   "start": {
+    "value": 0.15,
+    "lo": 0.0,
+    "hi": 0.35,
+    "uncertainty": 0.1,
+    "state": "uncertain"
+   },
+   "cold": {
+    "value": 0.02,
+    "lo": 0.0,
+    "hi": 0.06,
+    "uncertainty": 0.02,
+    "state": "uncertain"
+   }
+  },
+  "history": [],
+  "changes": [],
+  "examined": false,
+  "charging": {
+   "charges": 0,
+   "charges_needed": 5,
+   "efficiency": {
+    "value": null,
+    "lo": null,
+    "hi": null
+   },
+   "wallbox_full": null,
+   "capacity_doubtful": false
+  },
+  "capacity": 77.0,
+  "cold_limit": 15.0,
+  "intervals_needed": 20,
+  "temperature_missing": false,
+  "curve": null
+ },
+ "no_temperature": {
+  "current": {
+   "month": 1935352800000000,
+   "intervals": 732,
+   "base": {
+    "value": 18.404,
+    "lo": 17.945,
+    "hi": 18.864,
+    "uncertainty": 0.23,
+    "state": "learned"
+   },
+   "start": {
+    "value": 0.114,
+    "lo": 0.0,
+    "hi": 0.257,
+    "uncertainty": 0.072,
+    "state": "uncertain"
+   },
+   "cold": {
+    "value": 0.013,
+    "lo": 0.0,
+    "hi": 0.041,
+    "uncertainty": 0.014,
+    "state": "uncertain"
+   }
+  },
+  "history": [
+   {
+    "month": 1898550000000000,
+    "intervals": 0,
+    "base": {
+     "value": 20.0,
+     "lo": 10.0,
+     "hi": 30.0,
+     "uncertainty": 5.0,
+     "state": "uncertain"
+    },
+    "start": {
+     "value": 0.15,
+     "lo": 0.0,
+     "hi": 0.35,
+     "uncertainty": 0.1,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.02,
+     "lo": 0.0,
+     "hi": 0.06,
+     "uncertainty": 0.02,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1901224800000000,
+    "intervals": 59,
+    "base": {
+     "value": 16.943,
+     "lo": 15.39,
+     "hi": 18.497,
+     "uncertainty": 0.777,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.194,
+     "lo": 0.037,
+     "hi": 0.351,
+     "uncertainty": 0.078,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.029,
+     "lo": 0.0,
+     "hi": 0.06,
+     "uncertainty": 0.016,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1903816800000000,
+    "intervals": 121,
+    "base": {
+     "value": 17.123,
+     "lo": 16.076,
+     "hi": 18.17,
+     "uncertainty": 0.523,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.182,
+     "lo": 0.033,
+     "hi": 0.331,
+     "uncertainty": 0.075,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.026,
+     "lo": 0.0,
+     "hi": 0.056,
+     "uncertainty": 0.015,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1906495200000000,
+    "intervals": 190,
+    "base": {
+     "value": 17.397,
+     "lo": 16.536,
+     "hi": 18.257,
+     "uncertainty": 0.43,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.146,
+     "lo": 0.0,
+     "hi": 0.292,
+     "uncertainty": 0.073,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.019,
+     "lo": 0.0,
+     "hi": 0.048,
+     "uncertainty": 0.015,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1909087200000000,
+    "intervals": 254,
+    "base": {
+     "value": 17.457,
+     "lo": 16.706,
+     "hi": 18.209,
+     "uncertainty": 0.376,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.129,
+     "lo": 0.0,
+     "hi": 0.274,
+     "uncertainty": 0.073,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.016,
+     "lo": 0.0,
+     "hi": 0.045,
+     "uncertainty": 0.015,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1911765600000000,
+    "intervals": 317,
+    "base": {
+     "value": 17.852,
+     "lo": 17.206,
+     "hi": 18.498,
+     "uncertainty": 0.323,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.105,
+     "lo": 0.0,
+     "hi": 0.25,
+     "uncertainty": 0.072,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.011,
+     "lo": 0.0,
+     "hi": 0.04,
+     "uncertainty": 0.014,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1914444000000000,
+    "intervals": 383,
+    "base": {
+     "value": 17.937,
+     "lo": 17.348,
+     "hi": 18.525,
+     "uncertainty": 0.294,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.096,
+     "lo": 0.0,
+     "hi": 0.24,
+     "uncertainty": 0.072,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.009,
+     "lo": 0.0,
+     "hi": 0.038,
+     "uncertainty": 0.014,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1917036000000000,
+    "intervals": 439,
+    "base": {
+     "value": 17.931,
+     "lo": 17.381,
+     "hi": 18.48,
+     "uncertainty": 0.275,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.092,
+     "lo": 0.0,
+     "hi": 0.235,
+     "uncertainty": 0.072,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.008,
+     "lo": 0.0,
+     "hi": 0.037,
+     "uncertainty": 0.014,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1919718000000000,
+    "intervals": 504,
+    "base": {
+     "value": 17.991,
+     "lo": 17.468,
+     "hi": 18.514,
+     "uncertainty": 0.262,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.092,
+     "lo": 0.0,
+     "hi": 0.236,
+     "uncertainty": 0.072,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.008,
+     "lo": 0.0,
+     "hi": 0.037,
+     "uncertainty": 0.014,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1922310000000000,
+    "intervals": 571,
+    "base": {
+     "value": 17.991,
+     "lo": 17.487,
+     "hi": 18.494,
+     "uncertainty": 0.252,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.104,
+     "lo": 0.0,
+     "hi": 0.247,
+     "uncertainty": 0.072,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.011,
+     "lo": 0.0,
+     "hi": 0.039,
+     "uncertainty": 0.014,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1924988400000000,
+    "intervals": 623,
+    "base": {
+     "value": 17.974,
+     "lo": 17.486,
+     "hi": 18.462,
+     "uncertainty": 0.244,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.115,
+     "lo": 0.0,
+     "hi": 0.258,
+     "uncertainty": 0.072,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.013,
+     "lo": 0.0,
+     "hi": 0.042,
+     "uncertainty": 0.014,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1927666800000000,
+    "intervals": 684,
+    "base": {
+     "value": 18.093,
+     "lo": 17.619,
+     "hi": 18.566,
+     "uncertainty": 0.237,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.121,
+     "lo": 0.0,
+     "hi": 0.264,
+     "uncertainty": 0.072,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.014,
+     "lo": 0.0,
+     "hi": 0.043,
+     "uncertainty": 0.014,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1930086000000000,
+    "intervals": 741,
+    "base": {
+     "value": 18.143,
+     "lo": 17.687,
+     "hi": 18.598,
+     "uncertainty": 0.228,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.125,
+     "lo": 0.0,
+     "hi": 0.268,
+     "uncertainty": 0.071,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.015,
+     "lo": 0.0,
+     "hi": 0.044,
+     "uncertainty": 0.014,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1932760800000000,
+    "intervals": 744,
+    "base": {
+     "value": 18.326,
+     "lo": 17.874,
+     "hi": 18.778,
+     "uncertainty": 0.226,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.12,
+     "lo": 0.0,
+     "hi": 0.263,
+     "uncertainty": 0.072,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.014,
+     "lo": 0.0,
+     "hi": 0.043,
+     "uncertainty": 0.014,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1935352800000000,
+    "intervals": 732,
+    "base": {
+     "value": 18.404,
+     "lo": 17.945,
+     "hi": 18.864,
+     "uncertainty": 0.23,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.114,
+     "lo": 0.0,
+     "hi": 0.257,
+     "uncertainty": 0.072,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.013,
+     "lo": 0.0,
+     "hi": 0.041,
+     "uncertainty": 0.014,
+     "state": "uncertain"
+    }
+   }
+  ],
+  "changes": [],
+  "examined": false,
+  "charging": null,
+  "capacity": 77.0,
+  "cold_limit": 15.0,
+  "intervals_needed": 20,
+  "temperature_missing": true,
+  "curve": null
+ },
+ "flat": {
+  "current": {
+   "month": 1935352800000000,
+   "intervals": 731,
+   "base": {
+    "value": 17.51,
+    "lo": 17.11,
+    "hi": 17.91,
+    "uncertainty": 0.2,
+    "state": "learned"
+   },
+   "start": {
+    "value": 0.088,
+    "lo": 0.041,
+    "hi": 0.135,
+    "uncertainty": 0.023,
+    "state": "learned"
+   },
+   "cold": {
+    "value": 0.0,
+    "lo": 0.0,
+    "hi": 0.004,
+    "uncertainty": 0.002,
+    "state": "learned"
+   }
+  },
+  "history": [
+   {
+    "month": 1898550000000000,
+    "intervals": 0,
+    "base": {
+     "value": 20.0,
+     "lo": 10.0,
+     "hi": 30.0,
+     "uncertainty": 5.0,
+     "state": "uncertain"
+    },
+    "start": {
+     "value": 0.15,
+     "lo": 0.0,
+     "hi": 0.35,
+     "uncertainty": 0.1,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.02,
+     "lo": 0.0,
+     "hi": 0.06,
+     "uncertainty": 0.02,
+     "state": "uncertain"
+    }
+   },
+   {
+    "month": 1901224800000000,
+    "intervals": 60,
+    "base": {
+     "value": 16.952,
+     "lo": 15.491,
+     "hi": 18.412,
+     "uncertainty": 0.73,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.036,
+     "lo": 0.0,
+     "hi": 0.2,
+     "uncertainty": 0.082,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.015,
+     "lo": 0.0,
+     "hi": 0.037,
+     "uncertainty": 0.011,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1903816800000000,
+    "intervals": 124,
+    "base": {
+     "value": 16.861,
+     "lo": 15.83,
+     "hi": 17.893,
+     "uncertainty": 0.516,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.029,
+     "lo": 0.0,
+     "hi": 0.186,
+     "uncertainty": 0.079,
+     "state": "uncertain"
+    },
+    "cold": {
+     "value": 0.013,
+     "lo": 0.0,
+     "hi": 0.032,
+     "uncertainty": 0.01,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1906495200000000,
+    "intervals": 182,
+    "base": {
+     "value": 17.098,
+     "lo": 16.283,
+     "hi": 17.913,
+     "uncertainty": 0.408,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.042,
+     "lo": 0.0,
+     "hi": 0.149,
+     "uncertainty": 0.054,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.01,
+     "lo": 0.0,
+     "hi": 0.024,
+     "uncertainty": 0.007,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1909087200000000,
+    "intervals": 256,
+    "base": {
+     "value": 17.31,
+     "lo": 16.62,
+     "hi": 18.001,
+     "uncertainty": 0.345,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.113,
+     "lo": 0.04,
+     "hi": 0.187,
+     "uncertainty": 0.037,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.01,
+     "uncertainty": 0.005,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1911765600000000,
+    "intervals": 318,
+    "base": {
+     "value": 17.376,
+     "lo": 16.765,
+     "hi": 17.988,
+     "uncertainty": 0.306,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.1,
+     "lo": 0.033,
+     "hi": 0.167,
+     "uncertainty": 0.033,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.001,
+     "lo": 0.0,
+     "hi": 0.01,
+     "uncertainty": 0.005,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1914444000000000,
+    "intervals": 378,
+    "base": {
+     "value": 17.39,
+     "lo": 16.819,
+     "hi": 17.962,
+     "uncertainty": 0.286,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.092,
+     "lo": 0.03,
+     "hi": 0.154,
+     "uncertainty": 0.031,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.001,
+     "lo": 0.0,
+     "hi": 0.01,
+     "uncertainty": 0.004,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1917036000000000,
+    "intervals": 430,
+    "base": {
+     "value": 17.526,
+     "lo": 16.99,
+     "hi": 18.061,
+     "uncertainty": 0.268,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.088,
+     "lo": 0.028,
+     "hi": 0.147,
+     "uncertainty": 0.03,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.001,
+     "lo": 0.0,
+     "hi": 0.01,
+     "uncertainty": 0.004,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1919718000000000,
+    "intervals": 496,
+    "base": {
+     "value": 17.541,
+     "lo": 17.048,
+     "hi": 18.035,
+     "uncertainty": 0.247,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.088,
+     "lo": 0.036,
+     "hi": 0.14,
+     "uncertainty": 0.026,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.001,
+     "lo": 0.0,
+     "hi": 0.009,
+     "uncertainty": 0.004,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1922310000000000,
+    "intervals": 561,
+    "base": {
+     "value": 17.564,
+     "lo": 17.1,
+     "hi": 18.027,
+     "uncertainty": 0.232,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.084,
+     "lo": 0.033,
+     "hi": 0.134,
+     "uncertainty": 0.025,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.007,
+     "uncertainty": 0.004,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1924988400000000,
+    "intervals": 624,
+    "base": {
+     "value": 17.709,
+     "lo": 17.273,
+     "hi": 18.146,
+     "uncertainty": 0.218,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.071,
+     "lo": 0.022,
+     "hi": 0.12,
+     "uncertainty": 0.024,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.006,
+     "uncertainty": 0.003,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1927666800000000,
+    "intervals": 698,
+    "base": {
+     "value": 17.55,
+     "lo": 17.135,
+     "hi": 17.966,
+     "uncertainty": 0.208,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.082,
+     "lo": 0.035,
+     "hi": 0.13,
+     "uncertainty": 0.024,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.004,
+     "uncertainty": 0.002,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1930086000000000,
+    "intervals": 748,
+    "base": {
+     "value": 17.593,
+     "lo": 17.194,
+     "hi": 17.992,
+     "uncertainty": 0.2,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.079,
+     "lo": 0.033,
+     "hi": 0.126,
+     "uncertainty": 0.023,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.004,
+     "uncertainty": 0.002,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1932760800000000,
+    "intervals": 744,
+    "base": {
+     "value": 17.472,
+     "lo": 17.073,
+     "hi": 17.871,
+     "uncertainty": 0.199,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.088,
+     "lo": 0.041,
+     "hi": 0.135,
+     "uncertainty": 0.023,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.004,
+     "uncertainty": 0.002,
+     "state": "learned"
+    }
+   },
+   {
+    "month": 1935352800000000,
+    "intervals": 731,
+    "base": {
+     "value": 17.51,
+     "lo": 17.11,
+     "hi": 17.91,
+     "uncertainty": 0.2,
+     "state": "learned"
+    },
+    "start": {
+     "value": 0.088,
+     "lo": 0.041,
+     "hi": 0.135,
+     "uncertainty": 0.023,
+     "state": "learned"
+    },
+    "cold": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.004,
+     "uncertainty": 0.002,
+     "state": "learned"
+    }
+   }
+  ],
+  "changes": [],
+  "examined": true,
+  "charging": {
+   "charges": 7,
+   "charges_needed": 5,
+   "efficiency": {
+    "value": 0.89,
+    "lo": 0.86,
+    "hi": 0.92
+   },
+   "wallbox_full": 86.5,
+   "capacity_doubtful": false
+  },
+  "capacity": 77.0,
+  "cold_limit": 15.0,
+  "intervals_needed": 20,
+  "temperature_missing": false,
+  "curve": [
+   {
+    "distance": 5.0,
+    "points": [
+     {
+      "temperature": -5.0,
+      "consumption": 19.27
+     },
+     {
+      "temperature": 0.0,
+      "consumption": 19.27
+     },
+     {
+      "temperature": 5.0,
+      "consumption": 19.27
+     },
+     {
+      "temperature": 10.0,
+      "consumption": 19.27
+     },
+     {
+      "temperature": 15.0,
+      "consumption": 19.27
+     },
+     {
+      "temperature": 20.0,
+      "consumption": 19.27
+     },
+     {
+      "temperature": 25.0,
+      "consumption": 19.27
+     }
+    ]
+   },
+   {
+    "distance": 10.0,
+    "points": [
+     {
+      "temperature": -5.0,
+      "consumption": 18.39
+     },
+     {
+      "temperature": 0.0,
+      "consumption": 18.39
+     },
+     {
+      "temperature": 5.0,
+      "consumption": 18.39
+     },
+     {
+      "temperature": 10.0,
+      "consumption": 18.39
+     },
+     {
+      "temperature": 15.0,
+      "consumption": 18.39
+     },
+     {
+      "temperature": 20.0,
+      "consumption": 18.39
+     },
+     {
+      "temperature": 25.0,
+      "consumption": 18.39
+     }
+    ]
+   },
+   {
+    "distance": 30.0,
+    "points": [
+     {
+      "temperature": -5.0,
+      "consumption": 17.803
+     },
+     {
+      "temperature": 0.0,
+      "consumption": 17.803
+     },
+     {
+      "temperature": 5.0,
+      "consumption": 17.803
+     },
+     {
+      "temperature": 10.0,
+      "consumption": 17.803
+     },
+     {
+      "temperature": 15.0,
+      "consumption": 17.803
+     },
+     {
+      "temperature": 20.0,
+      "consumption": 17.803
+     },
+     {
+      "temperature": 25.0,
+      "consumption": 17.803
+     }
+    ]
+   }
+  ]
+ }
+}

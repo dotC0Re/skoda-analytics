@@ -27,16 +27,22 @@ from functools import cached_property
 from typing import Final, NamedTuple
 from zoneinfo import ZoneInfo
 
-from .energy_model import Coefficient, ConsumptionChange, ConsumptionModel
+from .energy_model import (
+    Coefficient,
+    ConsumptionChange,
+    ConsumptionModel,
+    UsualConsumption,
+)
 from .periods import period_bounds
 
 _DAY: Final = 24 * 3_600_000_000  # µs
+_STEP: Final = 5  # °C between two points of the usual consumption (LOG-17.5)
 _EPS: Final = 1e-9  # rounding of the arithmetic, for limits that include a value
 
 
 @dataclass(frozen=True, slots=True)
 class ConsumptionParams:
-    """Parameters of `spec-0.3.md` and `spec-0.3-model.md`, section 5."""
+    """Parameters of `spec-0.3.md` and `spec-0.3-model*.md`, section 5."""
 
     start_energy: float = 0.15  # PAR-76, a in kWh
     start_energy_spread: float = 0.10  # PAR-76
@@ -55,6 +61,7 @@ class ConsumptionParams:
     reading_error: float = 0.4  # PAR-93, points of a drop
     trip_scatter: float = 0.15  # PAR-94, share of b · distance
     cold_sections: int = 5  # PAR-95
+    curve_distances: tuple[float, ...] = (5.0, 10.0, 30.0)  # PAR-96, km
 
 
 class Drive(NamedTuple):
@@ -112,6 +119,8 @@ class _Fit(NamedTuple):
     scatter: float  # s of ENE-35.3
     change: int  # number of the change since which the basis counts, 0 is none
     cold: list[float]  # temperatures of the sections of the basis, ascending
+    basis: list[int]  # numbers of its sections
+    warm: bool  # whether enough intervals have a temperature (ENE-35.5)
 
 
 @dataclass(frozen=True, slots=True)
@@ -325,6 +334,8 @@ class Consumption:
             sorted(
                 t for i in basis if (t := self._sections[i].temperature) is not None
             ),
+            basis,
+            warm,
         )
         self._fits[month] = fit
         return fit
@@ -404,6 +415,40 @@ class Consumption:
     def model(self, at: int) -> ConsumptionModel:
         """The model of the month of `at`."""
         return self._of(self._month(at)).model
+
+    def temperature_missing(self, at: int) -> bool:
+        """Whether only the temperatures keep the cold unknown (LOG-17.3)."""
+        fit = self._of(self._month(at))
+        return fit.model.intervals >= self._params.model_min_intervals and not fit.warm
+
+    def usual(self, at: int) -> tuple[UsualConsumption, ...]:
+        """The usual consumption at the temperatures driven (LOG-17.4 to 17.6)."""
+        p = self._params
+        fit = self._of(self._month(at))
+        m = fit.model
+        if not (m.base.learned and m.start.learned and m.cold.learned):
+            return ()
+        driven: list[float] = []
+        for i in fit.basis:
+            for one in self._sections[i].intervals:
+                known = [d.temperature for d in one.drives if d.temperature is not None]
+                if len(known) == len(one.drives):
+                    driven += known
+        first = math.ceil(min(driven) / _STEP)
+        last = math.floor(max(driven) / _STEP)
+        if last <= first or first * _STEP >= p.cold_limit:
+            return ()
+        temperatures = [float(n * _STEP) for n in range(first, last + 1)]
+        return tuple(
+            UsualConsumption(
+                km,
+                tuple(
+                    (t, 100 * self._energy(fit, Drive(km, t)) / km)
+                    for t in temperatures
+                ),
+            )
+            for km in p.curve_distances
+        )
 
     def history(self, now: int) -> tuple[ConsumptionModel, ...]:
         """One model per month since the first section, oldest first."""

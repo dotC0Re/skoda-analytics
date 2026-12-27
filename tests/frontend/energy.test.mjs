@@ -3,7 +3,6 @@
 // Run: node --test tests/frontend/
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
@@ -21,69 +20,8 @@ import {
   trips,
 } from "../../custom_components/skoda_analytics/frontend/views.js";
 import ENERGY from "./energy.json" with { type: "json" };
-import { Backend, createHass } from "./hass.js";
-
-/** As much of the DOM as `h` uses. */
-class Element {
-  constructor(name) {
-    Object.assign(this, { name, attributes: {}, children: [] });
-  }
-  addEventListener() {}
-  setAttribute(name, value) {
-    this.attributes[name] = value;
-  }
-  append(...children) {
-    this.children.push(...children);
-  }
-  cloneNode() {
-    return this;
-  }
-  get text() {
-    return this.children.map((c) => c.text ?? c).join("");
-  }
-  /** All elements whose class or name is this. */
-  all(what) {
-    return this.children
-      .filter((c) => c instanceof Element)
-      .flatMap((c) => [
-        ...(c.name === what || c.attributes.class?.split(" ").includes(what) ? [c] : []),
-        ...c.all(what),
-      ]);
-  }
-}
-globalThis.document = {
-  createElement: (name) => new Element(name),
-  createElementNS: (_, name) => new Element(name),
-};
-
-const plain = (text) => text.replace(/[\u00a0\u2009\u202f]/g, " ").trim();
-const texts = (elements) => elements.map((e) => plain(e.text));
-const root = (content) => {
-  const all = new Element("root");
-  all.append(...[content].flat(9).filter(Boolean));
-  return all;
-};
-
-async function context(language = "en", changes = {}) {
-  const url = `../../custom_components/skoda_analytics/translations/${language}.json`;
-  const own = JSON.parse(readFileSync(new URL(url, import.meta.url), "utf8"));
-  const localize = await createHass(null, own, { language }).loadBackendTranslation();
-  const t = (key, values) =>
-    localize(`component.skoda_analytics.config_panel.${key}`, values);
-  const f = createFormat({ language }, "Europe/Berlin");
-  return {
-    t,
-    f,
-    tv: (group, value, values) => t(`${group}.${value}`, values),
-    tn: (key, n) => t(`${key}.${f.plural(n)}`, { count: f.number(n) }),
-    issue: (key) => key,
-    now: () => 0,
-    loadedAt: 0,
-    open: new Set(),
-    live: { loaded: true, recording: "recording", paused: false, view: "current" },
-    ...changes,
-  };
-}
+import { Backend } from "./hass.js";
+import { context, plain, root, texts } from "./page.js";
 
 test("numbers of energy: one decimal place, no signed zero", () => {
   // LOG-11.5 and LOG-11.6
@@ -282,10 +220,10 @@ test("every kind of trip", async () => {
   const still = area(c, trips, { ...TRIP, energy: zero }).all("row")[0].text;
   assert.ok(plain(still).includes("approx. 0.0 kWh · 0.0 kWh/100 kmBattery 80%"), still);
   assert.equal(opened(c, trips, { ...TRIP, energy: zero }).Energy, "approx. 0.0 kWh");
-  // only an unusual consumption is a mark of the closed row
+  // only a hardly plausible consumption is a mark of the closed row
   for (const [name, wanted] of [
-    ["implausible", ["Unusual consumption"]], ["assumed", []], ["replaced", []],
-    ["allocated", ["Unusual consumption"]],
+    ["implausible", ["Consumption hardly plausible"]], ["assumed", []], ["replaced", []],
+    ["allocated", ["Consumption hardly plausible"]],
   ]) {
     const energy = { ...ENERGY.trips[name] };
     if (name === "allocated") energy.flags = ["implausible"]; // with any method
@@ -369,7 +307,7 @@ test("without energy every area names the state and keeps the rest", async () =>
   assert.ok(line.includes("kWh") && plain(found.text).includes(`${line} · Battery`));
   page.last_trip.energy = ENERGY.trips.implausible;
   const odd = root(overview({ ...c, pages: [page], period: page.period }));
-  assert.ok(plain(odd.text).includes("kWh/100 km · Unusual consumption · Battery"));
+  assert.ok(plain(odd.text).includes("kWh/100 km · Consumption hardly plausible · Battery"));
   const ready = area(c, trips, { ...TRIP, energy: ENERGY.trips.window });
   assert.equal(ready.all("state").length, 0);
   // the note about another unit belongs to the distances above the energy

@@ -1,8 +1,10 @@
 // A stand-in for Home Assistant with synthetic data, for the test page. All
 // data is invented; the clock stands still at NOW. The energy comes from
-// examples that the balance computed (tests/test_examples.py).
+// examples that the balance and the learned model computed (tests/test_examples.py).
 
+import COMMANDS from "./commands.json" with { type: "json" };
 import ENERGY from "./energy.json" with { type: "json" };
+import MODELS from "./model.json" with { type: "json" };
 
 const MIN = 60_000_000;
 const HOUR = 60 * MIN;
@@ -199,6 +201,10 @@ export class Backend {
         database: { data: head, reason: null },
       };
     }
+    const allowed = ["type", ...COMMANDS[name]];
+    if (Object.keys(message).some((field) => !allowed.includes(field))) {
+      throw { code: "invalid_format", message: "synthetic" };
+    }
     const reason = this.live.paused ? "paused" : null;
     if (name === "quality") return this.#quality(head, reason);
     if (reason) throw { code: reason, message: "synthetic" };
@@ -270,6 +276,7 @@ export class Backend {
       charges: charges.length,
       charges_wallbox: charges.filter((c) => c.site === "wallbox").length,
       energy_state: this.energyState,
+      change: this.energy(this.#learned().changes?.at(-1) ?? null),
       last_trip: last ? { ...last, energy: this.energy(tripEnergy(last)) } : null,
     };
   }
@@ -320,30 +327,18 @@ export class Backend {
     };
   }
 
-  // Not shown on the page yet, only in the shape of the answer.
+  /** One of the examples, with changes of its fields. */
+  #learned() {
+    const { model = "learned", learned } = this.options;
+    return { ...MODELS[model], ...learned };
+  }
+
   #model(head) {
-    const learned = (value, uncertainty) => ({ value, uncertainty, state: "learned" });
-    const current = {
-      month: bounds("month", date(NOW))[0],
-      intervals: 120,
-      base: learned(17.5, 0.5),
-      start: learned(0.15, 0.04),
-      cold: learned(0.03, 0.004),
-    };
-    const change = { direction: "more", begin: NOW, detected: NOW, size: 0.1 };
+    const values = Object.entries(this.#learned());
     return {
       ...head,
       energy_state: this.energyState,
-      current: this.energy(current),
-      history: this.energy([current]),
-      changes: this.energy([{ ...change, uncertainty: 0.03 }]),
-      examined: this.energy(true),
-      charging: this.energy({
-        charges: 12,
-        efficiency: { value: 0.9, lo: 0.88, hi: 0.92 },
-        wallbox_full: 85.6,
-        capacity_doubtful: false,
-      }),
+      ...Object.fromEntries(values.map(([name, value]) => [name, this.energy(value)])),
     };
   }
 
