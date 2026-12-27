@@ -908,7 +908,8 @@ async def test_the_learned_consumption(
     head = await client.ok("overview", **MARCH)
     before = now_us()
     answer = await client.ok("model", vehicle=A)
-    assert before <= fake.times[-1] <= now_us()
+    # The sensors may ask at the same time, with a time of their own.
+    assert any(before <= t <= now_us() for t in fake.times)
 
     def one(value: float, uncertainty: float, state: str) -> dict[str, Any]:
         return {"value": value, "uncertainty": uncertainty, "state": state}
