@@ -94,8 +94,30 @@ Energy (since 0.3.0):
   `total_increasing`. For the energy dashboard of Home Assistant use the energy
   counter of your wallbox.
 
-Release 0.2.0 migrates the data set to schema 3 (0.1.1 and 0.1.2: schema 2);
-later releases do not change it.
+Logbook and corrections (since 0.4.0, so far without a page of its own):
+
+- An administrator can assign drivers, add notes, hide a trip, split it, enter
+  a trip where distance is unexplained, enter the energy of a charging receipt,
+  link a wallbox session to a charge, and mark tyre changes, software updates
+  and workshop visits. For now this works through the WebSocket API only; the
+  page for it follows in the next release.
+- An entry never changes recorded data. It stays with its kilometres when the
+  evaluation is rebuilt or history is imported later, and every entry can be
+  undone.
+- Drivers are names without a link to Home Assistant users. Names and notes
+  are stored in the data set and its backups, never in logs, diagnostics or
+  sensors.
+- Sensors per vehicle: assigned distance in percent (total; month and year are
+  disabled by default) and trips without driver, both counted from the first
+  trip that has a driver.
+- A receipt narrows the energy of a charge. If it contradicts the battery
+  level, it is shown but not used.
+- After the first tyre marker, winter tyres have a consumption of their own.
+  Enter every change then, otherwise both are mixed; the base consumption has
+  no value until enough trips on the new tyres exist.
+
+Release 0.2.0 migrates the data set to schema 3 (0.1.1 and 0.1.2: schema 2),
+release 0.4.0 to schema 4.
 Take a Home Assistant backup before the update: going back to an earlier
 release needs that backup.
 
