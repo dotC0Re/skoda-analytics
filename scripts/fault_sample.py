@@ -69,6 +69,7 @@ _SPARE = "one column more, which is never read"
 _FIRST = "the first interval shares no rounding, so its factor is 0"
 _AGAIN = "the month is entered a second time, with the same result"
 _BEGIN = "set before it is read, because both sums start at 0"
+_UNUSED = "only the errors of the full fit are read"
 _ORDER = "only own before ha_history matters here"
 EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
     "corrections": {
@@ -115,8 +116,9 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             )
         },
         "if lo <= hi + EPS:": {"lo <= hi + EPS -> lo < hi + EPS": _EPS},
-        "if _forward(anchors[start : bad + 1], _steps(wide), 0, bad - start)[1]"
-        " is not None:": {"bad + 1 -> bad + 2": "the pass stops before that anchor"},
+        "found = _forward(anchors[start : bad + 1], _steps(wide), 0, bad - start)": {
+            "bad + 1 -> bad + 2": "the pass stops before that anchor"
+        },
         "fixed = {first, last} | {a for a in ends if first < a < last}": {
             "first < a < last -> first <= a < last": _HELD,
             "first < a < last -> first < a <= last": _HELD,
@@ -149,25 +151,20 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
     "consumption": {
         "_EPS: Final = 1e-9  # rounding of the arithmetic, for limits that include"
         " a value": {"_EPS: Final = 1e-09 -> _EPS: Final = 2e-09": _EPS},
-        "products = [[0.0] * 4 for _ in range(4)]": {
-            "[0.0] * 4 -> [0.0] * 5": _SPARE,
-            "range(4) -> range(5)": _SPARE,
-        },
-        "before, divisor = [0.0] * 4, 1.0": {
+        "before, divisor = [0.0] * size, 1.0": {
             "[0.0] -> [1.0]": _FIRST,
-            "([0.0] * 4, 1.0) -> ([0.0] * 4, 2.0)": _FIRST,
+            "([0.0] * size, 1.0) -> ([0.0] * size, 2.0)": _FIRST,
         },
-        "values = [0.0] * 3": {"[0.0] * 3 -> [0.0] * 4": _SPARE},
-        "errors = [0.0] * 3": {
-            "[0.0] -> [1.0]": "only the errors of the full fit are read",
-            "[0.0] * 3 -> [0.0] * 4": _SPARE,
+        "errors = [0.0] * 4": {"[0.0] -> [1.0]": _UNUSED},
+        "errors[3] = math.sqrt(sum(sum(row[-2:]) for row in inverse[-2:]))": {
+            "-2 -> +2": _UNUSED
         },
-        "scatter = max(1.0, math.sqrt(max(rest, 0.0) / (n - 3)))": {
+        "scatter = max(1.0, math.sqrt(max(rest, 0.0) / (n - len(every))))": {
             "max(rest, 0.0) -> max(rest, 1.0)": "the scatter is at least 1 anyway"
         },
         "if values[1] < 0:": {"values[1] < 0 -> values[1] <= 0": _ZERO},
         "if values[0] < 0:": {"values[0] < 0 -> values[0] <= 0": _ZERO},
-        "free = (1, 2) if values[1] > 0 else (2,)": {
+        "free = (1, *per_km) if values[1] > 0 else per_km": {
             "values[1] > 0 -> values[1] >= 0": (
                 "in practice a g set to 0 becomes negative again without a"
             ),
@@ -175,8 +172,11 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
                 "in practice a g set to 0 becomes negative again without a"
             ),
         },
-        "if values[2] <= 0:  # ENE-35.7: the start values": {
-            "values[2] <= 0 -> values[2] < 0": "a fitted value is never exactly 0"
+        "if min(values[2], values[2] + values[3]) <= 0:": {
+            "min(values[2], values[2] + values[3]) <= 0"
+            " -> min(values[2], values[2] + values[3]) < 0": (
+                "a fitted value is never exactly 0"
+            )
         },
         "i = bisect_right(self._months, at, key=lambda m: m[0])": {
             "m[0] -> m[1]": _AGAIN
@@ -189,9 +189,8 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
         "return Coefficient(value, error, enough and error <= limit)": {
             "error <= limit -> error < limit": _EPS
         },
-        "base = enough and errors[2] <= p.base_uncertainty_max * b + _EPS": {
-            "errors[2] <= p.base_uncertainty_max * b + _EPS"
-            " -> errors[2] < p.base_uncertainty_max * b + _EPS": _EPS
+        "km[1] > km[0],": {
+            "km[1] > km[0] -> km[1] >= km[0]": "the rule leaves equal distances open"
         },
         "begins = [0, 0]": {
             "[0, 0] -> [1, 0]": _BEGIN,
@@ -274,9 +273,15 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             " 0.0) -> _Node(CHARGE, row, row.start_lo, row.start_hi, row.end_lo,"
             " row.end_hi, 1.0)": _CHARGE
         },
-        "trip.extra.append(Item(CHARGE, *limits, 0.0, c.wallbox))": {
-            "Item(CHARGE, *limits, 0.0, c.wallbox)"
-            " -> Item(CHARGE, *limits, 1.0, c.wallbox)": _CHARGE
+        "item = Item(CHARGE, *limits, 0.0, c.wallbox, c.receipt)": {
+            "Item(CHARGE, *limits, 0.0, c.wallbox, c.receipt)"
+            " -> Item(CHARGE, *limits, 1.0, c.wallbox, c.receipt)": _CHARGE
+        },
+        'self.row.kind == "imported_public" and self.row.soc_gain is None': {
+            "self.row.kind == 'imported_public' and self.row.soc_gain is None"
+            " -> self.row.kind == 'imported_public' or self.row.soc_gain is None": (
+                "the second computation without the receipt gives the same"
+            )
         },
         "shown = drop >= self._p.point_min_drop - EPS": {
             "drop >= self._p.point_min_drop - EPS"

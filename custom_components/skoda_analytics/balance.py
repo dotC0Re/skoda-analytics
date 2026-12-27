@@ -34,7 +34,7 @@ and of `docs/spec-0.4.md`:
 * ENE-40.5: the SoC gain stays a lower limit of a hidden charge. A gap in the
   observation whose rise is that of the charge makes nothing possible either,
   like that of a public charge (25.5). If all proofs contradict, the charge is
-  possible as before, and what was left out until then stays out.
+  possible as before, and everything else is computed again without them.
 * ENE-40.5: a receipt also stands for the missing gain of an imported charge
   inside a single trip.
 * ENE-40.7: a receipt that takes part has narrowed the value, like a wallbox.
@@ -688,8 +688,8 @@ class _Builder:
         if kwh is None:
             return None
         ac, dc = p.eta_ac, p.eta_dc
-        either = min(ac[0], dc[0]), max(ac[1], dc[1])
-        eta_lo, eta_hi = {"ac": ac, "dc": dc}.get(row.charge_type or "", either)
+        unknown = ac[0], dc[1]
+        eta_lo, eta_hi = {"ac": ac, "dc": dc}.get(row.charge_type or "", unknown)
         return (
             -eta_hi * (kwh + p.meter_tolerance) / self.point,
             -eta_lo * max(0.0, kwh - p.meter_tolerance) / self.point,
@@ -1043,7 +1043,7 @@ class Vehicle:
         entries: VehicleEntries = _NOTHING,
         left_out: Mapping[int, Sources] = MappingProxyType({}),
     ) -> None:
-        """`left_out` are the sources by charge_id that contradicted before."""
+        """`left_out` are the lost proofs by charge_id (ENE-40.5)."""
         self.capacity = capacity
         self._p = p
         self._entries = entries
@@ -1102,9 +1102,8 @@ class Vehicle:
             c.row.charge_id: self._public_charge(c, counts)
             for c, counts in self._public
         }
-        self.left_out = {n.row.charge_id: n.left_out for n in mine if n.left_out}
-        self.unproven = any(n.unproven for n in mine)  # ENE-40.5
-        self.source_conflicts = len(self.left_out)
+        self.unproven = {n.row.charge_id: n.left_out for n in mine if n.unproven}
+        self.source_conflicts = sum(bool(n.left_out) for n in mine)
         qualified = [n for n in trips if n.kind == TRIP and n.value is not None]
         km = sum(n.km for n in qualified)
         assumed = sum(n.km for n in qualified if "assumed_uncharged" in n.flags)
@@ -1758,8 +1757,9 @@ def _vehicle(
     Every time it is one charge less, so this ends.
     """
     vehicle = Vehicle(rows, vehicle_id, capacity, sessions, tz, p, entries)
+    left_out: dict[int, Sources] = {}
     while vehicle.unproven:
-        left_out = vehicle.left_out
+        left_out |= vehicle.unproven
         vehicle = Vehicle(
             rows, vehicle_id, capacity, sessions, tz, p, entries, left_out
         )

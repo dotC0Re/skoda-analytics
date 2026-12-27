@@ -886,6 +886,13 @@ def test_period_without_value() -> None:
     lo, hi = 3 * DAY + 60, 3 * DAY + 120
     assert none_or_zero(lo - 9, lo) == none_or_zero(hi, hi + 9) == (0, 0, 0)
     assert none_or_zero(lo - 9, lo + 1)[0] is none_or_zero(hi - 1, hi + 9)[0] is None
+    # Also after the newest trip, if the SoC has risen by a single point.
+    for soc, value in ((51, 0), (52, None)):
+        log.rows.segments[2].energy["park"] = {
+            "gaps": [gap(4 * DAY + 60, 4 * DAY + 120, None, None, 51, soc)]
+        }
+        v = log.vehicle()
+        assert none_or_zero(4 * DAY + 60, 4 * DAY + 120)[0] == value
 
 
 def test_bounds_of_a_period() -> None:
