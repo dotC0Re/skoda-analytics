@@ -10,12 +10,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import sqlite3
 import threading
 import time
 import uuid
 from dataclasses import replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -25,7 +27,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.skoda_analytics import api, backup, commands
-from custom_components.skoda_analytics.const import DOMAIN
+from custom_components.skoda_analytics.const import CONF_WALLBOX, DOMAIN
 from custom_components.skoda_analytics.db import now_us
 from custom_components.skoda_analytics.diagnostics import (
     async_get_config_entry_diagnostics,
@@ -48,6 +50,7 @@ from .test_api import (  # noqa: F401 - fixtures
     B,
     Client,
     _insert,
+    _same_bindings,
     charge,
     client,
     hub,
@@ -467,7 +470,7 @@ def test_the_form_of_a_command() -> None:
 
 
 async def test_expected_state(hass: HomeAssistant, hub: Any, book: Book) -> None:  # noqa: F811
-    """T-LOG-02: LOG-24.1 to 24.5, 29.1; at most one of two is stored."""
+    """T-LOG-02: LOG-24.1 to 24.5, 29.1, SEC-07.2; one of two is stored."""
     one, two = await book.driver("One"), await book.driver("Two")
     targets = await book.on("driver", 0)
     sent = [book.message("assign", driver=d, targets=targets) for d in (one, two, None)]
@@ -864,6 +867,29 @@ async def test_charges_and_sessions(book: Book) -> None:
     assert await link(1, 0) == "overlap"
 
 
+async def test_digest(book: Book) -> None:
+    """T-SEC-03: DBS-10.3: only the key of the data set makes a digest fit."""
+    message = book.message("create_driver", name="A")
+    first = await book.ok("command", **message)
+
+    async def change(sql: str) -> None:
+        await book.runtime.async_transaction(lambda db, _s: db.conn.execute(sql))
+
+    key = "UPDATE meta SET value = '{}' WHERE key = 'digest_key'"
+    ((old,),) = await book.runtime.async_query(
+        lambda db: db.conn.execute(
+            "SELECT value FROM meta WHERE key = 'digest_key'"
+        ).fetchall()
+    )
+    assert re.fullmatch("[0-9a-f]{64}", old)
+    await change(key.format("0" * 64))
+    assert await book.error("command", **message) == "command_reused"
+    await change(key.format(old))
+    assert await book.ok("command", **message) == first
+    await change("UPDATE correction SET digest = ''")  # after a deletion
+    assert await book.error("command", **message) == "command_reused"
+
+
 # ------------------------------------------------------- notices and rights
 
 
@@ -1149,3 +1175,90 @@ async def test_entries_after_real_runs(tmp_path: Path) -> None:
         await rt.async_transaction(lambda d, _s: invalidate(d))
         assert await _run(rt) is None  # a rebuild
     db.close()
+
+
+# ------------------------------------------------ into the energy balance
+
+
+async def test_entries_change_the_energy(
+    hass: HomeAssistant, book: Book, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-ENE-29: ENE-40.4, 40.7, 41.1, 41.3, LOG-28.2, 28.4: from command to answer.
+
+    T-ENE-28: ENE-39.9: other markers change no value.
+    """
+    runtime = book.runtime
+    monkeypatch.setattr(runtime, "capacity", lambda _vehicle: 60.0)
+    options = MappingProxyType({CONF_WALLBOX: {"wallbox_status": "x"}})
+    object.__setattr__(runtime.entry, "options", options)  # without a reload
+    end = CHARGED + 2 * HOUR
+    points = {"q0": [CHARGED - MIN, 40], "q1": [CHARGED, 40], "end": [end, end]}
+    evidence = json.dumps({"energy": points | {"park": {}}})
+    await publish(runtime, TRIPS, [charge(CHARGED, end, evidence=evidence)])
+    evidence = json.dumps({"energy": {"counter": [500.0, 526.0]}})
+    await add_sessions(runtime, session(CHARGED, evidence=evidence))
+    await runtime.async_transaction(_same_bindings)
+    runtime.evaluator.async_capacity_changed()
+    await until(hass, lambda: runtime.energy is not None)
+
+    async def after(kind: str, **fields: Any) -> tuple[dict[str, Any], float]:
+        """Energy of the charge and unassigned wallbox energy after a command."""
+        old = runtime.energy.revision
+        await book.do(kind, **fields)
+        await until(hass, lambda: runtime.energy.revision > old)
+        return await shown()
+
+    async def shown() -> tuple[dict[str, Any], float]:
+        assert runtime.energy.error is None
+        found = (await items())["charge"]["energy"]
+        return found, runtime.energy.hub.unassigned.value
+
+    async def items() -> dict[str, dict[str, Any]]:
+        days = (await book.ok("charge_entries", **MARCH))["days"]
+        return {r["type"]: r for d in days for r in d["rows"]}
+
+    async def link(to: str) -> tuple[dict[str, Any], float]:
+        rows = await items()
+        more = {"charge": target(rows["charge"], "link")} if to == "charge" else {}
+        targets = [target(rows["session"], "link")]
+        return await after("link", targets=targets, to=to, **more)
+
+    async def receipt(kwh: float | None) -> tuple[dict[str, Any], float]:
+        targets = [target((await items())["charge"], "receipt")]
+        return await after("receipt", targets=targets, kwh=kwh)
+
+    async def unused() -> list[str]:
+        listed = (await book.ok("corrections", vehicle=A))["attention"]["unused"]
+        return [c["reason"] for c in listed]
+
+    plain, free = await shown()
+    assert (plain["source"], plain["receipt"], free) == ("soc", None, 26.0)
+    assert plain["lo"] < 24 < plain["hi"]  # 40 % of 60 kWh
+    found, free = await link("charge")
+    assert (found["source"], free) == ("soc+wallbox", 0)
+    found, free = await link("other")
+    assert (found, free) == (plain, 26.0)
+
+    found, _ = await receipt(24.5)  # at most 98 % of 24.6 kWh
+    assert (found["source"], found["receipt"]) == ("soc+receipt", "used")
+    assert found["lo"] == plain["lo"] and round(found["hi"], 1) == 24.1
+    (day,) = (await book.ok("charges", **MARCH))["days"]
+    assert day["rows"][0]["energy"]["source"] == "soc"  # D-78
+    assert await unused() == []
+    found, _ = await receipt(100.0)
+    assert (found["source"], found["receipt"]) == ("soc", "conflict")
+    assert (found["lo"], found["hi"]) == (plain["lo"], plain["hi"])
+    assert await unused() == ["conflict"]
+    assert (await receipt(None))[0] == plain
+
+    # Only what changes an energy computes it again.
+    await after("marker", marker="tyres_winter", at=START)
+    known = await shown(), await book.ok("model", vehicle=A)
+    for kind in ("software", "workshop"):
+        now = await after("marker", marker=kind, at=START)
+        model = await book.ok("model", vehicle=A)
+        assert (now, model | {"revision": 0}) == (known[0], known[1] | {"revision": 0})
+    revision = runtime.energy.revision
+    await book.do("note", note="x", targets=await book.on("note", 0))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert runtime.energy.revision == revision

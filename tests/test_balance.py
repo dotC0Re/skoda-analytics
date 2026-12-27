@@ -1,4 +1,4 @@
-"""Energy balance over published rows (T-ENE-01, 02, 05 to 08, 12, 16, 20 to 26).
+"""Energy balance over published rows (T-ENE-01, 02, 05 to 08, 12, 16, 20 to 29).
 
 All data is synthetic. `Log` writes the rows a run would publish; times are
 minutes after `T0`, energies kWh, the capacity 77 kWh.
@@ -10,6 +10,7 @@ import asyncio
 import json
 import random
 import sqlite3
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -28,6 +29,11 @@ from custom_components.skoda_analytics.balance import (
     async_read_rows,
     compute,
     session_energy,
+)
+from custom_components.skoda_analytics.consumption import Consumption
+from custom_components.skoda_analytics.energy_model import (
+    EnergyEntries,
+    VehicleEntries,
 )
 from custom_components.skoda_analytics.segments import CONTAINS_STOPS, MINUTE
 
@@ -140,6 +146,17 @@ class Log:
 
     def vehicle(self, **params: Any):
         return self.result(**params).vehicles["v"]
+
+    def entered(
+        self,
+        receipts: dict[int, float] | None = None,
+        links: dict[int, int | None] | None = None,
+        tyres: tuple[tuple[float, bool], ...] = (),
+    ):
+        """The result with what a person has entered; tyres by minute."""
+        mine = VehicleEntries(tuple((us(t), w) for t, w in tyres), receipts or {})
+        entries = EnergyEntries({"v": mine}, links or {})
+        return compute(self.rows, {"v": C}, TZ, entries=entries)
 
 
 def rng(e, digits: int = 2) -> tuple:
@@ -2192,3 +2209,421 @@ def test_charges_by_time_and_place() -> None:
     v = log.vehicle()
     assert "charge_bridged" in v.charges[2].flags
     assert v.learned(NOW).charging.charges == 5
+
+
+# ------------------------------------------------------------ T-ENE-28, 29
+
+
+def _parts(v: Any) -> tuple:
+    """Everything a vehicle answers."""
+    return v.trips, v.charges, v.total(), v.learned(NOW), v.conflicts
+
+
+def test_without_entries() -> None:
+    """T-ENE-28, 29: ENE-39.3: the values of 0.3.3, to the last bit."""
+    log = _ene_10()
+    bare = log.vehicle()
+    assert [t.value for t in bare.trips.values()] == [3.079758450317619, 4.62, None]
+    assert bare.total().standby.value == 0.00024154968237785295
+    # Unknown charges and sessions change nothing.
+    for entries in ({}, {"receipts": {9: 5.0}, "links": {9: 1, 1: 9}}):
+        result = log.entered(**entries)
+        assert _parts(result.vehicles["v"]) == _parts(bare)
+        assert result.hub == log.result().hub
+
+
+def test_tyres_in_the_balance(monkeypatch: pytest.MonkeyPatch) -> None:
+    """T-ENE-28: ENE-39.2, 39.6: both kinds in one run, and in an estimate."""
+    fit = [0.1, 0.0, 0.2, 0.05], [0.01, 0.001, 0.001, 0.001], 1.0
+    monkeypatch.setattr(Consumption, "_fit", lambda *_: fit)
+    log = Log()
+    log.trip(0, 20, 20, 90, None)
+    log.trip(60, 80, 20, None, None)
+    log.trip(140, 160, 80, None, 58)
+    log.charge(200, 260, None, None, 80, gain=22)
+    log.trip(300, 320, 20, 80, None)  # without a value of its own
+    for change, winter in (
+        (60 - 1e-5, (0, 1, 1)), (60, (0, 1, 1)), (60 + 1e-5, (0, 0, 1)),
+        (1000, (0, 0, 0)),
+    ):  # fmt: skip
+        v = log.entered(tyres=((change, True),)).vehicles["v"]
+        # 0.25 kWh per km instead of 0.2, and 0.5 km for each start
+        weights = [km * (1.25 if w else 1) + 0.5
+                   for km, w in zip((20, 20, 80), winter, strict=True)]  # fmt: skip
+        energy = sum(v.trips[i].value for i in (1, 2, 3))
+        for i, weight in enumerate(weights, 1):
+            assert v.trips[i].value == near(energy * weight / sum(weights), 0.003)
+        last = 25.5 if change < 300 else 20.5
+        estimate = energy / sum(weights) * last
+        assert v.trips[4].estimate == near(estimate, 0.003)
+    # An unexplained distance is no trip: its weight stays its distance.
+    log.rows.segments[1] = log.rows.segments[1]._replace(cls="unallocated")
+    v = log.entered(tyres=((0, True),)).vehicles["v"]
+    assert v.trips[2].value / v.trips[1].value == near(20 / 25.5)
+
+
+def test_tyres_of_the_rows() -> None:
+    """T-ENE-28: ENE-39.4, 39.6, 39.7: the model of a vehicle by its rows."""
+    winters = ((150, 301),)
+    log, _ = _simulated(1, 300, winters=winters, tyre=1.1)
+    marks = tuple((d * DAY, k == 0) for d, k in ((150, 0), (301, 1)))
+    v = log.entered(tyres=marks).vehicles["v"]
+    now = [v.learned(us(d * DAY)).current.base for d in (149, 299, 302)]
+    assert [b.value for b in now] == [near(x, 0.01) for x in (0.18, 0.198, 0.18)]
+    assert v.learned(us(299 * DAY)).changes == ()
+    # A trip in each season, with the model of its own tyres.
+    trips = [v.trips[i].expected for i in (len(v.trips) // 3, len(v.trips))]
+    rows = [log.rows.segments[i] for i in (len(v.trips) // 3 - 1, -1)]
+    for expected, row, b in zip(trips, rows, (0.18, 0.198), strict=True):
+        cold = max(0, 15 - row.energy["temp"][1])
+        way = expected - 0.05 - 0.03 * cold
+        assert way / (row.odo_end - row.odo_start) == near(b, 0.02)
+
+
+@pytest.mark.parametrize(
+    ("type_", "kwh", "lo", "hi"),
+    [  # 0.1 kWh less and more, then 0.80 to 0.98 or 0.90 to 1.00
+        ("ac", 10.0, 7.92, 9.898),
+        ("dc", 10.0, 8.91, 10.1),
+        (None, 10.0, 7.92, 10.1),
+        ("ac", 0.05, 0.0, 0.147),
+        ("ac", 0.1, 0.0, 0.196),
+        ("ac", 0.2, 0.08, 0.294),
+    ],
+)
+def test_energy_of_a_receipt(type_, kwh: float, lo: float, hi: float) -> None:
+    """T-ENE-29: ENE-40.2, 40.7 as numbers, for a charge without any SoC."""
+    log = Log()
+    log.charge(0, 60, None, None, None, type_=type_)
+    c = log.entered({1: kwh}).vehicles["v"].charges[1]
+    assert (c.lo, c.hi) == (near(lo, 1e-9), near(hi, 1e-9))
+    assert (c.source, c.receipt, c.value) == ("receipt", "used", None)
+    assert (c.wallbox, c.efficiency, c.flags) == (None, None, ())
+
+
+def test_true_energy_of_receipts() -> None:
+    """T-ENE-29: ENE-40.2, 40.3, 40.5: the truth stays inside, never wider."""
+    narrower = 0
+    for seed in range(12):
+        sim = Sim(seed)
+        true, receipts, hidden = {}, {}, []
+        for k in range(12):
+            for _ in range(2):
+                sim.drive(sim.rnd.choice((8, 20)), sim.rnd.uniform(1.5, 5.5))
+            before = sim.x
+            i = sim.charge(min(95, sim.x + sim.rnd.uniform(5, 13)))
+            true[i] = (sim.x - before) * P
+            type_, eta = (("ac", (0.8, 0.98)), ("dc", (0.9, 1.0)), (None, (0.8, 1.0)))[
+                k % 3
+            ]
+            receipts[i] = round(true[i] / sim.rnd.uniform(*eta), 1)
+            row = sim.log.rows.charges[-1]._replace(charge_type=type_)
+            if k % 4 == 1:  # nobody saw its start
+                row.energy["q0"] = None
+            if k % 4 == 3:  # nobody saw it at all
+                hidden.append(i)
+                row = row._replace(kind="hidden", start_lo=row.start_lo,
+                                   start_hi=row.end_hi, end_lo=row.start_lo,
+                                   soc_end=None, energy={"park": {}})  # fmt: skip
+            sim.log.rows.charges[-1] = row
+        bare = sim.log.vehicle()
+        v = sim.log.entered(receipts).vehicles["v"]
+        assert (bare.conflicts, v.conflicts, v.source_conflicts) == (0, 0, 0)
+        for i, c in v.charges.items():
+            assert c.receipt == "used" and c.source.endswith("receipt")
+            assert c.lo - 1e-6 <= true[i] <= c.hi + 1e-6
+            assert c.lo >= (bare.charges[i].lo or 0) - 1e-6
+            assert c.hi <= (bare.charges[i].hi or INFINITE) + 1e-6
+            narrower += c.hi - c.lo < (bare.charges[i].hi or INFINITE) - (
+                bare.charges[i].lo or 0
+            )
+            if i in hidden:
+                assert bare.charges[i].reason == "charging_possible"
+                assert (c.value, c.reason) == (None, "no_anchor")
+        for i, t in v.trips.items():
+            old = bare.trips[i]
+            assert t.lo - 1e-6 <= sim.true[i - 1] <= t.hi + 1e-6
+            assert t.lo >= old.lo - 1e-6
+            assert old.hi is None or t.hi <= old.hi + 1e-6
+    assert narrower > 100
+
+
+INFINITE = float("inf")
+
+
+def _bare(v: Any) -> tuple:
+    """The answers without the marks of a receipt that is not used."""
+    charges = {
+        i: replace(
+            c, receipt=None, flags=tuple(f for f in c.flags if f != "source_conflict")
+        )
+        for i, c in v.charges.items()
+    }
+    return v.trips, charges, v.total(), v.conflicts
+
+
+@pytest.mark.parametrize(
+    ("kwh", "high", "source", "receipt"),
+    [  # 10.01 to 11.55 kWh by the SoC, a wallbox of 12.4 kWh fits
+        (10.11, 12.4, "soc+wallbox", "conflict"),  # at most 10.006
+        (10.12, 12.4, "soc+wallbox+receipt", "used"),
+        (14.53, 12.4, "soc+wallbox+receipt", "used"),
+        (14.54, 12.4, "soc+wallbox", "conflict"),  # at least 11.552
+        (12.0, 20.0, "soc+receipt", "used"),  # the wallbox is wrong
+        (30.0, 20.0, "soc", "conflict"),  # both are
+        (12.0, None, "soc+receipt", "used"),
+        (30.0, None, "soc", "conflict"),
+    ],
+)
+def test_receipt_against_the_soc(kwh, high, source, receipt) -> None:
+    """T-ENE-29: ENE-40.3, 40.4, 40.7: only what contradicts is left out."""
+    log = _ene_10(high=high or 0, wallbox=high is not None)
+    bare = log.vehicle()
+    v = log.entered({1: kwh}).vehicles["v"]
+    c = v.charges[1]
+    assert (c.source, c.receipt) == (source, receipt)
+    flagged = receipt == "conflict" or high == 20.0
+    assert ("source_conflict" in c.flags) is flagged
+    assert v.source_conflicts == flagged and v.conflicts == 0
+    if receipt == "conflict":
+        assert _bare(v) == _bare(bare)
+    # Never the efficiency, and what the wallbox says stays visible.
+    assert (c.efficiency, c.wallbox) == (
+        bare.charges[1].efficiency, bare.charges[1].wallbox
+    )  # fmt: skip
+    # Without the receipt all is as before.
+    assert _parts(log.vehicle()) == _parts(bare)
+
+
+def test_receipt_of_a_neighbour() -> None:
+    """T-ENE-29: ENE-40.4: it does not take the wallbox of another charge along."""
+    log = Log()
+    log.trip(0, 20, 20, 69, 65)
+    for k in range(2):  # 10 points each, 9 to 11 by the SoC
+        t, q = 30 + 100 * k, 65 + 10 * k
+        s = None
+        if k:
+            s = log.session(t, t + 60, {"reset": True, "high": [us(t + 60), 10.3],
+                                        "peak": 11.0})  # fmt: skip
+        log.charge(t, t + 60, q, q, q + 10, gain=10, session=s)
+    log.trip(200, 230, 30, 85, 79)
+    bare = log.vehicle()
+    v = log.entered({1: 10.4}).vehicles["v"]  # at least 8.24 kWh, like the other
+    assert [(c.source, c.receipt, c.flags) for c in v.charges.values()] == [
+        ("soc", "conflict", ("source_conflict",)), ("soc+wallbox", None, ())
+    ]  # fmt: skip
+    assert _bare(v) == _bare(bare)
+
+
+def _journey(*stops: int | None, gain: int | None = 30, own: int = 0) -> Log:
+    """An imported journey of 40 points and what it reports of its charges."""
+    log = Log()
+    if own:
+        log.trip(0, 100, 100, 80, 60)
+        log.charge(110, 140, 60, 60, 60 + own, gain=own, type_="dc", peak=120.0)
+        log.trip(150, 300, 100, 60 + own, 70)
+    else:
+        log.trip(0, 300, 200, 80, 70, kind="app", source="myskoda", chain="myskoda",
+                 trip={"gaps": [[us(0), us(300), None, None, 80, 95]]})  # fmt: skip
+    for n in stops:
+        log.charge(300, 300, None, None, None, kind="imported_public", gain=gain,
+                   stops=n, start_lo=0.0, peak=None, type_="dc")  # fmt: skip
+    return log
+
+
+@pytest.mark.parametrize(
+    ("log", "kwh", "status", "source", "lo", "hi"),
+    [  # 29 to 31 points are 22.33 to 23.87 kWh, two stops 21.56 to 24.64
+        (_journey(None), 23.0, "used", "soc+receipt", 22.33, 23.1),
+        (_journey(2), 23.0, "used", "soc+receipt", 21.56, 23.1),
+        (_journey(None), 30.0, "conflict", "soc", 22.33, 23.87),
+        (_journey(1, gain=None), 23.0, "used", "receipt", 20.61, 23.1),
+        (_journey(1, own=30), 23.0, "not_counted", None, None, None),
+        (_journey(1, own=20), 23.0, "not_counted", None, None, None),
+    ],
+)
+def test_receipt_of_a_journey(log: Log, kwh, status, source, lo, hi) -> None:
+    """T-ENE-29: ENE-40.1, 40.3, 40.4, 40.6, 40.7 for an imported charge."""
+    bare = log.vehicle()
+    public = max(bare.charges)
+    v = log.entered({public: kwh}).vehicles["v"]
+    c = v.charges[public]
+    assert (c.receipt, c.source, c.value) == (status, source, None)
+    assert rng(c) == ((None, None) if lo is None else (near(lo), near(hi)))
+    if status != "used":
+        assert _bare(v) == _bare(bare)
+        assert v.source_conflicts == (status == "conflict")
+        return
+    # 10 points and the charge; a driven journey takes the rest away.
+    t = v.trips[1]
+    assert (t.reason, v.conflicts) == ("charge_bridged", 0)
+    assert rng(t) == (near(9 * P + lo - 0.01, 0.8), near(11 * P + hi, 1.6))
+    assert t.lo >= bare.trips[1].lo and t.hi <= (bare.trips[1].hi or INFINITE)
+
+
+def test_receipt_of_a_journey_in_parts() -> None:
+    """T-ENE-29: ENE-40.3, 40.4: it narrows the charge, not trips it may lie in."""
+    log = Log()
+    log.trip(0, 100, 100, 80, 70)
+    log.trip(110, 200, 100, 70, 60)
+    log.charge(200, 200, None, None, None, kind="imported_public", gain=30,
+               start_lo=0.0, peak=None, type_="dc")  # fmt: skip
+    bare = log.vehicle()
+    for kwh, status, hi in ((23.0, "used", 23.1), (30.0, "conflict", 23.87)):
+        v = log.entered({1: kwh}).vehicles["v"]
+        assert (v.charges[1].receipt, rng(v.charges[1])) == (status, (22.33, hi))
+        assert v.trips == bare.trips
+        assert {t.reason for t in v.trips.values()} == {"charging_possible"}
+    # In a conflict of the trip it is not used, and the reported gain stays.
+    log = _journey(None)
+    log.rows.segments[0].energy["parked"][1] = 0
+    log.rows.segments[0] = log.rows.segments[0]._replace(odo_end=1050.0)
+    v = log.entered({1: 23.0}).vehicles["v"]
+    assert v.conflicts == 1 and v.trips[1].reason == "conflict"
+    assert (v.charges[1].receipt, rng(v.charges[1])) == ("conflict", (22.33, 23.87))
+    # A receipt that the trip contradicts proves no unknown gain.
+    log = _journey(1, gain=None)
+    v = log.entered({1: 295.0}).vehicles["v"]
+    assert _bare(v) == _bare(log.vehicle())
+    assert v.charges[1].receipt == "conflict" and v.source_conflicts == 1
+
+
+def _unseen(start: float = 100) -> Log:
+    """Two trips and 10 points between them that nothing explains."""
+    log = _pair(q=57)
+    # The recording was interrupted from 60 to 250.
+    log.rows.segments[0].energy["park"] = {
+        "gaps": [[us(60), us(250), False, None, 47, 57]]
+    }
+    log.charge(250, 250, None, None, None, kind="hidden", gain=10, start_lo=30.0)
+    log.session(start, start + 60, {"reset": True, "high": [us(start + 60), 9.0],
+                                    "peak": 11.0}, link="none")  # fmt: skip
+    return log
+
+
+@pytest.mark.parametrize(
+    ("receipts", "links", "source", "lo", "hi"),
+    [  # at least 9 points, 6.93 kWh, by the gain; 9 kWh are 7.2 to 8.82
+        ({1: 9.0}, {}, "soc+receipt", 7.12, 8.92),
+        ({}, {1: 1}, "soc+wallbox", 7.2, 8.82),
+        ({1: 9.0}, {1: 1}, "soc+wallbox+receipt", 7.2, 8.82),
+        ({1: 40.0}, {1: 1}, "soc+wallbox", 7.2, 8.82),
+        ({1: 40.0}, {}, "soc", 6.93, None),
+        ({1: 6.0}, {}, "soc", 6.93, None),  # at most 5.978
+        ({}, {1: None}, "soc", 6.93, None),
+    ],
+)
+def test_proof_of_a_hidden_charge(receipts, links, source, lo, hi) -> None:
+    """T-ENE-29: ENE-40.5, 41.1: a receipt or a link; if it contradicts, none."""
+    log = _unseen()
+    bare = log.vehicle()
+    assert bare.charges[1].flags == ("wallbox_candidate",)
+    v = log.entered(receipts, links).vehicles["v"]
+    c = v.charges[1]
+    assert c.source == source and c.lo >= lo - 0.005
+    assert (c.hi is None) if hi is None else c.hi <= hi + 0.005
+    proven = source != "soc"
+    assert c.reason == ("no_anchor" if proven else "charging_possible")
+    assert ("wallbox_candidate" in c.flags) is not bool(links)
+    assert ("source_conflict" in c.flags) is (40.0 in receipts.values()
+                                              or 6.0 in receipts.values())  # fmt: skip
+    # The trips are its neighbours; without a parked SoC they share its interval.
+    log.rows.segments[0].energy["parked"] = None
+    trip = log.entered(receipts, links).vehicles["v"].trips[1]
+    assert trip.reason == ("charge_bridged" if proven else "charging_possible")
+    assert (trip.hi is None) is not proven
+    assert log.vehicle().trips[1].reason == "charging_possible"
+    if not proven and not links:
+        assert _bare(v) == _bare(bare)
+
+
+def test_hidden_charge_inside_a_trip() -> None:
+    """T-ENE-29: ENE-40.5: the trip keeps an upper bound."""
+    log = Log()
+    log.trip(0, 100, 100, 80, 70,
+             trip={"gaps": [[us(20), us(60), None, None, 74, 84]]})  # fmt: skip
+    log.rows.segments[0] = log.rows.segments[0]._replace(first_increase_at=us(5))
+    log.charge(60, 60, None, None, None, kind="hidden", gain=10, start_lo=20.0)
+    log.session(20, 60, {"reset": True, "high": [us(60), 9.0], "peak": 11.0}, "none")
+    log.trip(200, 220, 20, 70, 66)
+    bare = log.vehicle()
+    assert bare.trips[1].reason == "charging_possible" and bare.trips[1].hi is None
+    for receipts, links, source, lo, hi in (
+        ({1: 9.0}, {}, "soc+receipt", 7.12, 8.918),
+        ({}, {1: 1}, "soc+wallbox", 7.2, 8.82),
+        ({1: 7.0}, {1: 1}, "soc+wallbox", 7.2, 8.82),
+    ):
+        v = log.entered(receipts, links).vehicles["v"]
+        t, c = v.trips[1], v.charges[1]
+        assert (c.source, c.reason) == (source, "charge_bridged")
+        assert (c.lo, c.hi) == (near(lo), near(hi))
+        assert (t.reason, rng(t)) == (
+            "charge_bridged", (near(9 * P + lo), near(11 * P + hi))
+        )  # fmt: skip
+    assert _bare(log.entered({1: 95.0}).vehicles["v"]) == _bare(bare)
+
+
+def _linked_day() -> Log:
+    """Two charges of 13 points at home; only the first has a session."""
+    log = Log()
+    for k in range(2):
+        t = 1000 * k
+        log.trip(t, t + 20, 20, 60, 47)
+        log.charge(t + 60, t + 130, 47, 47, 60, gain=13, session=None if k else 1)
+    for t, high, link in ((60, 11.0, "linked"), (1060, 11.4, "ambiguous")):
+        log.session(t, t + 70, {"reset": True, "high": [us(t + 70), high],
+                                "peak": 11.0}, link)  # fmt: skip
+    log.trip(2000, 2020, 20, 60, 56)
+    return log
+
+
+@pytest.mark.parametrize(
+    ("links", "wallbox", "unassigned"),
+    [  # kWh of the sessions of the two charges, and the rest
+        ({}, (11.0, None), 11.4),
+        ({2: 2}, (11.0, 11.4), 0.0),
+        ({1: 1}, (11.0, None), 11.4),  # as it was
+        ({1: None}, (None, None), 22.4),
+        ({1: 2}, (None, 11.0), 11.4),  # away from its own charge
+        ({2: 1}, (11.4, None), 11.0),  # the automatic one gives way
+        ({1: 2, 2: 1}, (11.4, 11.0), 0.0),
+        ({2: None}, (11.0, None), 11.4),
+        ({2: 3}, (11.0, None), 11.4),  # an imported charge
+        ({2: 9, 9: 2}, (11.0, None), 11.4),  # unknown ones
+    ],
+)
+def test_links(links: dict, wallbox: tuple, unassigned: float) -> None:
+    """T-ENE-29: ENE-41.1, 41.3: assigned and unassigned energy, efficiency."""
+    log = _linked_day()
+    log.charge(2020, 2020, None, None, None, kind="imported_public", gain=5,
+               start_lo=2000.0, peak=None)  # fmt: skip
+    before = _parts(log.vehicle()), log.result().hub
+    result = log.entered(links=links)
+    v = result.vehicles["v"]
+    for i, kwh in enumerate(wallbox, 1):
+        c = v.charges[i]
+        assert c.wallbox == (None if kwh is None else (kwh, kwh))
+        assert c.source == ("soc" if kwh is None else "soc+wallbox")
+        assert (c.efficiency is None) is (kwh is None)
+    total = sum(kwh or 0 for kwh in wallbox)
+    assert v.total().wallbox == ((near(total), near(total)) if total else None)
+    assert result.hub.unassigned == Quantity(*[near(unassigned)] * 3)
+    assert v.charges[3].wallbox is None
+    # The link of one vehicle leaves another one and the rows as they are.
+    assert (_parts(log.vehicle()), log.result().hub) == before
+
+
+def test_links_and_the_charging_efficiency() -> None:
+    """T-ENE-29: ENE-41.3, 40.7: a link counts for it, a receipt never."""
+    log = _charges(5)
+    log.rows.charges[0] = log.rows.charges[0]._replace(session_id=None)
+    log.rows.sessions[0] = log.rows.sessions[0]._replace(link="none")
+
+    def efficiency(**entries: Any) -> Any:
+        return log.entered(**entries).vehicles["v"].learned(NOW).charging
+
+    assert efficiency().charges == 4 == efficiency(receipts={1: 34.0}).charges
+    assert efficiency(links={1: 1}).charges == 5
+    # A receipt that narrows the energy of every charge moves nothing.
+    narrow = dict.fromkeys(range(1, 6), 32.0)
+    assert efficiency(links={1: 1}, receipts=narrow) == efficiency(links={1: 1})

@@ -1,4 +1,4 @@
-"""Learned consumption (T-ENE-21, T-ENE-23, T-ENE-24: the parts decided here).
+"""Learned consumption (T-ENE-21, 23, 24, 28: the parts decided here).
 
 All data is synthetic; the simulated vehicle is in `synthetic_consumption.py`.
 """
@@ -20,13 +20,14 @@ from custom_components.skoda_analytics.consumption import (
     Drive,
     Interval,
     Section,
+    winter_tyres,
 )
 
-from .synthetic_consumption import DAY, T0, at, drive, sections
+from .synthetic_consumption import DAY, T0, at, drive, markers, sections
 
 TZ = ZoneInfo("Europe/Berlin")
 P = 0.77  # kWh per point
-PRIOR = ((0.15, 0.10), (0.02, 0.02), (0.2, 0.05))  # a, g, b with their spread
+PRIOR = ((0.15, 0.10), (0.02, 0.02), (0.2, 0.05), (0.0, 0.02))  # a, g, b, d
 START = (0.15, 0.02, 0.2)
 
 
@@ -64,8 +65,16 @@ def invert(m: list[list[float]]) -> list[list[float]]:
     return [r[n:] for r in rows]
 
 
-def direct(data: list[Section], free: tuple[int, ...] = (0, 1, 2)) -> tuple:
-    """ENE-35.3 with one large matrix V for all readings and no shortcut."""
+def direct(
+    data: list[Section],
+    free: tuple[int, ...] = (0, 1, 2),
+    every: tuple[int, ...] = (0, 1, 2),
+) -> tuple:
+    """ENE-35.3 with one large matrix V for all readings and no shortcut.
+
+    `every` are the coefficients that take part, `free` those not set to 0.
+    The last uncertainty is that of b + d.
+    """
     lines, drops, v = [], [], []
     size = sum(len(s.intervals) for s in data)
     for s in data:
@@ -76,6 +85,7 @@ def direct(data: list[Section], free: tuple[int, ...] = (0, 1, 2)) -> tuple:
                 sum(d.starts for d in i.drives),
                 sum(d.starts * c for d, c in zip(i.drives, cold, strict=True)),
                 sum(d.distance_km for d in i.drives),
+                sum(d.distance_km for d in i.drives if d.winter),
             ))  # fmt: skip
             drops.append(i.drop_kwh)
             row, n = [0.0] * size, len(v)
@@ -94,37 +104,45 @@ def direct(data: list[Section], free: tuple[int, ...] = (0, 1, 2)) -> tuple:
                  for q in range(size)) / s2 + PRIOR[i][0] / PRIOR[i][1] ** 2
              for i in free]  # fmt: skip
         inverse = invert(m)
-        c, e = [0.0] * 3, [0.0] * 3
+        c, e = [0.0] * 4, [0.0] * 5
         for k, i in enumerate(free):
             c[i] = sum(x * y for x, y in zip(inverse[k], r, strict=True))
             e[i] = inverse[k][k] ** 0.5
+        e[4] = sum(inverse[p][q] for p, i in enumerate(free) if i > 1
+                   for q, j in enumerate(free) if j > 1) ** 0.5  # fmt: skip
         rest = [y - sum(x * z for x, z in zip(line, c, strict=True))
                 for line, y in zip(lines, drops, strict=True)]  # fmt: skip
         total = sum(rest[p] * w[p][q] * rest[q]
                     for p in range(size) for q in range(size))  # fmt: skip
         return c, e, total
 
-    total = solve(1.0, (0, 1, 2))[2]
-    s2 = max(1.0, total / (size - 3)) if size > 3 else 1.0
-    return solve(s2, free)[0], solve(s2, (0, 1, 2))[1], s2**0.5
+    total = solve(1.0, every)[2]
+    s2 = max(1.0, total / (size - len(every))) if size > len(every) else 1.0
+    return solve(s2, free)[0], solve(s2, every)[1], s2**0.5
 
 
-def made(n: int, seed: int, a: float, g: float, scatter: float) -> list[Section]:
-    """Sections of up to five intervals, some with two trips or two starts."""
-    r, data = random.Random(seed), []
+def made(
+    n: int, seed: int, a: float, g: float, scatter: float,
+    winter: float = 0.0, d: float = 0.0, b: float = 0.18,
+) -> list[Section]:  # fmt: skip
+    """Sections of up to five intervals, some with two trips or two starts.
+
+    `winter` is the share of the trips on winter tyres, which need `d` more.
+    """
+    r, tyres, data = random.Random(seed), random.Random(seed), []
     while n:
         size = min(n, r.randint(1, 5))
         intervals = []
         for _ in range(size):
             drives = tuple(
                 Drive(r.uniform(1, 60), r.choice([None, r.uniform(-15, 30)]),
-                      r.choice([1, 1, 2]))
+                      r.choice([1, 1, 2]), tyres.random() < winter)
                 for _ in range(r.choice([1, 1, 2]))
             )  # fmt: skip
             use = sum(
-                d.starts * (a + g * max(0, 15 - (d.temperature or 10)))
-                + 0.18 * d.distance_km * r.gauss(1, scatter)
-                for d in drives
+                x.starts * (a + g * max(0, 15 - (x.temperature or 10)))
+                + (b + d * x.winter) * x.distance_km * r.gauss(1, scatter)
+                for x in drives
             )
             intervals.append(Interval(use + r.gauss(0, 0.3), drives))
         data.append(Section(JULY - DAY, JULY - DAY, tuple(intervals)))
@@ -156,14 +174,14 @@ def test_fit_against_the_full_matrix(
     model = Consumption(data, P, TZ)
     if not n:
         assert abg(model.model(JULY)) == pytest.approx(START)
-        assert errors(model.model(JULY)) == pytest.approx([s for _, s in PRIOR])
+        assert errors(model.model(JULY)) == pytest.approx([s for _, s in PRIOR[:3]])
         return
     values, uncertain, s = direct(data, free)
     got = model.model(JULY)
     assert got.intervals == n
-    assert abg(got) == pytest.approx(values, abs=1e-9)
+    assert abg(got) == pytest.approx(values[:3], abs=1e-9)
     assert [x > 0 for x in abg(got)] == [i in free for i in range(3)]
-    assert errors(got) == pytest.approx(uncertain, abs=1e-9)
+    assert errors(got) == pytest.approx(uncertain[:3], abs=1e-9)
     assert model._of(JULY).scatter == pytest.approx(s)
     assert s == 1 if n <= 3 else s > 1.2 or scatter < 0.5
 
@@ -219,7 +237,7 @@ def test_start_distance(
     """ENE-33.1: cold share, two starts and the cut; ENE-33.5: no temperature."""
     model = Consumption([], P, TZ, ConsumptionParams(start_energy=energy))
     # Below 0 only as a start value: the fit itself allows no such a.
-    model._fits[JULY] = model._of(JULY)._replace(values=(energy, 0.02, 0.2))
+    model._fits[JULY] = model._of(JULY)._replace(values=(energy, 0.02, 0.2, 0.0))
     got = model.start_km(JULY, Drive(7.0, temperature, starts))
     assert got == pytest.approx(km)
 
@@ -300,7 +318,7 @@ def test_states(n: int, off: float, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         Consumption,
         "_fit",
-        lambda *_: ([0.1, 0.03, 0.18], [x + off for x in limits], 1.0),
+        lambda *_: ([0.1, 0.03, 0.18, 0.0], [*(x + off for x in limits), 1.0], 1.0),
     )
     model = Consumption([one(4.0, n=n)], P, TZ)
     got = model.model(JULY)
@@ -315,8 +333,9 @@ def test_states(n: int, off: float, monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize("known", [0, 1, 2])
 def test_each_state_alone(known: int, monkeypatch: pytest.MonkeyPatch) -> None:
     """ENE-35.6, 37.1: only the state of b decides about the usual energy."""
-    spreads = [0.01 if i == known else 0.1 for i in range(3)]
-    monkeypatch.setattr(Consumption, "_fit", lambda *_: ([0.1, 0.03, 0.2], spreads, 1))
+    spreads = [0.01 if i == known else 0.1 for i in range(4)]
+    values = [0.1, 0.03, 0.2, 0.0]
+    monkeypatch.setattr(Consumption, "_fit", lambda *_: (values, spreads, 1))
     model = Consumption([one(4.0, n=20)], P, TZ)
     got = model.model(JULY)
     states = [x.learned for x in (got.start, got.cold, got.base)]
@@ -329,8 +348,9 @@ def test_each_state_alone(known: int, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def held(monkeypatch: pytest.MonkeyPatch, uncertain: int | None = None) -> None:
     """The fit gives a = 0.1, g = 0.03 and b = 0.18, all or all but one learned."""
-    errors = [1.0 if i == uncertain else 0.001 for i in range(3)]
-    monkeypatch.setattr(Consumption, "_fit", lambda *_: ([0.1, 0.03, 0.18], errors, 1))
+    errors = [1.0 if i == uncertain else 0.001 for i in range(4)]
+    values = [0.1, 0.03, 0.18, 0.0]
+    monkeypatch.setattr(Consumption, "_fit", lambda *_: (values, errors, 1))
 
 
 def driven(*temperatures: float | None, n: int = 20) -> Section:
@@ -425,7 +445,7 @@ def fixed(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     monkeypatch.setattr(
         Consumption,
         "_fit",
-        lambda *_: ([0.0, 0.0, 0.2], [0.01, 0.001, 0.004], scatter[0]),
+        lambda *_: ([0.0, 0.0, 0.2, 0.0], [0.01, 0.001, 0.004, 1.0], scatter[0]),
     )
     return scatter
 
@@ -710,3 +730,275 @@ def test_simulated_second_change() -> None:
         found = Consumption(sections(data), P, TZ).changes(at(730 * 24))
         right += [c.more for c in found] == [True, False]
     assert right >= 18
+
+
+# ----------------------------------------------------------------- tyres
+
+
+@pytest.mark.parametrize(
+    ("tyres", "winter"),
+    [  # one letter for each of 9, 10, 11, 19, 20 and 21
+        ((), "------"),
+        (((10, True), (20, False)), "-www--"),
+        (((10, False), (20, True)), "w---ww"),  # before the first: the other kind
+        (((10, True), (20, True)), "-wwwww"),  # the same kind twice
+    ],
+)
+def test_tyres_at_a_time(tyres: tuple, winter: str) -> None:
+    """T-ENE-28: ENE-39.2: exactly at the marker already the new ones."""
+    got = [winter_tyres(tyres, at) for at in (9, 10, 11, 19, 20, 21)]
+    assert "".join("-w"[w] for w in got) == winter
+
+
+def test_without_a_marker() -> None:
+    """T-ENE-28: ENE-39.3: the numbers of 0.3.3, to the last bit."""
+    r = random.Random(7)
+    data = [
+        Section(JULY - (13 - i) * DAY, JULY - (12 - i) * DAY, tuple(
+            Interval(r.uniform(2, 8), (Drive(r.uniform(9, 40), r.uniform(-9, 25)),))
+            for _ in range(3)
+        ))
+        for i in range(12)
+    ]  # fmt: skip
+    model = Consumption(data, P, TZ)
+    got = model.model(JULY)
+    assert got.start.value == 0.18911356438174162
+    assert got.cold.value == 0.0201015687764804
+    assert got.base.value == 0.20603885449790799
+    assert got.start.uncertainty == 0.09910283855458457
+    assert got.cold.uncertainty == 0.018172072464263007
+    assert got.base.uncertainty == 0.019158145186313875
+    assert model.start_km(JULY, Drive(7.0, 3.0)) == 2.088598243997109
+    assert model.tyre_share(JULY, Drive(7.0, 3.0)) == 1
+
+
+@pytest.mark.parametrize(
+    ("n", "seed", "truth", "free"),
+    [  # a, g, scatter, share of winter tyres, d, b
+        (4, 1, (0.1, 0.02, 0.5, 0.5, 0.01, 0.18), (0, 1, 2, 3)),  # n - 4 = 0
+        (5, 0, (0.1, 0.02, 1.5, 0.5, 0.01, 0.18), (0, 1, 2, 3)),
+        (19, 0, (0.1, 0.02, 0.1, 0.5, -0.03, 0.18), (0, 1, 2, 3)),  # d below 0
+        (19, 12, (-0.5, -0.05, 0.1, 0.5, 0.02, 0.18), (0, 2, 3)),  # g first
+        (19, 0, (-0.7, 0.12, 0.02, 0.5, 0.02, 0.18), (1, 2, 3)),
+        (19, 0, (-0.5, -0.05, 0.1, 0.5, 0.02, 0.18), (2, 3)),
+        (19, 5, (0.1, 0.02, 0.1, 0.5, -0.05, 0.01), (0, 1, 2)),  # b + d below 0
+        (19, 13, (0.1, 0.02, 0.1, 0.5, 0.2, -0.05), (0, 1, 2)),  # b below 0
+        (19, 0, (0.1, 0.02, 0.1, 0.0, 0.02, 0.18), (0, 1, 2)),  # one kind only
+        (19, 0, (0.1, 0.02, 0.1, 1.0, 0.02, 0.18), (0, 1, 2)),
+    ],
+)
+def test_fit_with_tyres(n: int, seed: int, truth: tuple, free: tuple) -> None:
+    """T-ENE-28: ENE-39.4, 39.5: d, when it is left out, and both kinds."""
+    data = made(n, seed, *truth)
+    values, uncertain, s = direct(data, free, (0, 1, 2, 3) if 3 in free else free)
+    fit = Consumption(data, P, TZ)._of(JULY)
+    assert fit.values == pytest.approx(values, abs=1e-9)
+    assert [x != 0 for x in fit.values] == [i in free for i in range(4)]
+    assert fit.scatter == pytest.approx(s)
+    summer, winter = fit.per_km(False), fit.per_km(True)
+    assert (summer.value, winter.value) == pytest.approx(
+        (values[2], values[2] + values[3])
+    )
+    if 3 in free:
+        both = uncertain[2], uncertain[4]
+    else:  # that of the kind driven, the other one 0.02 kWh/km worse
+        both = uncertain[2], math.hypot(uncertain[2], 0.02)
+        if truth[3] == 1:
+            both = both[::-1]
+    assert (summer.uncertainty, winter.uncertainty) == pytest.approx(both, abs=1e-9)
+
+
+def test_start_values_with_tyres() -> None:
+    """T-ENE-28: ENE-39.5, 35.7: without a basis, or with b below 0 at last."""
+    kinds = [Drive(200.0, 20.0, 1, w) for w in (False, True)]
+    low = [Section(0, JULY - 1, (Interval(-6.0, tuple(kinds)),) * 30)]
+    for data in ([], low):
+        fit = Consumption(data, P, TZ)._of(JULY)
+        assert fit.values == pytest.approx((*START, 0.0))
+        got = [(c.value, c.uncertainty) for c in map(fit.per_km, (False, True))]
+        assert got == [(0.2, 0.05), (0.2, pytest.approx(math.hypot(0.05, 0.02)))]
+
+
+def worn(
+    monkeypatch: pytest.MonkeyPatch, summer: float, winter: float, d: float = 0.009
+) -> None:
+    """The fit gives a = 0.1, g = 0.03, b = 0.18 and d, with these errors."""
+    fit = [0.1, 0.03, 0.18, d], [0.001, 0.001, summer, winter], 1.0
+    monkeypatch.setattr(Consumption, "_fit", lambda *_: fit)
+
+
+BOTH = Section(
+    JULY - 2 * DAY, JULY - DAY,
+    tuple(Interval(4.0, (Drive(20.0, t, 1, t < 10),)) for t in (0.0, 20.0) * 10),
+)  # fmt: skip
+
+
+@pytest.mark.parametrize(("summer", "winter"), [(0.001, 0.1), (0.1, 0.001)])
+def test_the_tyres_of_a_trip(
+    summer: float, winter: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-ENE-28: ENE-39.6: value, state and weight are those of its tyres."""
+    worn(monkeypatch, summer, winter)
+    # Winter tyres since long: the time of the month decides nothing here.
+    model = Consumption([BOTH], P, TZ, tyres=((T0, True),))
+    old, new = Drive(30.0, 10.0), Drive(30.0, 10.0, 1, True)
+    known = summer < winter
+    assert model.expected(JULY, old) == (pytest.approx(5.65) if known else None)
+    assert model.expected(JULY, new) == (None if known else pytest.approx(5.92))
+    assert model.start_km(JULY, old) == model.start_km(JULY, new)
+    assert model.start_km(JULY, new) == pytest.approx(0.25 / 0.18)
+    assert model.tyre_share(JULY, old) == 1
+    assert model.tyre_share(JULY, new) == pytest.approx(1.05)
+
+
+def test_limit_of_the_state_with_tyres(monkeypatch: pytest.MonkeyPatch) -> None:
+    """T-ENE-28: ENE-39.6: at most 5 % of the value for the tyres themselves."""
+    for off, learned in ((-1e-6, True), (0, True), (1e-6, False)):
+        worn(monkeypatch, 1.0, 0.05 * 0.2 + off, d=0.02)
+        fit = Consumption([BOTH], P, TZ)._of(JULY)
+        assert fit.per_km(True).learned is learned
+
+
+def test_the_tyres_of_a_month(monkeypatch: pytest.MonkeyPatch) -> None:
+    """T-ENE-28: ENE-39.7: those at its end, in the running month those of now."""
+    worn(monkeypatch, 0.001, 0.002)
+    august, september = us(2026, 8, 1), us(2026, 9, 1)
+    now = us(2026, 9, 20)
+    for change, expected in (  # June to September
+        (august - 1, [0.18, 0.189, 0.189, 0.189]),
+        (august, [0.18, 0.18, 0.189, 0.189]),
+        (now, [0.18, 0.18, 0.18, 0.189]),
+        (now + 1, [0.18, 0.18, 0.18, 0.18]),
+    ):
+        model = Consumption([BOTH], P, TZ, tyres=((change, True),))
+        history = model.history(now)
+        assert [m.base.value for m in history] == pytest.approx(expected), change
+        assert model.model(now) == history[-1]
+        assert model.model(now).base.uncertainty == (0.002 if change <= now else 0.001)
+        assert model.model(change - 1).base.value == 0.18
+        # 10 km at 20 °C: 1 kWh/100 km for the start, 18 or 18.9 for the way
+        use = [dict(model.usual(at)[1].points)[20.0] for at in (change - 1, change)]
+        assert use == pytest.approx([19, 19.9])
+        assert history[1:3] == model.history(september + DAY)[1:3]
+    # The curve is unknown while the tyres of now are.
+    worn(monkeypatch, 0.001, 0.1)
+    model = Consumption([BOTH], P, TZ, tyres=((now, True),))
+    assert model.usual(now - 1) and model.usual(now) == ()
+
+
+@pytest.mark.parametrize("marked", [False, True])
+def test_tyres_are_no_change(marked: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """T-ENE-28: ENE-39.6, 39.8: judged by its own tyres; the basis goes on."""
+    worn(monkeypatch, 0.001, 0.001, d=0.09)
+    change = JULY + DAY
+    trips = [
+        Section(change + i * DAY, change + (i + 1) * DAY,
+                (Interval(5.5, (Drive(20.0, 20.0, 1, marked),)),))
+        for i in range(8)
+    ]  # fmt: skip
+    model = Consumption([BOTH, *trips], P, TZ, tyres=((change, True),) * marked)
+    assert model.examined is marked
+    assert len(model.changes(us(2026, 8, 1))) == (not marked)
+    if marked:
+        assert model.model(us(2026, 8, 1)).intervals == 28
+
+
+@pytest.mark.parametrize(("km", "size"), [(19.0, 0.0), (21.0, 0.3)])
+def test_size_with_tyres(km: float, size: float) -> None:
+    """T-ENE-28: ENE-39.8: for the tyres that drove more in the new basis.
+
+    Only the winter tyres need 30 % more here, which shows whose size it is.
+    """
+
+    def part(first: int, n: int, factor: float) -> list[Section]:
+        return [
+            Section(first + i * DAY, first + (i + 1) * DAY, tuple(
+                Interval(0.2 * x * f, (Drive(x, 20.0, 1, w),))
+                for x, f, w in ((400.0, 1.0, False), (20 * km, factor, True))
+            ))
+            for i in range(n)
+        ]  # fmt: skip
+
+    data = [*part(JULY - 20 * DAY, 20, 1.0), *part(JULY, 25, 1.3)]
+    model = Consumption(data, P, TZ, tyres=((JULY - 20 * DAY, True),))
+    (change,) = model.changes(us(2026, 8, 1))
+    assert (change.more, change.begin) == (True, JULY)
+    assert change.size == pytest.approx(size, abs=0.03)
+
+
+WINTERS = ((245, 396), (610, 761))  # from November to March
+
+
+def test_simulated_tyres() -> None:
+    """T-ENE-28: ENE-39.4 to 39.6: 5 % more on winter tyres, each trip known.
+
+    Compared is the expected energy of all trips of 30 days, from 60 days
+    after the first change on.
+    """
+    error = [0.0, 0.0]
+    states = []
+    vehicles, start = 40, 245 + 60
+    for seed in range(vehicles):
+        trips = drive(seed, 640, winters=WINTERS, tyre=1.05)
+        true = [t for t in trips if start <= t.start / 24 < start + 30]
+        cold = [max(0.0, 15 - t.temperature) for t in true]
+        energy = sum(0.05 + 0.03 * c + 0.189 * t.km
+                     for t, c in zip(true, cold, strict=True))  # fmt: skip
+        for k, tyres in enumerate((True, False)):
+            model = Consumption(
+                sections(trips, tyres=tyres), P, TZ,
+                tyres=markers(WINTERS) if tyres else (),
+            )  # fmt: skip
+            when = at(start * 24)
+            fit = model._of(model._month(when))
+            got = sum(model._energy(fit, Drive(t.km, t.temperature, 1, tyres))
+                      for t in true)  # fmt: skip
+            error[k] += abs(got / energy - 1) / vehicles
+            if tyres:
+                second = model._of(model._month(at(640 * 24)))
+                states.append((
+                    model.model(at(244 * 24)).base.learned,
+                    model.model(at(246 * 24)).base.learned,  # just changed
+                    fit.model.start.learned and fit.model.cold.learned,
+                    second.per_km(False).learned and second.per_km(True).learned,
+                ))  # fmt: skip
+    assert error[0] < 0.75 * error[1], error
+    known = [sum(x) / vehicles for x in zip(*states, strict=True)]
+    assert known[1] == 0 and min(known[0], *known[2:]) >= 0.9, known
+
+
+@pytest.mark.parametrize(
+    ("kind", "days", "ratio"),
+    [
+        ({"tyre": 1.05}, None, None),
+        ({"tyre": 1.05, "cold_share": 0.005}, None, 0.25),
+        ({"tyre": 1.05}, 230, None),  # 15 % more shortly before the change
+        ({"tyre": 1.05}, 265, None),  # and after it
+    ],
+)
+def test_simulated_change_with_tyres(
+    kind: dict[str, Any], days: int | None, ratio: float | None
+) -> None:
+    """T-ENE-28: ENE-39.6, 39.8, 36.5: a change is found, tyres are none."""
+    found, bare, sizes = 0, 0, []
+    for seed in range(VEHICLES):
+        change = () if days is None else ((days, 1.15),)
+        trips = drive(seed, 730, winters=WINTERS, changes=change, **kind)
+        model = Consumption(sections(trips), P, TZ, tyres=markers(WINTERS))
+        changes = model.changes(at(730 * 24))
+        found += bool(changes)
+        if ratio:
+            plain = Consumption(sections(trips, tyres=False), P, TZ)
+            bare += bool(plain.changes(at(730 * 24)))
+        if days and changes:
+            assert changes[0].more
+            if changes[0].size is not None:
+                error = abs(changes[0].size - 0.15)
+                sizes.append(error <= 2 * changes[0].uncertainty)
+    if days:
+        assert found >= 0.9 * VEHICLES, found
+        assert sum(sizes) >= 0.8 * len(sizes) > 0.7 * found, (sum(sizes), len(sizes))
+    elif ratio:
+        assert bare > 0.25 * VEHICLES and found <= ratio * bare, (found, bare)
+    else:
+        assert found <= 0.05 * VEHICLES, found

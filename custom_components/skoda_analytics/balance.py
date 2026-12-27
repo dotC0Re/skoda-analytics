@@ -1,9 +1,9 @@
-"""Energy balance over the published rows (ENE-23 to ENE-38, ANA-08; D-52 to D-54).
+"""Energy balance over the published rows (ENE-23 to ENE-41, ANA-08; D-52 to D-54).
 
 Turns the rows of one published run into the chain of `energy.py` and its
 solution into the results of `energy_model.py`. `compute` is a pure function of
-the rows, the capacities and the time zone; only `async_read_rows` reads the
-database, in pages (D-33).
+the rows, the capacities, the time zone and what a person has entered; only
+`async_read_rows` reads the database, in pages (D-33).
 
 Interpretations of `docs/spec-0.3.md` made here:
 
@@ -26,6 +26,19 @@ and of `docs/spec-0.3-model.md`:
   trips since the last one are left out.
 * ENE-35.2: a charging end that is itself open (ENE-23.6) is no reading.
 * ENE-38.1: the gain is that of the displayed SoC between the own anchors.
+
+and of `docs/spec-0.4.md`:
+
+* ENE-39.6: an `unallocated` segment is no trip; its weight stays its distance.
+* ENE-40.4: a receipt in a conflict that nothing solves (29.2) is not used.
+* ENE-40.5: the SoC gain stays a lower limit of a hidden charge. A gap in the
+  observation whose rise is that of the charge makes nothing possible either,
+  like that of a public charge (25.5). If all proofs contradict, the charge is
+  possible as before, and what was left out until then stays out.
+* ENE-40.5: a receipt also stands for the missing gain of an imported charge
+  inside a single trip.
+* ENE-40.7: a receipt that takes part has narrowed the value, like a wallbox.
+* ENE-41.1: a session of another vehicle is no candidate for a hidden charge.
 """
 
 from __future__ import annotations
@@ -34,21 +47,27 @@ import json
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from .charging import POLL_CLUSTER_US
-from .consumption import Consumption, Drive, Interval, Section
+from .consumption import Consumption, Drive, Interval, Section, winter_tyres
 from .energy import (
     CHARGE,
     EPS,
     INF,
+    NO_SOURCE,
     PARKING,
+    RECEIPT,
     TRIP,
     UNEXPLAINED,
+    WALLBOX,
     Anchor,
     Band,
     Item,
     Solution,
+    Sources,
+    narrow,
     solve,
 )
 from .energy_model import (
@@ -56,6 +75,7 @@ from .energy_model import (
     REASONS,
     ChargeEnergy,
     ChargingEfficiency,
+    EnergyEntries,
     EnergyResult,
     HubEnergy,
     Learned,
@@ -63,6 +83,7 @@ from .energy_model import (
     Quantity,
     Range,
     TripEnergy,
+    VehicleEntries,
 )
 from .estimate import QualifiedRun, rate
 from .segments import (
@@ -82,6 +103,8 @@ if TYPE_CHECKING:
     from .runtime import Runtime
 
 _KM: Final = {"km": 1.0, "mi": 1.609344}
+NO_ENTRIES: Final = EnergyEntries()
+_NOTHING: Final = VehicleEntries()
 _SUM_FLAGS: Final = ("provisional", "assumed_uncharged", "start_unsettled")
 
 
@@ -117,6 +140,7 @@ class BalanceParams:
     efficiency_window: int = 365 * 24 * HOUR  # PAR-90
     efficiency_min_gain: float = 30.0  # PAR-91
     efficiency_min_charges: int = 5  # PAR-92
+    eta_dc: Band = (0.90, 1.00)  # PAR-106
 
 
 # ------------------------------------------------------------------- rows
@@ -279,6 +303,43 @@ def session_energy(row: SessionRow, p: BalanceParams) -> _Session:
     return _Session((lo, hi), conflict)
 
 
+def linked(rows: Rows, links: Mapping[int, int | None]) -> Rows:
+    """The rows with the sessions linked by hand (ENE-41.1).
+
+    A session that has lost its charge has none, one of another vehicle gets
+    the link "other". Unknown sessions and charges and imported charges are
+    ignored.
+    """
+    known = {s.session_id for s in rows.sessions}
+    chargeable = {c.charge_id for c in rows.charges if c.kind != "imported_public"}
+    links = {
+        s: c for s, c in links.items() if s in known and (c is None or c in chargeable)
+    }
+    if not links:
+        return rows
+    session_of = {c: s for s, c in links.items() if c is not None}
+    charges = [
+        c._replace(
+            session_id=session_of.get(
+                c.charge_id, None if c.session_id in links else c.session_id
+            )
+        )
+        for c in rows.charges
+    ]
+    lost = {c.session_id for c in rows.charges} - {c.session_id for c in charges}
+
+    def link(s: SessionRow) -> str:
+        if s.session_id in links:
+            return "other" if links[s.session_id] is None else "linked"
+        return "none" if s.session_id in lost else s.link
+
+    return replace(
+        rows,
+        charges=charges,
+        sessions=[s._replace(link=link(s)) for s in rows.sessions],
+    )
+
+
 def _hub(sessions: Sequence[SessionRow], energy: Mapping[int, _Session]) -> HubEnergy:
     """Energy without a vehicle and outside of sessions (ENE-28.5, 28.6)."""
     free = [energy[s.session_id].energy for s in sessions if s.link != "linked"]
@@ -342,13 +403,20 @@ class _Node:
     end: _Mark | None = None
     limits: Band = (-INF, INF)  # points taken from the battery
     wallbox: Band | None = None
-    extra: list[Item] = field(default_factory=list)  # charges inside a trip
-    reported: float = 0.0  # points that public charges inside can have added
+    receipt: Band | None = None  # ENE-40.2
+    entered: bool = False  # by a receipt, or a link of a hidden charge (40.5)
+    left_out: Sources = NO_SOURCE  # by a contradiction (29.4, 40.4)
+    used: Sources = NO_SOURCE  # in `range`, beside the SoC
+    # Charges inside a trip
+    extra: list[tuple[Item, _Node]] = field(default_factory=list)
+    reported: float = 0.0  # points that known charges inside can have added
     possible: bool = False  # ENE-25.3 inside the trip
     assumed: bool = False
     no_value: str | None = None  # reason why a charge has no point value
     flags: set[str] = field(default_factory=set)
     start_km: float = 0.0
+    winter: bool = False  # tyres (ENE-39.2)
+    tyre_share: float = 1.0  # its energy per km (ENE-39.6)
     park: Mapping[str, Any] | None = None  # evidence of the parking after it
     # Results in points
     reason: str | None = None
@@ -358,8 +426,42 @@ class _Node:
 
     @property
     def weight(self) -> float:
-        """The share in the distribution (ENE-27.2), in km."""
-        return self.km + self.start_km
+        """The share in the distribution (ENE-27.2, 39.6), in km."""
+        return self.km * self.tyre_share + self.start_km
+
+    @property
+    def sources(self) -> Sources:
+        """What a wallbox or a receipt says and is not left out."""
+        given = {WALLBOX: self.wallbox, RECEIPT: self.receipt}
+        return frozenset(k for k, v in given.items() if v is not None) - self.left_out
+
+    @property
+    def proven(self) -> bool:
+        """A hidden charge with a proof (ENE-40.5)."""
+        return self.entered and self.row.kind == "hidden" and bool(self.sources)
+
+    @property
+    def unproven(self) -> bool:
+        """Whether a contradiction has taken the only proof of its energy."""
+        only = self.row.kind == "hidden" or (
+            self.row.kind == "imported_public" and self.row.soc_gain is None
+        )
+        return only and self.entered and not self.sources
+
+    def leave_out(self, sources: Sources) -> None:
+        """A contradiction has taken these sources (ENE-29.4, 40.4)."""
+        if sources:
+            self.left_out |= sources
+            self.flags.add("source_conflict")
+
+    def settle(self, limits: Band, left_out: Sources, receipt: bool = True) -> None:
+        """The energy of a charge without a place of its own in the chain.
+
+        A receipt counts only once the interval of its trip has a solution.
+        """
+        self.leave_out(left_out)
+        self.used = self.sources if receipt else self.sources - {RECEIPT}
+        self.range = (None, None) if limits == (-INF, 0.0) else _positive(limits)
 
 
 @dataclass(slots=True)
@@ -385,16 +487,22 @@ class _Span:
     items: list[Item] = field(default_factory=list)
     nodes: list[_Node | None] = field(default_factory=list)
     parks: dict[int, _Park] = field(default_factory=dict)  # by index in `items`
+    inside: dict[int, _Node] = field(default_factory=dict)  # charges in a trip
     possible: bool = False
     assumed: bool = False
     ends_run: bool = False  # the odometer chain changes at `z` (25.6)
 
-    @property
-    def unbounded(self) -> bool:
-        """A charge without an upper limit: only lower bounds (25.3)."""
-        return any(i.kind == CHARGE and i.lo == -INF
-                   and (i.wallbox is None or i.wallbox[0] == -INF)
-                   for i in self.items)  # fmt: skip
+    def unbounded(self, left_out: Mapping[int, Sources]) -> bool:
+        """A charge without an upper limit: only lower bounds (25.3).
+
+        `left_out` are the sources by index in `items`; a receipt has a limit.
+        """
+        return any(
+            item.kind == CHARGE and item.lo == -INF
+            and (item.wallbox is None or item.wallbox[0] == -INF)
+            and (item.receipt is None or RECEIPT in left_out.get(i, NO_SOURCE))
+            for i, item in enumerate(self.items)
+        )  # fmt: skip
 
 
 @dataclass(slots=True)
@@ -425,11 +533,15 @@ class _Builder:
         sessions: Mapping[int, _Session],
         free: Sequence[SessionRow],
         p: BalanceParams,
+        receipts: Mapping[int, float] = MappingProxyType({}),
+        left_out: Mapping[int, Sources] = MappingProxyType({}),
     ) -> None:
         self.point = capacity / 100  # kWh of one point (D-53)
         self.sessions = sessions
         self.free = free
         self.p = p
+        self.receipts = receipts
+        self.left_out = left_out
         self.gaps: list[tuple[int, int]] = []  # ENE-25.3, for 30.7
 
     # -- watches (ENE-24.3, ENE-25) ----------------------------------------
@@ -470,7 +582,8 @@ class _Builder:
     ) -> tuple[bool, bool]:
         """Whether a charge is possible, or only assumed absent (25.2, 25.3).
 
-        `reported` is the rise that a public charge explains (25.5).
+        `reported` is the rise that a public charge explains (25.5), or a
+        hidden one with a proof (40.5).
         """
         possible = assumed = False
         for lo, hi, before, after, soc_before, soc_after in (watch or {}).get(
@@ -526,34 +639,61 @@ class _Builder:
         return node
 
     def charge(self, row: ChargeRow) -> _Node:
-        """A reported or hidden charge; the start anchor follows later."""
+        """A charge; the start anchor of a reported one follows later."""
         p = self.p
         node = _Node(
             CHARGE, row, row.start_lo, row.start_hi, row.end_lo, row.end_hi, 0.0
         )
         node.park = row.energy.get("park")
+        left_out = self.left_out.get(row.charge_id, NO_SOURCE)
+        node.leave_out(left_out)
+        if RECEIPT not in left_out:
+            node.receipt = self.receipt(row)
+        node.entered = node.receipt is not None
+        if row.kind == "imported_public":  # 25.5
+            gain, stops = row.soc_gain, row.stop_count or 1
+            node.limits = (
+                (-INF, 0.0) if gain is None
+                else (-float(gain + stops), -max(0.0, gain - stops))
+            )  # fmt: skip
+            return node
+        session = self.sessions.get(row.session_id or 0)
+        if session is not None:
+            if session.conflict:
+                node.flags.add("meter_conflict")
+            if session.energy is not None and WALLBOX not in left_out:
+                (lo, hi), (eta_lo, eta_hi) = session.energy, p.eta_ac
+                node.wallbox = (
+                    -INF if hi is None else -eta_hi * hi / self.point,
+                    -eta_lo * lo / self.point,
+                )
         if row.kind == "hidden":  # 25.4
+            node.entered |= node.wallbox is not None
             node.limits = (-INF, 1.0 - row.soc_gain)
-            node.possible, node.no_value = True, "charging_possible"
-            if any(
+            if not node.proven:
+                node.possible, node.no_value = True, "charging_possible"
+            if session is None and any(
                 s.start_hi <= row.end_hi
                 and (s.end_hi is None or s.end_hi >= row.start_lo)
                 for s in self.free
             ):
                 node.flags.add("wallbox_candidate")
             return node
-        session = self.sessions.get(row.session_id or 0)
-        if session is not None:
-            if session.conflict:
-                node.flags.add("meter_conflict")
-            if session.energy is not None:
-                (lo, hi), (eta_lo, eta_hi) = session.energy, p.eta_ac
-                node.wallbox = (
-                    -INF if hi is None else -eta_hi * hi / self.point,
-                    -eta_lo * lo / self.point,
-                )
         self.charge_end(node)
         return node
+
+    def receipt(self, row: ChargeRow) -> Band | None:
+        """What the energy delivered by a station takes "from" the battery (40.2)."""
+        kwh, p = self.receipts.get(row.charge_id), self.p
+        if kwh is None:
+            return None
+        ac, dc = p.eta_ac, p.eta_dc
+        either = min(ac[0], dc[0]), max(ac[1], dc[1])
+        eta_lo, eta_hi = {"ac": ac, "dc": dc}.get(row.charge_type or "", either)
+        return (
+            -eta_hi * (kwh + p.meter_tolerance) / self.point,
+            -eta_lo * max(0.0, kwh - p.meter_tolerance) / self.point,
+        )
 
     def _power(self, row: ChargeRow) -> float:
         floor = self.p.power_floor_ac if row.charge_type == "ac" else self.p.power_floor
@@ -639,8 +779,9 @@ class _Builder:
             end = max(end, following.row.first_increase_at)
         return end
 
-    def public(self, row: ChargeRow, nodes: Sequence[_Node]) -> bool:
+    def public(self, node: _Node, nodes: Sequence[_Node]) -> bool:
         """ENE-25.5; whether the charge counts beside those of the recording."""
+        row = node.row
         lo, hi = row.start_lo, row.end_hi
         own = [
             n for n in nodes
@@ -655,12 +796,16 @@ class _Builder:
             known = sum(n.row.soc_gain or 0 for n in own)
             if gain is None or known >= gain - stops:
                 return False
-        elif len(trips) == 1 and gain is not None:
-            trips[0].extra.append(
-                Item(CHARGE, -float(gain + stops), -max(0.0, gain - stops))
-            )
-            trips[0].reported += gain + stops
-            return True
+        else:
+            item = Item(CHARGE, *node.limits, receipt=node.receipt)
+            known = node.limits if gain is not None else node.receipt
+            if len(trips) != 1 or known is None:
+                node.settle(*narrow(item))
+            else:
+                node.settle(node.limits, NO_SOURCE, receipt=False)
+                trips[0].extra.append((item, node))
+                trips[0].reported -= known[0]
+                return True
         for n in trips:
             n.possible = True
             self.gaps.append((lo, hi))
@@ -671,7 +816,8 @@ class _Builder:
         """The parking between two nodes, with 25.2 and 25.3 for it."""
         p = self.p
         watch = n.park
-        possible, assumed = self._gaps(watch)
+        found = following.row.soc_gain if following.proven else 0.0  # 40.5
+        possible, assumed = self._gaps(watch, found)
         rise = 0.0
         if n.end is not None and following.begin is not None:
             rise = max(0.0, following.begin.anchor.shown - n.end.anchor.shown)
@@ -710,9 +856,10 @@ class _Builder:
                 n.begin, n.end
             ):  # fmt: skip
                 limits = (-INF, 0.0)  # 28.1: nothing known without the wallbox
-            span.items.append(Item(n.kind, *limits, n.weight, n.wallbox))
+            span.items.append(Item(n.kind, *limits, n.weight, n.wallbox, n.receipt))
             span.nodes.append(n)
-            for item in n.extra:
+            for item, inside in n.extra:
+                span.inside[len(span.items)] = inside
                 span.items.append(item)
                 span.nodes.append(None)
             if n.possible:
@@ -811,23 +958,28 @@ def _place(
             if c.begin is not None and c.end is not None:
                 a, z = c.begin.anchor, c.end.anchor
                 limits = (a.lo - z.hi, a.hi - z.lo)
-                if c.wallbox is not None:
+                if c.wallbox is not None and not c.entered:
                     both = max(limits[0], c.wallbox[0]), min(limits[1], c.wallbox[1])
                     if both[0] <= both[1] + EPS:
                         limits = both
                     else:  # 29.4: the range of the SoC counts
-                        c.flags.add("source_conflict")
+                        c.leave_out(frozenset({WALLBOX}))
                         c.wallbox = None
-            trip.extra.append(Item(CHARGE, *limits, 0.0, c.wallbox))
+            item = Item(CHARGE, *limits, 0.0, c.wallbox, c.receipt)
+            trip.extra.append((item, c))
             trip.possible |= c.possible
+            if c.proven:
+                trip.reported += c.row.soc_gain
             trip.park = _joined(trip, c)
             if c.no_value in (None, "end_open"):
                 c.no_value = "charge_bridged"
             c.flags.add("charge_bridged")
             if limits[1] == 0.0 and c.wallbox is not None:
                 limits = c.wallbox
-            if limits != (-INF, 0.0):
-                c.range = _positive(limits)
+            if c.entered:  # until the solution, as without the receipt
+                c.settle(*narrow(replace(item, receipt=None)), receipt=False)
+            else:
+                c.settle(limits, NO_SOURCE)
             continue
         result.append(c)
     return result + list(trips[i:])
@@ -888,21 +1040,29 @@ class Vehicle:
         sessions: Mapping[int, _Session],
         tz: ZoneInfo,
         p: BalanceParams,
+        entries: VehicleEntries = _NOTHING,
+        left_out: Mapping[int, Sources] = MappingProxyType({}),
     ) -> None:
+        """`left_out` are the sources by charge_id that contradicted before."""
         self.capacity = capacity
         self._p = p
+        self._entries = entries
         self._point = capacity / 100
         self._sessions = sessions
         self._parks: list[_Park] = []
         self._drops: list[float] = []  # of every run, also of only a parking
-        free = [s for s in rows.sessions if s.link != "linked"]
-        self._builder = builder = _Builder(capacity, sessions, free, p)
+        free = [s for s in rows.sessions if s.link not in ("linked", "other")]
+        self._builder = builder = _Builder(
+            capacity, sessions, free, p, entries.receipts, left_out
+        )
         trips = [
             builder.segment(s)
             for s in _order([s for s in rows.segments if s.vehicle_id == vehicle_id])
         ]
-        mine = [c for c in rows.charges if c.vehicle_id == vehicle_id]
-        charges = [builder.charge(c) for c in mine if c.kind != "imported_public"]
+        for n in trips:
+            n.winter = winter_tyres(entries.tyres, n.start_hi)
+        mine = [builder.charge(c) for c in rows.charges if c.vehicle_id == vehicle_id]
+        charges = [c for c in mine if c.row.kind != "imported_public"]
         for c in charges:  # a charge inside a trip needs its anchors at once
             builder.charge_start(c, None)
         self._nodes = _place(trips, charges, builder)
@@ -910,7 +1070,7 @@ class Vehicle:
         self._charges = charges
         self._public = [
             (c, builder.public(c, [*trips, *charges]))
-            for c in mine if c.kind == "imported_public"
+            for c in mine if c.row.kind == "imported_public"
         ]  # fmt: skip
         for n in trips:
             builder.watch_trip(n)
@@ -928,7 +1088,7 @@ class Vehicle:
             builder.charge_start(n, trip)
         self._runs: list[_Run] = []
         self.conflicts = 0
-        self._consumption_model = Consumption((), self._point, tz)
+        self._consumption_model = Consumption((), self._point, tz, tyres=entries.tyres)
         if self._nodes:
             spans = builder.spans(self._nodes)
             builder.watch_tail(self._nodes[-1])
@@ -939,9 +1099,12 @@ class Vehicle:
         self._estimates = self._estimate()
         self.trips = {n.row.segment_id: self._trip(n) for n in trips}
         self.charges = {n.row.charge_id: self._charge(n) for n in charges} | {
-            c.charge_id: self._public_charge(c, counts) for c, counts in self._public
+            c.row.charge_id: self._public_charge(c, counts)
+            for c, counts in self._public
         }
-        self.source_conflicts = sum("source_conflict" in n.flags for n in charges)
+        self.left_out = {n.row.charge_id: n.left_out for n in mine if n.left_out}
+        self.unproven = any(n.unproven for n in mine)  # ENE-40.5
+        self.source_conflicts = len(self.left_out)
         qualified = [n for n in trips if n.kind == TRIP and n.value is not None]
         km = sum(n.km for n in qualified)
         assumed = sum(n.km for n in qualified if "assumed_uncharged" in n.flags)
@@ -964,11 +1127,15 @@ class Vehicle:
     def _weigh(self, spans: Sequence[_Span], tz: ZoneInfo) -> None:
         """Learn the consumption and set the weights of the trips by it."""
         sections = self._sections(spans)
-        self._consumption_model = model = Consumption(sections, self._point, tz)
+        self._consumption_model = model = Consumption(
+            sections, self._point, tz, tyres=self._entries.tyres
+        )
         for s in spans:
             for i, node in enumerate(s.nodes):
                 if node is not None and node.kind == TRIP:
-                    node.start_km = model.start_km(node.start_hi, _drive(node))
+                    drive = _drive(node)
+                    node.start_km = model.start_km(node.start_hi, drive)
+                    node.tyre_share = model.tyre_share(node.start_hi, drive)
                     s.items[i] = replace(s.items[i], weight=node.weight)
 
     def _sections(self, spans: Sequence[_Span]) -> list[Section]:
@@ -1091,9 +1258,18 @@ class Vehicle:
 
     def _span(self, k: int, span: _Span, solution: Solution) -> None:
         charged = any(i.kind == CHARGE for i in span.items)
+        left_out = {
+            i: solution.left_out[k, i]
+            for i in range(len(span.items))
+            if (k, i) in solution.left_out
+        }
+        unbounded = span.unbounded(left_out)
         for i, park in span.parks.items():
             park.range = solution.ranges[k][i]
             self._parks.append(park)
+        for i, node in span.inside.items():
+            if node.entered and solution.ranges[k][i] is not None:
+                node.settle(solution.limits[k][i], left_out.get(i, NO_SOURCE))
         for i, node in enumerate(span.nodes):
             if node is None:
                 continue
@@ -1101,18 +1277,18 @@ class Vehicle:
             if limits is None:
                 node.reason = "conflict"
                 continue
-            if (k, i) in solution.source_conflict:
-                node.flags.add("source_conflict")
+            node.leave_out(left_out.get(i, NO_SOURCE))
+            node.used = node.sources
             if span.assumed and node.kind != CHARGE:
                 node.flags.add("assumed_uncharged")
             lo, hi = limits
             alone = len(span.items) == 1 and None not in (span.a, span.z)
             if node.kind == CHARGE:
-                self._charge_range(node, limits, span, alone)
+                self._charge_range(node, limits, span, alone, unbounded)
                 if alone and node.no_value is None:
                     node.value = _minus(solution.values[k][i])
                 continue
-            node.range = (lo, None if span.unbounded or hi == INF else hi)
+            node.range = (lo, None if unbounded or hi == INF else hi)
             if span.possible:
                 node.reason = "charging_possible"
             elif charged:
@@ -1122,17 +1298,17 @@ class Vehicle:
                 node.reason = "no_anchor"
 
     @staticmethod
-    def _charge_range(node: _Node, limits: Band, span: _Span, alone: bool) -> None:
+    def _charge_range(
+        node: _Node, limits: Band, span: _Span, alone: bool, unbounded: bool
+    ) -> None:
         """The range of L (ENE-28.1); without a source it stays unknown."""
         if any(n is not None and n.kind != CHARGE for n in span.nodes):
             node.flags.add("charge_bridged")
         if alone:
             node.range = _positive(limits)
-        elif node.row.kind == "hidden" or (
-            node.wallbox is not None and "source_conflict" not in node.flags
-        ):
+        elif node.row.kind == "hidden" or node.used:
             lo, hi = _positive(limits)
-            node.range = (lo, None if span.unbounded else hi)
+            node.range = (lo, None if unbounded else hi)
         if node.no_value is None and not alone:
             node.no_value = "no_anchor"
 
@@ -1270,24 +1446,26 @@ class Vehicle:
     def _charge(self, n: _Node) -> ChargeEnergy:
         session = self._sessions.get(n.row.session_id or 0)
         wallbox = None if session is None else session.energy
-        anchored = n.begin is not None and n.end is not None
-        source = None
-        if n.range != (None, None):
-            if anchored:
-                narrowed = wallbox is not None and "source_conflict" not in n.flags
-                source = "soc+wallbox" if narrowed else "soc"
-            else:
-                source = "soc" if n.row.kind == "hidden" else "wallbox"
+        by_soc = n.row.kind == "hidden" or None not in (n.begin, n.end)
         return ChargeEnergy(
             self._kwh(n.value),
             self._kwh(n.range[0]),
             self._kwh(n.range[1]),
-            source,
+            _source(n, by_soc),
             wallbox,
             self._efficiency(n, wallbox),
             n.reason or (n.no_value if n.value is None else None),
             _flags(n.flags),
+            self._receipt(n),
         )
+
+    def _receipt(self, n: _Node, counts: bool = True) -> str | None:
+        """What has become of the receipt of a charge (ENE-40.4, 40.6)."""
+        if n.row.charge_id not in self._entries.receipts:
+            return None
+        if not counts:
+            return "not_counted"
+        return "used" if RECEIPT in n.used else "conflict"
 
     def _efficiency(self, n: _Node, wallbox: Range | None) -> Range | None:
         """ENE-28.7, from the SoC range alone."""
@@ -1301,17 +1479,17 @@ class Vehicle:
             self._point * hi / w_lo if w_lo else None,
         )
 
-    def _public_charge(self, row: ChargeRow, counts: bool) -> ChargeEnergy:
-        """ENE-25.5: a stop inside an app trip has only the reported gain."""
-        if not counts or row.soc_gain is None:
-            return ChargeEnergy(reason="no_anchor")
-        stops = row.stop_count or 1
+    def _public_charge(self, n: _Node, counts: bool) -> ChargeEnergy:
+        """ENE-25.5: a stop inside an app trip has the reported gain, or a receipt."""
+        lo, hi = n.range
         return ChargeEnergy(
             None,
-            self._kwh(max(0.0, row.soc_gain - stops)),
-            self._kwh(row.soc_gain + stops),
-            "soc",
+            self._kwh(lo),
+            self._kwh(hi),
+            _source(n, n.row.soc_gain is not None),
             reason="no_anchor",
+            flags=_flags(n.flags),
+            receipt=self._receipt(n, counts),
         )
 
     # -- learned (ENE-35 to ENE-38) -----------------------------------------
@@ -1541,7 +1719,17 @@ def _drive(node: _Node) -> Drive:
     temperature = row.energy.get("temp")
     # A journey of the export with stops counts as two starts.
     twice = row.source == MYSKODA and row.flags & CONTAINS_STOPS
-    return Drive(node.km, temperature and temperature[1], 2 if twice else 1)
+    return Drive(
+        node.km, temperature and temperature[1], 2 if twice else 1, node.winter
+    )
+
+
+def _source(node: _Node, by_soc: bool) -> str | None:
+    """Where the range of a charge comes from (ENE-28.1, 40.7)."""
+    if node.range == (None, None):
+        return None
+    beside = [s for s in (WALLBOX, RECEIPT) if s in node.used]
+    return "+".join(["soc", *beside] if by_soc else beside)
 
 
 def _minus(value: float | None) -> float | None:
@@ -1556,6 +1744,28 @@ def _flags(flags: Iterable[str]) -> tuple[str, ...]:
 # ----------------------------------------------------------------- result
 
 
+def _vehicle(
+    rows: Rows,
+    vehicle_id: str,
+    capacity: float,
+    sessions: Mapping[int, _Session],
+    tz: ZoneInfo,
+    p: BalanceParams,
+    entries: VehicleEntries,
+) -> Vehicle:
+    """The balance; again if a charge has lost its only proof (ENE-40.5).
+
+    Every time it is one charge less, so this ends.
+    """
+    vehicle = Vehicle(rows, vehicle_id, capacity, sessions, tz, p, entries)
+    while vehicle.unproven:
+        left_out = vehicle.left_out
+        vehicle = Vehicle(
+            rows, vehicle_id, capacity, sessions, tz, p, entries, left_out
+        )
+    return vehicle
+
+
 def compute(
     rows: Rows,
     capacities: Mapping[str, float],
@@ -1563,14 +1773,27 @@ def compute(
     revision: int = 0,
     wallbox: bool = True,
     p: BalanceParams = BalanceParams(),
+    entries: EnergyEntries = NO_ENTRIES,
 ) -> EnergyResult:
-    """The energy of one published run (ANA-08.5)."""
+    """The energy of one published run (ANA-08.5) with what a person has entered.
+
+    Entries for IDs that are not among the rows are ignored.
+    """
+    rows = linked(rows, entries.links)
     sessions = {s.session_id: session_energy(s, p) for s in rows.sessions}
     return EnergyResult(
         rows.run_id,
         revision,
         {
-            vehicle_id: Vehicle(rows, vehicle_id, capacity, sessions, tz, p)
+            vehicle_id: _vehicle(
+                rows,
+                vehicle_id,
+                capacity,
+                sessions,
+                tz,
+                p,
+                entries.vehicles.get(vehicle_id, _NOTHING),
+            )  # fmt: skip
             for vehicle_id, capacity in sorted(capacities.items())
         },
         _hub(rows.sessions, sessions) if wallbox else None,

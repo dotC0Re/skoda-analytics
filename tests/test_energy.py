@@ -1,4 +1,4 @@
-"""Energy chain: ranges, point values and conflicts (T-ENE-09, 17, 19).
+"""Energy chain: ranges, point values and conflicts (T-ENE-09, 17, 19, 29).
 
 All data is synthetic.
 """
@@ -304,3 +304,62 @@ def test_missing_limits() -> None:
     assert got.values[0] == [None, None]
     assert got.ranges[1] == [(pytest.approx(5), pytest.approx(7))]
     assert got.values[1] == [pytest.approx(6)]
+
+
+def test_receipt_that_contradicts() -> None:
+    """T-ENE-29: ENE-40.3, 40.4: receipts are left out before the wallbox."""
+    fits, none, exact = (-13.1, -10.7), (-8.9, -5.0), (-10.5, -9.5)
+
+    def day(*sources: tuple) -> tuple:
+        """Charges of 9 to 11 points in a row by (wallbox, receipt)."""
+        anchors, items = [shown(65)], []
+        for k, (wallbox, receipt) in enumerate(sources):
+            if k:
+                items.append([PARK])
+                anchors.append(shown(65 + 10 * k))
+            items.append([Item(CHARGE, -11.0, -9.0, 0.0, wallbox, receipt)])
+            anchors.append(shown(75 + 10 * k))
+        got = solve(anchors, items)
+        assert not got.conflicts
+        letters = [
+            "".join(sorted(s[0] for s in got.left_out.get((2 * k, 0), ())))
+            for k in range(len(sources))
+        ]
+        return letters, [got.limits[2 * k][0] for k in range(len(sources))]
+
+    for sources, left_out, limits in (
+        # One charge: the intersection of all that is left.
+        ([(fits, (-10.9, -5.0))], [""], [(-10.9, -10.7)]),
+        ([(None, exact)], [""], [exact]),
+        ([(None, none)], ["r"], [(-11, -9)]),
+        ([(fits, none)], ["r"], [(-11, -10.7)]),
+        ([(fits, exact)], ["r"], [(-11, -10.7)]),  # only against each other
+        ([(none, exact)], ["w"], [exact]),
+        ([(none, none)], ["rw"], [(-11, -9)]),
+        # Two in a row exceed the display if both have at least 10.7 points.
+        ([(fits, None), (None, fits)], ["", "r"], [(-11, -10.7), (-11, -9)]),
+        ([(None, fits), (None, fits)], ["r", "r"], [(-11, -9)] * 2),
+        # Without a receipt that contradicts nothing it is still the wallbox.
+        ([(fits, (-20, 0)), (fits, None)], ["w", "w"], [(-11, -9)] * 2),
+        # A receipt that only the wrong wallbox contradicted counts again.
+        ([(fits, exact), (fits, None)], ["w", "w"], [exact, (-11, -9)]),
+        ([(fits, fits), (fits, fits)], ["rw", "rw"], [(-11, -9)] * 2),
+    ):
+        got = day(*sources)
+        assert got == (left_out, [pytest.approx(x) for x in limits]), sources
+    # What nothing solves is a conflict, and then nothing was left out for it.
+    wrong = solve([shown(65), shown(95)], [[Item(CHARGE, -11, -9, 0.0, fits, exact)]])
+    assert wrong.conflicts == 1 and wrong.left_out == {(0, 0): {"receipt"}}
+
+
+def test_receipts_of_two_series() -> None:
+    """T-ENE-29: ENE-40.4: what the first one has left out stays out."""
+    fits = (-13.1, -10.7)
+    anchors, items = [shown(65)], []
+    # The second is in both series; the third has a wrong wallbox.
+    for k, sources in enumerate(((None, fits), (None, fits), (fits, None))):
+        items += [[Item(CHARGE, -11.0, -9.0, 0.0, *sources)], [PARK]]
+        anchors += [shown(75 + 10 * k)] * 2
+    got = solve(anchors, items)
+    assert got.left_out == {(0, 0): {"receipt"}, (2, 0): {"receipt"}}
+    assert got.limits[4] == [(-11, pytest.approx(-10.7))]

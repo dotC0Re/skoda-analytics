@@ -1,4 +1,4 @@
-"""Energy balance as a chain in time (ENE-26, ENE-27, ENE-29; D-51 to D-53).
+"""Energy balance as a chain in time (ENE-26, ENE-27, ENE-29, ENE-40; D-51 to D-53).
 
 Pure computation: no Home Assistant, no SQLite, no I/O. All energies are
 percentage points of the SoC; the caller converts kWh with the capacity.
@@ -16,12 +16,17 @@ Interpretations of `docs/spec-0.3.md` made here:
 * ENE-29.4: only a charge with a range of its own from the SoC can lose its
   narrowing by the wallbox; a bridged charge known from the wallbox alone has
   nothing to fall back to.
+
+and of `docs/spec-0.4.md`:
+
+* ENE-40.4: what a contradiction of a series has left out stays out, also for
+  a later series that shares an interval with it.
 """
 
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Final
 
@@ -35,7 +40,18 @@ UNEXPLAINED: Final = "unexplained"
 PARKING: Final = "parking"
 CHARGE: Final = "charge"
 
+WALLBOX: Final = "wallbox"
+RECEIPT: Final = "receipt"
+
 Band = tuple[float, float]
+Sources = frozenset[str]
+NO_SOURCE: Final[Sources] = frozenset()
+# What is left out, one after the other, to remove a contradiction (ENE-40.4).
+_DOUBTS: Final = (
+    frozenset({RECEIPT}),
+    frozenset({WALLBOX}),
+    frozenset({RECEIPT, WALLBOX}),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +68,8 @@ class Item:
     """What a trip, parking or charge takes from the battery (ENE-24).
 
     `weight` is the share in the distribution (27.2), 0 for a charge.
-    `wallbox` is the range by the wallbox, which narrows [lo, hi] (28.1).
+    `wallbox` and `receipt` are the ranges by the wallbox and by a receipt,
+    which narrow [lo, hi] (28.1, 40.3).
     """
 
     kind: str
@@ -60,6 +77,7 @@ class Item:
     hi: float
     weight: float = 0.0
     wallbox: Band | None = None
+    receipt: Band | None = None
 
 
 @dataclass(slots=True)
@@ -69,6 +87,8 @@ class Solution:
     `reach` holds per anchor the energies reachable from the left and from
     the right, None inside a conflict (for the ranges of sums, 30.3).
     `runs` are the anchor pairs between which energy was distributed.
+    `limits` are those that applied, `left_out` the sources of an item that
+    did not take part in them (29.4, 40.4).
     """
 
     ranges: list[list[Band | None]]
@@ -76,8 +96,14 @@ class Solution:
     reach: list[tuple[Band, Band] | None]
     runs: list[tuple[int, int]] = field(default_factory=list)
     conflict: set[int] = field(default_factory=set)  # intervals
-    source_conflict: set[tuple[int, int]] = field(default_factory=set)
+    limits: list[list[Band]] = field(default_factory=list)
+    left_out: dict[tuple[int, int], Sources] = field(default_factory=dict)
     conflicts: int = 0
+
+    @property
+    def source_conflict(self) -> set[tuple[int, int]]:
+        """The items (interval, index) with a source that contradicts."""
+        return set(self.left_out)
 
 
 def _steps(limits: Sequence[Sequence[Band]]) -> list[Band]:
@@ -129,11 +155,9 @@ def solve(
         [[None] * len(it) for it in intervals],
         [None] * (n + 1),
     )
-    limits = [
-        [_limits(item, (a, i), out) for i, item in enumerate(it)]
-        for a, it in enumerate(intervals)
-    ]
-    steps = _steps(limits)
+    barred: dict[tuple[int, int], Sources] = {}  # by a conflict (29.4)
+    out.limits, out.left_out = _limits(intervals, range(n), barred, NO_SOURCE)
+    steps = _steps(out.limits)
     parts: list[tuple[int, int]] = []
     first = 0
     while first < n:
@@ -144,7 +168,7 @@ def solve(
         start = bad - 1  # the shortest series without a solution (29.1)
         while _forward(anchors, steps, start, bad)[1] is None:
             start -= 1
-        if _without_wallbox(anchors, intervals, limits, steps, (start, bad), out):
+        if _without_sources(anchors, intervals, steps, (start, bad), barred, out):
             continue
         out.conflicts += 1
         left, right = start - 1, bad
@@ -158,7 +182,7 @@ def solve(
             parts.append((first, left))
         first = right + 1
     for part in parts:
-        _solve_part(anchors, intervals, limits, steps, part, set(ends), values, out)
+        _solve_part(anchors, intervals, steps, part, set(ends), values, out)
     return out
 
 
@@ -167,49 +191,78 @@ def _moves(interval: Sequence[Item]) -> bool:
     return any(item.kind != PARKING for item in interval)
 
 
-def _limits(item: Item, at: tuple[int, int], out: Solution) -> Band:
-    if item.wallbox is None:
-        return item.lo, item.hi
-    lo, hi = max(item.lo, item.wallbox[0]), min(item.hi, item.wallbox[1])
-    if lo <= hi + EPS:
-        return lo, max(lo, hi)
-    out.source_conflict.add(at)
-    return item.lo, item.hi
+def narrow(item: Item, without: Sources = NO_SOURCE) -> tuple[Band, Sources]:
+    """The limits of an item by all its sources, and those left out (40.3, 40.4)."""
+    if item.wallbox is None and item.receipt is None:
+        return (item.lo, item.hi), NO_SOURCE
+    given = {
+        name: band
+        for name, band in ((WALLBOX, item.wallbox), (RECEIPT, item.receipt))
+        if band is not None
+    }
+    for doubt in (NO_SOURCE, *_DOUBTS):
+        used = [band for name, band in given.items() if name not in doubt | without]
+        if not used:
+            break
+        lo = max(item.lo, *(band[0] for band in used))
+        hi = min(item.hi, *(band[1] for band in used))
+        if lo <= hi + EPS:
+            return (lo, max(lo, hi)), (doubt | without) & given.keys()
+    return (item.lo, item.hi), frozenset(given)
 
 
-def _without_wallbox(
+def _limits(
+    intervals: Sequence[Sequence[Item]],
+    part: range,
+    barred: Mapping[tuple[int, int], Sources],
+    doubt: Sources,
+) -> tuple[list[list[Band]], dict[tuple[int, int], Sources]]:
+    """The limits of the intervals in `part`, and the sources left out."""
+    limits: list[list[Band]] = []
+    left_out = {}
+    for a in part:
+        limits.append([])
+        for i, item in enumerate(intervals[a]):
+            band, without = narrow(item, barred.get((a, i), NO_SOURCE) | doubt)
+            limits[-1].append(band)
+            if without:
+                left_out[a, i] = without
+    return limits, left_out
+
+
+def _without_sources(
     anchors: Sequence[Anchor],
     intervals: Sequence[Sequence[Item]],
-    limits: list[list[Band]],
     steps: list[Band],
     series: tuple[int, int],
+    barred: dict[tuple[int, int], Sources],
     out: Solution,
 ) -> bool:
-    """Drop the narrowing by the wallbox if that removes the conflict (29.4)."""
+    """Leave out sources of the series if that removes the conflict (29.4, 40.4).
+
+    One that only another source had contradicted counts again without it.
+    """
     start, bad = series
-    narrowed = [
-        (a, i)
-        for a in range(start, bad)
-        for i, item in enumerate(intervals[a])
-        if item.wallbox is not None and (a, i) not in out.source_conflict
-    ]
-    if not narrowed:
-        return False
-    wide = [list(it) for it in limits[start:bad]]
-    for a, i in narrowed:
-        wide[a - start][i] = (intervals[a][i].lo, intervals[a][i].hi)
-    if _forward(anchors[start : bad + 1], _steps(wide), 0, bad - start)[1] is not None:
-        return False
-    limits[start:bad] = wide
-    steps[start:bad] = _steps(wide)
-    out.source_conflict.update(narrowed)
-    return True
+    part = range(start, bad)
+    for doubt in _DOUBTS:
+        wide, left_out = _limits(intervals, part, barred, doubt)
+        found = _forward(anchors[start : bad + 1], _steps(wide), 0, bad - start)
+        if found[1] is not None:
+            continue
+        out.limits[start:bad] = wide
+        steps[start:bad] = _steps(wide)
+        for a in part:
+            for i in range(len(intervals[a])):
+                barred[a, i] = barred.get((a, i), NO_SOURCE) | doubt
+                out.left_out.pop((a, i), None)
+        out.left_out |= left_out
+        return True
+    return False
 
 
 def _solve_part(
     anchors: Sequence[Anchor],
     intervals: Sequence[Sequence[Item]],
-    limits: Sequence[Sequence[Band]],
     steps: Sequence[Band],
     part: tuple[int, int],
     ends: set[int],
@@ -217,6 +270,7 @@ def _solve_part(
     out: Solution,
 ) -> None:
     first, last = part
+    limits = out.limits
     fwd, _ = _forward(anchors, steps, first, last)
     bwd = _backward(anchors, steps, first, last)
     for a in range(first, last + 1):

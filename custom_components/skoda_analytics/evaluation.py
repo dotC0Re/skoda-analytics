@@ -41,6 +41,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
+from functools import partial
 from itertools import dropwhile
 from typing import TYPE_CHECKING, Any, Final
 
@@ -57,6 +58,7 @@ from . import balance, charging, energy_evidence, segments, validation
 from .const import CONF_VEHICLE_ID, CONF_WALLBOX, DOMAIN
 from .db import now_us
 from .energy_model import EnergyResult
+from .entries import read_entries
 from .evidence import (
     Evidence,
     InputState,
@@ -1238,13 +1240,20 @@ class Evaluator:
                 return  # nothing published yet
             ids = [s.data[CONF_VEHICLE_ID] for s in runtime.vehicle_subentries()]
             capacities = {v: c for v in ids if (c := runtime.capacity(v))}
+            # A command stored from here on computes once more (LOG-28.2).
+            entries = await runtime.async_query(
+                lambda db: read_entries(db, runtime.logbooks, ids)
+            )
             runtime.energy = await self.hass.async_add_executor_job(
-                balance.compute,
-                rows,
-                capacities,
-                dt_util.get_default_time_zone(),
-                revision,
-                bool(runtime.entry.options.get(CONF_WALLBOX)),
+                partial(
+                    balance.compute,
+                    rows,
+                    capacities,
+                    dt_util.get_default_time_zone(),
+                    revision,
+                    bool(runtime.entry.options.get(CONF_WALLBOX)),
+                    entries=entries,
+                )
             )
         except Exception as err:  # noqa: BLE001 - reason code only (D-43)
             reason = type(err).__name__

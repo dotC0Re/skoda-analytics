@@ -330,7 +330,7 @@ async def test_energy_with_every_publication(
     assert await rows(hass, entry, "SELECT count(*), max(run_id) FROM eval_run") == runs
 
     # A failure keeps the publication; the reason is a code without values.
-    def fail(*_args) -> None:
+    def fail(*_args, **_entries) -> None:
         raise ValueError("77.0 kWh")
 
     monkeypatch.setattr(balance, "compute", fail)
