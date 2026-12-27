@@ -454,6 +454,20 @@ def test_split_and_its_times() -> None:
     assert [r[0] for r in spans(log.book(T1, T2))] == [90, 100, 101, 115]
 
 
+def test_the_same_split_twice() -> None:
+    """T-LOG-02: LOG-24.7, 25.1: undone, made again, and the undo undone."""
+    log = Log()
+    log.undo(log.add("split", T2, at=110))
+    again = log.add("split", T2, at=110)
+    assert not log.book(T1, T2).collisions
+    log.undo(2)
+    assert log.book(T1, T2).collisions == [("outside", again)]
+    log = Log()
+    log.add("split", T2, at=110)
+    log.add("split", T2, at=115)
+    assert not log.book(T1, T2).collisions
+
+
 def test_split_with_drivers() -> None:
     """T-LOG-23: LOG-22.1, 24.8; the parts keep apart with and without a time."""
     for time in (None, h(20.1)):
@@ -580,6 +594,46 @@ def test_manual_trip_beside_recorded_ones() -> None:
     log = Log()
     log.add("manual_trip", empty, lo=110, hi=130, start=h(20), end=h(21))
     assert log.book(seg(80, 110, 20)).orphaned == {1}
+
+
+def test_entries_of_a_trip_that_is_unexplained_again() -> None:
+    """T-LOG-01: LOG-22.4, 22.6, 24.8: never those of the trip beside it."""
+    for km in (1, 2):
+        a, b = seg(100 - km, 100, 10), seg(100, 100 + km, 12)
+        log = Log()
+        log.assign("A", a)
+        log.assign("B", b)
+        log.add("hide", b)
+        log.add("note", b, note="b")
+        log.add("split", b, at=100.5)
+        for rows in ([a, gap(100, 100 + km, 11, 12)], [gap(100 - km, 100, 9, 10), b]):
+            book = log.book(*rows)
+            (trip, *more) = [r for r in book.rows if r.explained]
+            if rows[0] is a:
+                assert (trip.driver, trip.hidden, trip.notes) == ("A", False, [])
+                assert (more, book.orphaned) == ([], {2, 3, 4, 5})
+            else:
+                assert {r.driver for r in (trip, *more)} == {"B"}
+                assert book.orphaned == {1}
+    # Only its times are others: still the same trip.
+    log = Log()
+    log.assign("A", T := seg(100, 101, 10))
+    later = seg(101, 102, 11, start_lo=T.start_lo)
+    assert drivers(log.book(later)) == ["A"]
+
+
+def test_manual_trip_after_a_long_outage() -> None:
+    """T-LOG-23: LOG-26.4: the times entered count, not the end of the outage."""
+    empty = gap(100, 200, 120, 120, start_lo=0)
+    log = Log()
+    no = log.add("manual_trip", empty, lo=150, hi=180, start=h(50), end=h(51))
+    rows = [seg(100, 140, 20), gap(140, 200, 72, 72, start_lo=h(21))]
+    book = log.book(*rows)
+    assert not book.superseded
+    (trip,) = [r for r in book.rows if r.cls == MANUAL]
+    assert (trip.lo, trip.hi, trip.command) == (150, 180, no)
+    left = [r for r in book.rows if not r.explained]
+    assert [r.numbers["manual"] for r in left] == [no, no]
 
 
 def test_manual_trips_do_not_overlap() -> None:
@@ -711,7 +765,8 @@ def test_links_of_the_wallbox() -> None:
     book = log.book(**world)
     assert (book.links, book.collisions) == ({8: Link(4, 2)}, [])
     book = log.book(charges=[C1], sessions=[S1, S2])
-    assert (book.links, book.orphaned) == ({8: Link(2, None)}, {4})
+    # The newer link has replaced "another vehicle", also without its charge.
+    assert (book.links, book.orphaned) == ({}, {4})
 
     # An import in the place of the charge: a receipt fits it, a link never.
     log = Log()

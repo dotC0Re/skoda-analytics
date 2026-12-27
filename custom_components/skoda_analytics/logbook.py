@@ -212,8 +212,9 @@ def read_corrections(
     if cursor is not None and revision != head["revision"]:
         raise views.ReadError("revision_changed")
     book = ctx.books.get(db, vehicle)
+    before = cursor or 1 << 62
     page = _command_rows(
-        db, book, vehicle, "command_no < :cursor", cursor=cursor or 1 << 62
+        db, book, vehicle, "command_no < :before", COMMANDS_PER_PAGE + 1, before=before
     )
     more = len(page) > COMMANDS_PER_PAGE
     page = page[:COMMANDS_PER_PAGE]
@@ -224,14 +225,14 @@ def read_corrections(
 
 
 def _command_rows(
-    db: Database, book: Logbook, vehicle: str, where: str, **args: Any
+    db: Database, book: Logbook, vehicle: str, where: str, limit: int, **args: Any
 ) -> list[dict[str, Any]]:
     out = []
     for no, kind, driver, concerns, user, at, fields in db.conn.execute(
         "SELECT command_no, kind, driver_id, concerns, user_id, at, fields"
         f" FROM correction WHERE vehicle_id = :vehicle AND {where}"
         " ORDER BY command_no DESC LIMIT :limit",
-        {"vehicle": vehicle, "limit": COMMANDS_PER_PAGE + 1} | args,
+        {"vehicle": vehicle, "limit": limit} | args,
     ):
         shown = json.loads(fields)
         shown.pop("replaces", None)
@@ -273,11 +274,9 @@ def _attention(
             unused[receipt.command] = state
 
     def listed(numbers: Iterable[int]) -> list[dict[str, Any]]:
-        return [
-            c
-            for no in sorted(numbers, reverse=True)
-            for c in _command_rows(db, book, vehicle, "command_no = :no", no=no)
-        ]
+        wanted = "command_no IN (SELECT value FROM json_each(:numbers))"
+        found = json.dumps(sorted(numbers))
+        return _command_rows(db, book, vehicle, wanted, -1, numbers=found)
 
     return {
         "orphaned": listed(book.orphaned),
@@ -368,6 +367,8 @@ def read_charge_entries(
     ).fetchall():
         manual = book.links.get(s)
         charge = links[s] if s in links else linked.get(s)
+        if by_charge.get(charge, s) != s:  # another session was linked to it
+            charge = None
         days.add(
             {
                 "begin": start_hi,

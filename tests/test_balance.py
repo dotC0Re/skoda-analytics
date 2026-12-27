@@ -621,7 +621,7 @@ def test_charge_inside_a_trip() -> None:
 def test_wallbox_of_a_charge_inside_a_trip() -> None:
     """T-ENE-06: ENE-28.1, 29.4: it narrows the range or is dropped."""
 
-    def day(energy: float):
+    def day(energy: float, q0: float | None = 65):
         log = Log()
         log.trip(0, 100, 100, 80, 70)
         log.rows.segments[0] = log.rows.segments[0]._replace(
@@ -629,7 +629,7 @@ def test_wallbox_of_a_charge_inside_a_trip() -> None:
         )
         s = log.session(50, 70, {"reset": True, "high": [us(70), energy],
                                  "peak": 11.0})  # fmt: skip
-        log.charge(50, 70, 65, 65, 78, gain=13, session=s)
+        log.charge(50, 70, q0, 65, 78, gain=13, session=s)
         return log.vehicle().charges[1]
 
     # 12 to 19 points by the SoC, 0.80 to 0.98 of the wallbox energy.
@@ -640,6 +640,9 @@ def test_wallbox_of_a_charge_inside_a_trip() -> None:
     apart = day(9.24 / 0.98 - 0.01)
     assert rng(apart) == (near(12 * P), near(19 * P))
     assert "source_conflict" in apart.flags and apart.source == "soc"
+    # Without a SoC of its own nothing contradicts it, nor does the trip.
+    assert rng(day(30.0, None)) == (24.0, 29.4)
+    assert day(30.0, None).source == "wallbox"
 
 
 def test_parking_after_a_charge_inside_a_trip() -> None:
@@ -2582,6 +2585,18 @@ def test_proof_of_a_hidden_charge(receipts, links, source, lo, hi) -> None:
     assert log.vehicle().trips[1].reason == "charging_possible"
     if not proven and not links:
         assert _bare(v) == _bare(bare)
+
+
+def test_a_refuted_link_of_a_hidden_charge() -> None:
+    """T-ENE-29: ENE-40.5: the trips beside it are as without the link."""
+    log = _unseen()
+    log.rows.segments[0].energy["parked"] = None
+    log.rows.sessions[0].energy["high"][1] = 2.0  # the gain is 6.93 kWh or more
+    bare, v = log.vehicle(), log.entered({}, {1: 1}).vehicles["v"]
+    assert (v.trips, v.conflicts) == (bare.trips, bare.conflicts)
+    assert v.trips[1].reason == "charging_possible"
+    assert (v.charges[1].source, v.charges[1].hi) == ("soc", None)
+    assert "source_conflict" in v.charges[1].flags
 
 
 def test_hidden_charge_inside_a_trip() -> None:

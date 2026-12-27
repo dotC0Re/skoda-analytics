@@ -118,7 +118,7 @@ class Runtime:
         self.evaluator = Evaluator(hass, self)
         self.energy: EnergyResult | None = None  # ANA-08.5, D-54
         self.logbooks = Logbooks()  # writer thread only (D-73)
-        self.last_command = 0  # stored since the start; part of a publication
+        self.last_command = 0  # announced since the start; part of a publication
         self.writer: Writer | None = None
         self.start_state: StartState | None = None
         self.fatal: str | None = None

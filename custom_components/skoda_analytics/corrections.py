@@ -186,12 +186,13 @@ def root(c: Command, by_no: Mapping[int, Command]) -> Command:
 
 
 class _Index:
-    """The rows by unit and odometer value."""
+    """The rows by unit and odometer value; `gaps` are the unexplained ones."""
 
     _WIDTH: Final = 50.0
 
-    def __init__(self, rows: Iterable[Row]) -> None:
+    def __init__(self, rows: Iterable[Row], gaps: _Index | None = None) -> None:
         self._cells: dict[tuple[str | None, int], list[Row]] = defaultdict(list)
+        self._gaps = gaps
         for r in rows:
             self.add(r)
 
@@ -241,6 +242,10 @@ class _Index:
         if rows:
             return rows
         near = [r for r in near if _same_trip(t, r)]
+        if self._gaps and any(
+            _overlap(t.lo, t.hi, g.lo, g.hi) > 0 for g in self._gaps.near(t)
+        ):  # its kilometres are unexplained now, not those of the trip beside it
+            near = [r for r in near if _overlap(t.lo, t.hi, r.lo, r.hi) > 0]
         if not near:
             return []
         return [
@@ -447,6 +452,16 @@ def _row(s: Segment) -> Row:
     )  # fmt: skip
 
 
+def _made_for(c: Command) -> Target:
+    """The unexplained distance of a manual trip with the times entered.
+
+    After an outage a segment has only its last time, the trip may be days older.
+    """
+    t = c.targets[0]
+    at_lo, at_hi = min(t.at_lo, c.fields["start"]), max(t.at_hi, c.fields["end"])
+    return t._replace(at_lo=at_lo, at_hi=at_hi)
+
+
 def _manual_trips(
     book: Logbook, active: Sequence[Command], rows: list[Row]
 ) -> list[Row]:
@@ -459,7 +474,7 @@ def _manual_trips(
     for c in made:
         lo, hi = c.fields["lo"], c.fields["hi"]
         start, end = c.fields["start"], c.fields["end"]
-        near = [r for r in index.near(c.targets[0]) if _overlap(lo, hi, r.lo, r.hi) > 0]
+        near = [r for r in index.near(_made_for(c)) if _overlap(lo, hi, r.lo, r.hi) > 0]
         best: tuple[float, Row, float, float] | None = None
         for r in near:
             if r.explained:
@@ -505,13 +520,15 @@ def _split(book: Logbook, active: Sequence[Command], rows: list[Row]) -> list[Ro
     borders = defaultdict(set)
     for r in rows:
         borders[r.unit, r.chain] |= {r.lo, r.hi}
-    index = _Index([r for r in rows if r.explained])
+    index = _trips(rows)
     left = {id(r): r for r in rows}
     for c in made:
         target, at = c.targets[0], c.fields["at"]
         found = index.place(target)
         if not found:
             book.orphaned.add(c.no)
+        if any(r.splits and at in (r.lo, r.hi) for r in found):
+            book.collisions.append(("outside", c.no))  # divided there already
         for r in found:
             divided = any(  # by the evaluation itself (LOG-25.5)
                 abs(x - at) <= ANCHOR_SHIFT
@@ -539,9 +556,14 @@ def _split(book: Logbook, active: Sequence[Command], rows: list[Row]) -> list[Ro
     return list(left.values())
 
 
+def _trips(rows: Sequence[Row]) -> _Index:
+    gaps = _Index([r for r in rows if not r.explained])
+    return _Index([r for r in rows if r.explained], gaps)
+
+
 def _fields(book: Logbook, commands: Sequence[Command], rows: list[Row]) -> None:
     """Driver, notes and hiding of the rows, and their numbers (LOG-23, 24.1)."""
-    trips = _Index([r for r in rows if r.explained])
+    trips = _trips(rows)
     every = _Index(rows)
     values = {
         "assign": lambda c: c.driver,
@@ -567,7 +589,7 @@ def _fields(book: Logbook, commands: Sequence[Command], rows: list[Row]) -> None
             if t.role != "row":
                 continue
             if name == "manual":
-                places = [r for r in every.near(t) if not r.explained]
+                places = [r for r in every.near(_made_for(first)) if not r.explained]
             else:
                 places = trips.place(t)
             book._places[c.no, i] = tuple(places)
@@ -680,15 +702,16 @@ def _items(
             continue
         nowhere = None in ids and _says(c)
         lost[name, c.targets[0].key] = c.no if nowhere else None
-        if None in ids:
+        if ids[0] is None:
             continue
-        assert ids[0] is not None
         here = landed[name][ids[0]]
         for old in c.fields.get("replaces", ()):
             here.pop(old, None)
         for no, other in list(here.items()):
             if other.targets[0].key == c.targets[0].key:
                 del here[no]
+        if None in ids:  # replaces the link before, but its charge is gone
+            continue
         here[c.no] = c
         if name == "link":
             charge_of[c.no] = ids[1] if len(ids) > 1 else None

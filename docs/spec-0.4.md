@@ -393,11 +393,19 @@ Found while building:
 | Odometer values | Not in any answer | The rows of `logbook` carry their odometer interval | A split and a manual trip name whole kilometres |
 | Refuted receipt (ENE-40.4) | If nothing solves the contradiction, ENE-29.2 follows with the receipt in the balance | It never has an effect: everything is computed again without it | Otherwise a wrong receipt could take the values of the trips beside it |
 | Source `receipt` (ENE-40.7) | Only if it has narrowed the value | Whenever it takes part, like the wallbox | One meaning for all sources |
+| Entry of a trip that became unexplained (LOG-22.4) | To a row whose ends are near, also without a common kilometre | Not if its own kilometres are unexplained now | The entries of a trip of 1 km would have passed to the trip of 1 km beside it |
+| Manual trip after an outage (LOG-26.4) | Looked for with the time of the unexplained segment | With this and with the times entered | After an outage the segment has only its end as its time |
+| `undo` in `corrections` (LOG-28.3) | Whether it can be undone | Whether the rules of LOG-24.6 allow it; `overlap` or `outside` (LOG-24.7) can still follow | Every line would need a fold of its own |
 | Rows in question (LOG-22.3) | Also up to 1 km apart | Only if they overlap or touch | No entry can belong to a row that lies apart |
 | Replaced entries without a row (LOG-22.6) | Listed as `orphaned` | Not listed | Nothing is lost with an entry that a later one has replaced or removed |
 | Entry without a fitting row (LOG-22.4) | Always goes to the nearest row in question | Only to a row that can be the same trip | The entry of a trip that became unexplained distance would have passed to the trip before it |
 
 ## 10 Review
+
+Before the release an independent reviewer examined the code on 2026-12-27. Six
+faults were found and corrected, among them entries of a trip of 1 km that
+passed to the trip beside it, a manual trip that vanished after an outage and a
+replaced link that came back.
 
 An independent reviewer compared draft 0.1 with the code and the binding
 documents on 2026-12-27 and tried the rules with a model of their own.

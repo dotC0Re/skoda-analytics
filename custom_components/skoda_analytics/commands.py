@@ -245,7 +245,8 @@ def execute(
     if known is not None:  # before everything else (LOG-20.3)
         if known[3] != digest:
             raise ReadError("command_reused")
-        return Done(_stored(*known[:3]))
+        # Announced only if the answer to the first one got lost with an error.
+        return Done(_stored(*known[:3]), known[0], energy=True)
     kind = msg["kind"]
     if kind in _DRIVER_KINDS:
         return _driver_command(db, user, digest, ctx.now, msg)

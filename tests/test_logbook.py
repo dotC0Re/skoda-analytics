@@ -859,6 +859,19 @@ async def test_charges_and_sessions(book: Book) -> None:
     assert await unassigned() == 4
     assert await link(0, "automatic") is None
     assert (await entries())[1][0]["link"] is None
+
+    # Linked by the evaluation to one session and by hand to the other.
+    def automatic(session: int | None) -> Any:
+        return lambda db, _s: db.conn.execute(
+            "UPDATE charging_segment SET session_id = ? WHERE charge_id = 2", (session,)
+        )
+
+    await book.runtime.async_transaction(automatic(1))
+    there, sessions = await entries()
+    assert there[1]["session"] == sessions[1]["target"]
+    assert [s["charge"] for s in sessions[:2]] == [None, there[1]["target"]]
+    await book.runtime.async_transaction(automatic(None))
+
     # A second session at a charge that is taken by hand.
 
     def again(db: Any, _session: int) -> None:
@@ -913,6 +926,19 @@ async def test_a_command_is_announced(book: Book) -> None:
         kinds = sorted(a["type"] for a in answers)
         assert kinds == (["result"] if repeated else ["event", "result"])
         await book.silent()
+    # Stored, but the commit had reported an error: told with the repetition.
+    message = book.message("marker", marker="software", at=START)
+    store = book.runtime.async_transaction
+    book.runtime.async_transaction = lambda job, **more: store(
+        job, **more | {"committed": None}
+    )
+    await book.ok("command", **message)
+    await book.silent()
+    book.runtime.async_transaction = store
+    await book.ws.send_json_auto_id({"type": f"{DOMAIN}/command", **message})
+    async with asyncio.timeout(5):
+        kinds = sorted([(await book.ws.receive_json())["type"] for _ in range(2)])
+    assert kinds == ["event", "result"]
 
 
 async def test_rights(

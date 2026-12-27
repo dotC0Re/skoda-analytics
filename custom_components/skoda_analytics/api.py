@@ -213,7 +213,7 @@ class Hub:
 
         @callback
         def committed(done: commands.Done) -> None:
-            if done.number:
+            if done.number > runtime.last_command:
                 runtime.last_command = done.number
                 runtime.evaluator.async_entries_changed(done.energy)
 
