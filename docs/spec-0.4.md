@@ -391,6 +391,8 @@ Found while building:
 | Expected state of `undo`, `remove_split`, `remove_manual_trip` | Every target carries one (LOG-20.1) | None; LOG-24.6 and `not_found` decide | A split or manual trip can only be removed, never changed, so no second state exists |
 | Links of several vehicles to one session (ENE-41.1) | Undefined | A link to a charge goes before "another vehicle"; of two charges the later link counts | Each vehicle has its own log, the wallbox is shared |
 | Odometer values | Not in any answer | The rows of `logbook` carry their odometer interval | A split and a manual trip name whole kilometres |
+| Refuted receipt (ENE-40.4) | If nothing solves the contradiction, ENE-29.2 follows with the receipt in the balance | It never has an effect: everything is computed again without it | Otherwise a wrong receipt could take the values of the trips beside it |
+| Source `receipt` (ENE-40.7) | Only if it has narrowed the value | Whenever it takes part, like the wallbox | One meaning for all sources |
 | Rows in question (LOG-22.3) | Also up to 1 km apart | Only if they overlap or touch | No entry can belong to a row that lies apart |
 | Replaced entries without a row (LOG-22.6) | Listed as `orphaned` | Not listed | Nothing is lost with an entry that a later one has replaced or removed |
 | Entry without a fitting row (LOG-22.4) | Always goes to the nearest row in question | Only to a row that can be the same trip | The entry of a trip that became unexplained distance would have passed to the trip before it |

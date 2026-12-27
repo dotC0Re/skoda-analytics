@@ -2369,6 +2369,46 @@ def _bare(v: Any) -> tuple:
     return v.trips, charges, v.total(), v.conflicts
 
 
+def test_a_refuted_receipt_has_no_effect() -> None:
+    """T-ENE-29: ENE-40.4, 40.5: also in data that contradict themselves."""
+    refuted = {"reported": 0, "hidden": 0}
+    for seed in range(60):
+        sim = Sim(seed)
+        rnd, receipts = sim.rnd, {}
+        for k in range(8):
+            for _ in range(2):
+                sim.drive(
+                    rnd.choice((8, 20)), rnd.uniform(1.5, 5.5), rnd.random() < 0.7
+                )
+            gain = rnd.uniform(5, 13)
+            i = sim.charge(min(95, sim.x + gain))
+            rows = sim.log.rows
+            if rnd.random() < 0.7:
+                receipts[i] = rnd.choice((gain * P / 0.9, rnd.uniform(1, 60)))
+            if rnd.random() < 0.4:
+                high = rnd.choice((gain * P / 0.9, rnd.uniform(1, 30)))
+                energy = {"reset": True, "high": [us(sim.t - 60), high], "peak": 11.0}
+                n = sim.log.session(sim.t - 90, sim.t - 60, energy)
+                rows.charges[-1] = rows.charges[-1]._replace(session_id=n)
+            row = rows.charges[-1]
+            if k % 3 == 1:
+                rows.charges[-1] = row._replace(
+                    kind="hidden", start_lo=row.start_lo, start_hi=row.end_hi,
+                    end_lo=row.start_lo, soc_end=None, energy={"park": {}},
+                )  # fmt: skip
+            if rnd.random() < 0.3:  # nothing fits this SoC
+                trip = rnd.choice(rows.segments)
+                if trip.energy["parked"]:
+                    trip.energy["parked"][1] += rnd.choice((-12, 12))
+        v = sim.log.entered(receipts).vehicles["v"]
+        used = {i: e for i, e in receipts.items() if v.charges[i].receipt == "used"}
+        assert _bare(v) == _bare(sim.log.entered(used).vehicles["v"])
+        for i in receipts.keys() - used.keys():
+            refuted[sim.log.rows.charges[i - 1].kind] += 1
+            assert "source_conflict" in v.charges[i].flags
+    assert min(refuted.values()) > 20
+
+
 @pytest.mark.parametrize(
     ("kwh", "high", "source", "receipt"),
     [  # 10.01 to 11.55 kWh by the SoC, a wallbox of 12.4 kWh fits

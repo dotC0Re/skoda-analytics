@@ -30,7 +30,8 @@ and of `docs/spec-0.3-model.md`:
 and of `docs/spec-0.4.md`:
 
 * ENE-39.6: an `unallocated` segment is no trip; its weight stays its distance.
-* ENE-40.4: a receipt in a conflict that nothing solves (29.2) is not used.
+* ENE-40.4: a receipt that is left out, also in a conflict that nothing solves
+  (29.2), has no effect: everything is computed again without it.
 * ENE-40.5: the SoC gain stays a lower limit of a hidden charge. A gap in the
   observation whose rise is that of the charge makes nothing possible either,
   like that of a public charge (25.5). If all proofs contradict, the charge is
@@ -407,6 +408,7 @@ class _Node:
     entered: bool = False  # by a receipt, or a link of a hidden charge (40.5)
     left_out: Sources = NO_SOURCE  # by a contradiction (29.4, 40.4)
     used: Sources = NO_SOURCE  # in `range`, beside the SoC
+    contradicted: bool = False  # and nothing solves it (29.2)
     # Charges inside a trip
     extra: list[tuple[Item, _Node]] = field(default_factory=list)
     reported: float = 0.0  # points that known charges inside can have added
@@ -430,10 +432,15 @@ class _Node:
         return self.km * self.tyre_share + self.start_km
 
     @property
+    def given(self) -> Sources:
+        """What a wallbox or a receipt says."""
+        both = {WALLBOX: self.wallbox, RECEIPT: self.receipt}
+        return frozenset(k for k, v in both.items() if v is not None)
+
+    @property
     def sources(self) -> Sources:
-        """What a wallbox or a receipt says and is not left out."""
-        given = {WALLBOX: self.wallbox, RECEIPT: self.receipt}
-        return frozenset(k for k, v in given.items() if v is not None) - self.left_out
+        """The same without what is left out."""
+        return self.given - self.left_out
 
     @property
     def proven(self) -> bool:
@@ -441,12 +448,16 @@ class _Node:
         return self.entered and self.row.kind == "hidden" and bool(self.sources)
 
     @property
-    def unproven(self) -> bool:
-        """Whether a contradiction has taken the only proof of its energy."""
-        only = self.row.kind == "hidden" or (
-            self.row.kind == "imported_public" and self.row.soc_gain is None
-        )
-        return only and self.entered and not self.sources
+    def lost(self) -> Sources:
+        """What must not count at all: a refuted receipt (ENE-40.4) and the last
+        proof of a hidden charge (40.5). All other values are as without it.
+        """
+        if not self.entered:
+            return NO_SOURCE
+        gone = self.given if self.contradicted else self.given & self.left_out
+        if self.row.kind == "hidden" and gone == self.given:
+            return gone
+        return gone & {RECEIPT}
 
     def leave_out(self, sources: Sources) -> None:
         """A contradiction has taken these sources (ENE-29.4, 40.4)."""
@@ -1102,7 +1113,7 @@ class Vehicle:
             c.row.charge_id: self._public_charge(c, counts)
             for c, counts in self._public
         }
-        self.unproven = {n.row.charge_id: n.left_out for n in mine if n.unproven}
+        self.lost = {n.row.charge_id: n.lost for n in mine if n.lost}
         self.source_conflicts = sum(bool(n.left_out) for n in mine)
         qualified = [n for n in trips if n.kind == TRIP and n.value is not None]
         km = sum(n.km for n in qualified)
@@ -1267,14 +1278,15 @@ class Vehicle:
             park.range = solution.ranges[k][i]
             self._parks.append(park)
         for i, node in span.inside.items():
-            if node.entered and solution.ranges[k][i] is not None:
+            node.contradicted = solution.ranges[k][i] is None
+            if node.entered and not node.contradicted:
                 node.settle(solution.limits[k][i], left_out.get(i, NO_SOURCE))
         for i, node in enumerate(span.nodes):
             if node is None:
                 continue
             limits = solution.ranges[k][i]
             if limits is None:
-                node.reason = "conflict"
+                node.reason, node.contradicted = "conflict", True
                 continue
             node.leave_out(left_out.get(i, NO_SOURCE))
             node.used = node.sources
@@ -1752,14 +1764,15 @@ def _vehicle(
     p: BalanceParams,
     entries: VehicleEntries,
 ) -> Vehicle:
-    """The balance; again if a charge has lost its only proof (ENE-40.5).
+    """The balance; again without the entries that are lost (ENE-40.4, 40.5).
 
-    Every time it is one charge less, so this ends.
+    Every time it is at least one entry less, so this ends.
     """
     vehicle = Vehicle(rows, vehicle_id, capacity, sessions, tz, p, entries)
     left_out: dict[int, Sources] = {}
-    while vehicle.unproven:
-        left_out |= vehicle.unproven
+    while vehicle.lost:
+        for charge, lost in vehicle.lost.items():
+            left_out[charge] = left_out.get(charge, NO_SOURCE) | lost
         vehicle = Vehicle(
             rows, vehicle_id, capacity, sessions, tz, p, entries, left_out
         )
