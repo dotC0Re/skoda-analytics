@@ -11,6 +11,8 @@ from typing import Any
 
 from custom_components.skoda_analytics import (
     api,
+    commands,
+    corrections,
     energy_model,
     evaluation,
     monitor,
@@ -20,6 +22,7 @@ from custom_components.skoda_analytics import (
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "custom_components" / "skoda_analytics"
+PAGE = PACKAGE / "frontend"
 
 
 def _json(path: Path) -> Any:
@@ -36,8 +39,11 @@ def _keys(tree: Any, prefix: str = "") -> set[str]:
 
 
 def test_manifest() -> None:
-    """The manifest carries the values required by ARC-05."""
+    """The manifest carries the values required by ARC-05; the page has the same
+    version (LOG-31.14, D-86)."""
     manifest = _json(PACKAGE / "manifest.json")
+    own = (PAGE / "version.js").read_text(encoding="utf-8")
+    assert re.findall(r'VERSION = "(.*)"', own) == [manifest["version"]]
     assert manifest["domain"] == "skoda_analytics"
     assert manifest["requirements"] == []
     assert manifest["dependencies"] == []
@@ -103,6 +109,17 @@ def _database_values(table: str, column: str) -> set[str]:
     return set(re.findall(r"'(\w+)'", found[1]))
 
 
+def test_refusals_of_the_page() -> None:
+    """LOG-31.5, LOG-31.6: after each of these codes nothing was stored, and the
+    page knows them all; every other one leaves an entry unclear."""
+    entering = (PAGE / "entering.js").read_text(encoding="utf-8")
+    refused = re.search(r"const REFUSED = \[(.*?)\]", entering, re.DOTALL)
+    assert refused
+    unclear = {"timeout", "paused", "no_writer", "failed", "not_loaded", "unauthorized"}
+    expected = set(api.ERRORS) - unclear - {"revision_changed"}
+    assert set(re.findall(r'"(\w+)"', refused[1])) == expected
+
+
 def test_texts_of_the_page() -> None:
     """T-LOG-06, T-LOG-14: LOG-11.7; placeholders, used keys, keys from values."""
     english = _json(PACKAGE / "strings.json")
@@ -120,8 +137,7 @@ def test_texts_of_the_page() -> None:
 
     page = english["config_panel"]
     code = "".join(
-        (PACKAGE / "frontend" / f"{name}.js").read_text(encoding="utf-8")
-        for name in ("panel", "views", "energy", "vehicle", "chart")
+        file.read_text(encoding="utf-8") for file in sorted(PAGE.glob("*.js"))
     )
     # `named` reads a fixed list like `tv`; the others pass their key to `t`
     names = "t|tv|tn|button|named|amountTile|share|some|line"
@@ -145,7 +161,7 @@ def test_texts_of_the_page() -> None:
     flags = {**views.TRIP_MARKS, **views.CHARGE_MARKS}
     bases = {segments.DEPARTURE_REPORT, segments.FIRST_POLL, segments.MYSKODA}
     values: dict[str, set[str]] = {
-        "area": {"overview", "trips", "charges", "vehicle", "quality"},
+        "area": {"overview", "trips", "charges", "vehicle", "entries", "quality"},
         "granularity": set(views.GRANULARITIES),
         "class": _database_values("segment", "class") - {segments.CANDIDATE_TRIP},
         "state": _database_values("segment", "state"),
@@ -180,6 +196,11 @@ def test_texts_of_the_page() -> None:
             "wallbox_receipt",
             "receipt",
         },
+        "entry_kind": set(corrections.FIELDS) | {"undo"},
+        "entry_error": set(api.ERRORS)
+        & {"name_taken", "driver_inactive", "not_allowed", "outside", "overlap"},
+        "marker": set(commands.MARKERS),
+        "receipt": {"conflict", "not_counted", "several"},
         "error": {"paused", "no_writer", "not_loaded", "timeout"}
         | {"unauthorized", "unknown"},
     }

@@ -5,6 +5,8 @@
 import COMMANDS from "./commands.json" with { type: "json" };
 import ENERGY from "./energy.json" with { type: "json" };
 import MODELS from "./model.json" with { type: "json" };
+import { VERSION } from "../../custom_components/skoda_analytics/frontend/version.js";
+import { Store } from "./store.js";
 
 const MIN = 60_000_000;
 const HOUR = 60 * MIN;
@@ -38,8 +40,11 @@ const CHARGES = {
   elsewhere: "elsewhere",
   unknown: "contradiction",
 };
+const RECEIPTS = { wallbox: "all_sources", elsewhere: "soc_receipt", unknown: "refuted" };
 const chargeEnergy = (charge) =>
-  ENERGY.charges[CHARGES[charge.kind] ?? CHARGES[charge.site]];
+  ENERGY.charges[
+    CHARGES[charge.kind] ?? (charge.receipt ? RECEIPTS : CHARGES)[charge.site]
+  ];
 
 function synthetic() {
   let seed = 7;
@@ -157,7 +162,10 @@ export class Backend {
       ...options,
     };
     Object.assign(this, options.empty ? { trips: [], charges: [] } : synthetic());
+    this.store = new Store(this.trips, this.charges, NOW);
+    if (options.entries) this.#enter();
     this.revision = 1;
+    this.answers = []; // to `command`: a code to throw, or { code, lost: true }
     const state = this.options.energy ?? "ready"; // or why there is none
     this.energyState = state;
     this.energy = (value) => (state === "ready" ? value : null);
@@ -187,7 +195,17 @@ export class Backend {
     this.send({ type: "published" });
   }
 
+  /** Answer a message; what it contains belongs to the page alone. */
   async call(message) {
+    this.pending = (this.pending ?? 0) + 1;
+    try {
+      return structuredClone(await this.#answer(structuredClone(message)));
+    } finally {
+      this.pending -= 1;
+    }
+  }
+
+  async #answer(message) {
     this.calls.push(message);
     await new Promise((done) => setTimeout(done, this.options.delay ?? 1));
     if (this.failure) throw { code: this.failure, message: "synthetic" };
@@ -195,13 +213,14 @@ export class Backend {
     const head = { revision: String(this.revision), published_at: NOW - 6 * MIN };
     if (name === "info") {
       return {
-        version: "0.0.0-test",
+        version: this.options.version ?? VERSION,
         vehicles: this.options.vehicles,
         live: this.live,
-        limits: { items: 500, name: 50, note: 500, receipt: 300 },
+        limits: { items: this.options.items ?? 500, name: 50, note: 500, receipt: 300 },
         database: { data: head, reason: null },
       };
     }
+    if (name === "command") return this.#command(message);
     const allowed = ["type", ...COMMANDS[name]];
     if (Object.keys(message).some((field) => !allowed.includes(field))) {
       throw { code: "invalid_format", message: "synthetic" };
@@ -210,9 +229,12 @@ export class Backend {
     if (name === "quality") return this.#quality(head, reason);
     if (reason) throw { code: reason, message: "synthetic" };
     if (name === "model") return this.#model(head);
+    if (name === "drivers") return { drivers: this.store.drivers };
+    if (name === "markers") return { markers: this.store.markers() };
     if (message.revision && message.revision !== head.revision) {
       throw { code: "revision_changed", message: "synthetic" };
     }
+    if (name === "corrections") return this.#corrections(head, message.cursor);
     const { granularity } = message;
     const [start, end] = bounds(granularity, message.date ?? date(NOW));
     const inside = (list) =>
@@ -230,8 +252,164 @@ export class Backend {
       other_unit: this.options.otherUnit ?? 0,
     };
     if (name === "overview") return this.#overview(head, period, inside);
-    const items = name === "logbook" ? this.trips : this.charges;
-    return this.#list(name, head, period, inside(items), message.cursor);
+    const days =
+      name === "logbook" ? this.#logbook(period, message) : this.#charges(period, message);
+    const all = days.filter((day) => !message.cursor || day.date < message.cursor);
+    const shown = all.slice(0, this.options.pageDays);
+    return {
+      ...head,
+      period,
+      energy_state: this.energyState,
+      ...(name === "logbook"
+        ? {
+            hidden: days.reduce((n, day) => n + day.hidden.rows, 0),
+            drivers: this.store.drivers,
+          }
+        : {}),
+      days: shown,
+      cursor: all.length > shown.length ? shown.at(-1).date : null,
+    };
+  }
+
+  /** One entry of each kind that a page can meet. */
+  #enter() {
+    let id = 0;
+    const enter = (kind, fields) =>
+      this.store.command({ command_id: String((id += 1)), kind, ...fields });
+    const rows = () => this.store.rows().filter((r) => r.state !== "open");
+    const at = (row, name) => [{ target: row.target, expected: row.numbers[name] }];
+    const trip = (i) => rows().filter((r) => r.class === "candidate_trip").at(i);
+    const anna = enter("create_driver", { name: "Anna <b>B.</b> & Co" }).driver;
+    const old = enter("create_driver", { name: "Former driver" });
+    enter("assign", { targets: at(trip(-1), "driver"), driver: anna });
+    enter("assign", { targets: at(trip(-9), "driver"), driver: old.driver });
+    enter("set_driver_active", { driver: old.driver, expected: old.command, active: false });
+    enter("note", { targets: at(trip(-1), "note"), note: "First line <img src=x>\nSecond line" });
+    enter("hide", { targets: at(trip(-3), "hidden") });
+    const long = rows().findLast((r) => r.distance > 9 && r.class === "candidate_trip");
+    const middle = long.odometer.start + 4;
+    enter("split", { targets: at(long, "split"), at: middle, time: long.end.lo });
+    const part = rows().find((r) => r.odometer.start === middle);
+    enter("assign", { targets: at(part, "driver"), driver: anna });
+    const mixed = trip(-8);
+    const cut = enter("split", { targets: at(mixed, "split"), at: mixed.odometer.start + 2, time: null });
+    const half = rows().find((r) => r.odometer.start === mixed.odometer.start);
+    enter("assign", { targets: at(half, "driver"), driver: anna });
+    enter("remove_split", { concerns: cut.command });
+    const lost = rows().find((r) => r.class === "unallocated");
+    const { lo } = lost.places;
+    const end = lost.times.hi - HOUR;
+    enter("manual_trip", { targets: at(lost, "manual"), lo, hi: lo + 1, start: end - 9 * MIN, end });
+    const { charges } = this.store.chargeEntries();
+    const stop = charges.findLast((c) => c.kind === "reported" && c.site === "elsewhere");
+    const box = charges.findLast((c) => c.session);
+    enter("receipt", { targets: at(stop, "receipt"), kwh: 41.5 });
+    enter("link", { targets: at(box.session, "link"), to: "other" });
+    enter("marker", { marker: "tyres_winter", at: NOW - 170 * DAY, note: "" });
+    enter("marker", { marker: "workshop", at: NOW - 20 * DAY, note: "Brakes <b>new</b>" });
+  }
+
+  /** Store a command, or answer with the next prepared code. */
+  #command(message) {
+    const next = this.answers.shift();
+    if (next && !next.lost) throw { code: next, message: "synthetic" };
+    const answer = this.store.command(message);
+    if (answer.stored) this.publish();
+    if (next?.lost) throw { code: next.code, message: "synthetic" };
+    return answer.rows ? { ...answer, rows: answer.rows.map(this.#shown) } : answer;
+  }
+
+  /** A row as the interface delivers it. */
+  #shown = ({ base, part, ...row }) => {
+    const energy = this.energy(tripEnergy(base));
+    const { manual, ...group } = row.group ?? {};
+    return {
+      ...row,
+      energy: part ? null : energy,
+      group: row.group && { ...group, energy: manual ? null : energy },
+    };
+  };
+
+  #corrections(head, cursor) {
+    const log = this.store.log();
+    const all = log.filter((c) => !cursor || c.command < cursor);
+    const shown = all.slice(0, this.options.pageCommands ?? 50);
+    const answer = {
+      ...head,
+      commands: shown,
+      cursor: all.length > shown.length ? shown.at(-1).command : null,
+    };
+    if (cursor) return answer;
+    const of = (kind) => (this.options.entries ? log.filter((c) => c.kind === kind) : []);
+    const undo = false;
+    answer.attention = {
+      orphaned: of("note").map((c) => ({ ...c, of: 3, undo })),
+      superseded: of("manual_trip"),
+      unused: of("receipt").map((c) => ({ ...c, reason: "conflict" })),
+      mixed: this.store.rows().filter((r) => r.driver_state === "mixed").map(this.#shown),
+    };
+    return answer;
+  }
+
+  #charges(period, { sessions = false }) {
+    const found = this.store.chargeEntries();
+    const items = [...found.charges, ...(sessions ? found.sessions : [])];
+    const begin = (item) => item.start.hi ?? item.start.lo;
+    const inside = items
+      .filter((item) => begin(item) >= period.start && begin(item) < period.end)
+      .sort((a, b) => begin(b) - begin(a));
+    const days = Map.groupBy(inside, (item) => date(begin(item)));
+    return [...days].map(([day, rows]) => ({
+      date: day,
+      rows: rows.map((row) =>
+        row.type === "charge" ? { ...row, energy: this.energy(chargeEnergy(row)) } : row,
+      ),
+    }));
+  }
+
+  #logbook(period, { driver = null, hidden = false }) {
+    const begin = (row) => row.base.start.hi ?? row.base.start.lo;
+    const all = this.store
+      .rows()
+      .filter((r) => begin(r) >= period.start && begin(r) < period.end);
+    const fits = (r) =>
+      (hidden || !r.hidden) &&
+      (driver === null ||
+        (driver === "open" ? ["open", "mixed"].includes(r.driver_state) : r.driver === driver));
+    const sum = (rows) => rows.reduce((s, r) => s + r.distance, 0);
+    const days = Map.groupBy(all.toReversed(), (r) => date(begin(r)));
+    return [...days]
+      .filter(([, rows]) => driver === null || rows.some(fits))
+      .map(([day, rows]) => {
+        const [y, m, d] = day.split("-").map(Number);
+        const start = midnight(y, m - 1, d);
+        const touches = (i) =>
+          (i.start.lo ?? i.start.hi) < start + DAY &&
+          (i.end.hi ?? i.end.lo ?? NOW) > start;
+        const own = [...new Set(rows.filter((r) => hidden || !r.hidden).map((r) => r.base))];
+        const away = rows.filter((r) => r.hidden);
+        const strip = [
+          ...own.map((t) => ({ type: "trip", ...t })),
+          ...this.charges.filter(touches).map((c) => ({ type: "charge", ...c })),
+        ].map(({ type, key, state, start: from, end, class: cls }) => ({
+          type,
+          key,
+          state,
+          start: from,
+          end,
+          ...(type === "trip" ? { class: cls } : {}),
+        }));
+        return {
+          date: day,
+          start,
+          end: start + DAY,
+          distance: sum(rows),
+          listed: sum(rows.filter(fits)),
+          hidden: { rows: away.length, distance: sum(away) },
+          rows: rows.filter(fits).map(this.#shown),
+          strip,
+        };
+      });
   }
 
   #overview(head, period, inside) {
@@ -254,6 +432,7 @@ export class Backend {
     const charges = inside(this.charges);
     const none = !trips.length;
     const last = this.trips.findLast((t) => t.state !== "open");
+    const { lo: _lo, hi: _hi, unit: _unit, ...recorded } = last ?? {};
     const { month = "month", previous = "estimated" } = this.options;
     const quantities = (known, unexplained, sections, energy) => ({
       energy: this.energy(ENERGY.periods[energy]),
@@ -278,53 +457,7 @@ export class Backend {
       charges_wallbox: charges.filter((c) => c.site === "wallbox").length,
       energy_state: this.energyState,
       change: this.energy(this.#learned().changes?.at(-1) ?? null),
-      last_trip: last ? { ...last, energy: this.energy(tripEnergy(last)) } : null,
-    };
-  }
-
-  #list(name, head, period, items, cursor) {
-    const days = new Map();
-    for (const item of items.toReversed()) {
-      const day = date(item.start.hi ?? item.start.lo);
-      if (!days.has(day)) days.set(day, []);
-      days.get(day).push(item);
-    }
-    const all = [...days].filter(([day]) => !cursor || day < cursor);
-    const shown = all.slice(0, this.options.pageDays);
-    return {
-      ...head,
-      period,
-      energy_state: this.energyState,
-      days: shown.map(([day, rows]) => {
-        const of = name === "logbook" ? tripEnergy : chargeEnergy;
-        const listed = rows.map((row) => ({ ...row, energy: this.energy(of(row)) }));
-        if (name === "charge_entries") return { date: day, rows: listed };
-        const [y, m, d] = day.split("-").map(Number);
-        const start = midnight(y, m - 1, d);
-        const touches = (i) =>
-          (i.start.lo ?? i.start.hi) < start + DAY &&
-          (i.end.hi ?? i.end.lo ?? NOW) > start;
-        const strip = [
-          ...rows.map((t) => ({ type: "trip", ...t })),
-          ...this.charges.filter(touches).map((c) => ({ type: "charge", ...c })),
-        ].map(({ type, key, state, start: from, end, class: cls }) => ({
-          type,
-          key,
-          state,
-          start: from,
-          end,
-          ...(type === "trip" ? { class: cls } : {}),
-        }));
-        return {
-          date: day,
-          start,
-          end: start + DAY,
-          distance: rows.reduce((s, t) => s + t.distance, 0),
-          rows: listed,
-          strip,
-        };
-      }),
-      cursor: all.length > shown.length ? shown.at(-1)[0] : null,
+      last_trip: last ? { ...recorded, energy: this.energy(tripEnergy(last)) } : null,
     };
   }
 

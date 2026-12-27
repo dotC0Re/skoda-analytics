@@ -1,19 +1,38 @@
 // The page in the sidebar: a custom element for Home Assistant (LOG-06).
-// It keeps nothing in browser storage; the address names only the area.
+// It keeps nothing in browser storage; the address names only the area. While
+// an input is open, the page is not built anew (LOG-31.9): `#missed` notes what
+// was left out until `#close` makes up for it.
 
+import { charges } from "./charging.js";
 import { h, nodes } from "./dom.js";
+import { Entering } from "./entering.js";
+import { described, entries } from "./entries.js";
+import { createForm, formId } from "./forms.js";
 import { createFormat } from "./format.js";
+import { selectionBar, trips } from "./logbook.js";
+import { sameRow, Selection } from "./selection.js";
 import { CSS as STYLE } from "./style.js";
 import { vehicle } from "./vehicle.js";
-import { charges, filters, overview, quality, trips } from "./views.js";
+import { VERSION } from "./version.js";
+import { filters, overview, quality } from "./views.js";
 
 const DOMAIN = "skoda_analytics";
 const BASE = "/skoda-analytics";
-const AREAS = { overview, trips, charges, vehicle, quality };
+const AREAS = { overview, trips, charges, vehicle, entries, quality };
 // where it is not the name of the area
-const COMMANDS = { trips: "logbook", charges: "charge_entries", vehicle: "model" };
-const TIMELESS = ["vehicle", "quality"]; // without a period and its filter
-const PAGED = ["trips", "charges"];
+const COMMANDS = {
+  trips: "logbook",
+  charges: "charge_entries",
+  vehicle: "model",
+  entries: "corrections",
+};
+const BESIDE = { vehicle: "markers", entries: "drivers" }; // a second command
+const TIMELESS = ["vehicle", "entries", "quality"]; // without a period and its filter
+const PAGED = ["trips", "charges", "entries"];
+const NO_FILTER = { driver: null, hidden: false, sessions: false };
+const OF_DRIVERS = ["create_driver", "rename_driver", "set_driver_active"];
+// Codes with a text of their own; all others are "Not saved" (section Texts).
+const REFUSALS = ["name_taken", "driver_inactive", "not_allowed", "outside", "overlap"];
 // The content cannot be read now, but will be later: keep what is shown.
 const WAITING = ["paused", "no_writer", "not_loaded", "timeout"];
 const SMALL = 720;
@@ -43,7 +62,26 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #unsubscribe = null;
   #run = 0;
   #tip = null;
-  #root = h("div", {});
+  #beside = {}; // the answer of the second command
+  #drivers = []; // the latest ones, for texts in every area
+  #from = null; // the button an entry was made with
+  #filter = { ...NO_FILTER };
+  #form = null;
+  #missed = null; // { load, info } while an input is open
+  #loading = false;
+  #reopen = null; // an input to open again after loading (LOG-31.8)
+  #selection = null;
+  #taking = null; // "All" waits for all pages: only those without a driver?
+  #message = null; // what the lower bar says instead of the result
+  #entering = new Entering(
+    (message) => this.#call("command", message),
+    () => this.#onEntering(),
+  );
+  #page = h("div", { class: "page" });
+  #status = h("p", { role: "status" });
+  #buttons = h("div", { class: "acts" });
+  #foot = h("div", { class: "foot", hidden: true }, this.#status, this.#buttons);
+  #root = h("div", {}, this.#page, this.#foot);
   #resize = new ResizeObserver(() => this.#measure());
   #onReady = () => this.#start();
 
@@ -94,7 +132,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
     const area = Object.hasOwn(AREAS, name) ? name : "overview";
     if (area !== this.#area) {
       this.#area = area;
-      this.#pages = null;
+      this.#leave();
       this.#load();
       this.scrollIntoView({ block: "start" });
     }
@@ -111,6 +149,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
     this.#showTip(null);
     this.#hass?.connection.removeEventListener("ready", this.#onReady);
     this.#stop();
+    this.#leave();
     this.#run += 1;
   }
 
@@ -177,6 +216,10 @@ class SkodaAnalyticsPanel extends HTMLElement {
       request.granularity = this.#granularity;
       if (this.#date) request.date = this.#date;
     }
+    const { driver, hidden, sessions } = this.#filter;
+    if (this.#area === "trips" && driver) request.driver = driver;
+    if (this.#area === "trips" && hidden) request.hidden = true;
+    if (this.#area === "charges" && sessions) request.sessions = true;
     return request;
   }
 
@@ -199,8 +242,13 @@ class SkodaAnalyticsPanel extends HTMLElement {
 
   async #load(info = false, extra = 0) {
     if (!this.#hass || !this.isConnected) return;
+    if (this.#form) {
+      this.#missed = { load: true, info: info || Boolean(this.#missed?.info) };
+      return;
+    }
     this.#run += 1;
     const run = this.#run;
+    this.#loading = true;
     const area = this.#area;
     this.#render();
     try {
@@ -213,6 +261,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
       const ids = this.#info.vehicles.map((v) => v.id);
       if (!ids.includes(this.#vehicle)) this.#vehicle = ids[0] ?? null;
       if (this.#vehicle === null) {
+        this.#loading = false;
         this.#pages = null;
         this.#error = null;
         this.#render();
@@ -221,14 +270,24 @@ class SkodaAnalyticsPanel extends HTMLElement {
       const request = this.#request();
       const id = JSON.stringify([area, request]);
       const loaded = id === this.#shown && this.#pages ? this.#pages.length : 1;
-      const wanted = PAGED.includes(area) ? loaded + extra : 1;
-      const pages = await this.#fetch(area, request, wanted);
+      const more = this.#taking === null ? extra : Infinity;
+      const wanted = PAGED.includes(area) ? loaded + more : 1;
+      const second = BESIDE[area];
+      const [pages, beside] = await Promise.all([
+        this.#fetch(area, request, wanted),
+        second
+          ? this.#call(second, second === "markers" ? { vehicle: this.#vehicle } : {})
+          : {},
+      ]);
       if (run !== this.#run) return;
+      this.#loading = false;
       this.#pages = pages; // in one step
+      this.#beside = beside;
       this.#shown = id;
       this.#loadedAt = Date.now() * 1000;
       this.#waiting = Boolean(pages[0].database?.reason);
       this.#error = null;
+      this.#afterLoading();
       this.#render();
     } catch (error) {
       if (run === this.#run) this.#fail(error);
@@ -236,10 +295,311 @@ class SkodaAnalyticsPanel extends HTMLElement {
   }
 
   #fail(error) {
+    this.#loading = false;
+    this.#taking = null;
     this.#error = error?.code || "unknown";
     this.#waiting = WAITING.includes(this.#error);
     if (this.#error === "unauthorized") this.#pages = null;
+    this.#afterLoading();
     this.#render();
+  }
+
+  /** The rows of the area as they are shown, from all its pages. */
+  get #rows() {
+    return (this.#pages ?? []).flatMap((p) => p.days ?? []).flatMap((d) => d.rows);
+  }
+
+  #afterLoading() {
+    if (this.#selection && this.#pages) {
+      this.#selection.refresh(this.#rows);
+      if (this.#taking !== null) this.#selection.take(this.#rows, this.#taking);
+      this.#taking = null;
+    }
+    const wanted = this.#reopen;
+    this.#reopen = null;
+    if (wanted) this.#again(wanted);
+  }
+
+  // -- inputs ---------------------------------------------------------------
+
+  /** An input or a selection ends with its area, vehicle, period or filter. */
+  #leave() {
+    this.#pages = null;
+    this.#form = null;
+    this.#missed = null;
+    this.#reopen = null;
+    this.#endSelection();
+    this.#message = null;
+    if (!this.#entering.busy) this.#entering.close();
+  }
+
+  #endSelection() {
+    this.#selection = null;
+    this.#taking = null;
+  }
+
+  /** Do something that closes an open input, unless its text would be lost. */
+  #act(action) {
+    const form = this.#form;
+    if (form?.changed || form?.locked) {
+      form.warn(this.#t("entry.first_save"));
+      form.element.scrollIntoView({ block: "center" });
+      return;
+    }
+    this.#close();
+    action();
+  }
+
+  /** Close the input and make up for what it held back. */
+  #close() {
+    if (!this.#form) return;
+    const missed = this.#missed;
+    this.#form = null;
+    this.#missed = null;
+    if (missed?.load) this.#load(missed.info);
+    else this.#render();
+  }
+
+  #edit(kind, item, values = null) {
+    const c = this.#context();
+    const form = createForm(c, kind, item, {
+      cancel: () => this.#cancel(),
+      save: () => this.#save(),
+    });
+    if (!form) return false;
+    if (values) form.values = values;
+    this.#missed = this.#loading ? { load: true, info: !this.#info } : null;
+    if (this.#loading) this.#run += 1;
+    this.#loading = false;
+    this.#form = form;
+    if (item?.key) this.#open.add(item.key);
+    this.#draw();
+    this.#markBusy();
+    form.element.scrollIntoView({ block: "center" });
+    form.focus();
+    return true;
+  }
+
+  #cancel() {
+    if (!this.#form.locked) this.#close();
+  }
+
+  #save() {
+    if (this.#entering.busy) return;
+    const fields = this.#form.read();
+    this.#from = this.#form.id;
+    if (fields) this.#store(fields, { form: this.#form });
+  }
+
+  /** The input of a changed row again, with its text (LOG-31.8). */
+  #again({ area, kind, item, values, text }) {
+    const same = (row) =>
+      item.type
+        ? JSON.stringify([row.type, row.start, row.end]) ===
+          JSON.stringify([item.type, item.start, item.end])
+        : sameRow(row) === sameRow(item);
+    const here = area === this.#area;
+    const found = here ? this.#rows.find(same) : undefined;
+    const there = found && (!kind || this.#edit(kind, found, values));
+    const says = this.#t(there || !here ? "entry.check" : "entry.gone");
+    this.#message = there || !text ? says : `${says}: ${text}`;
+    this.#drawFoot();
+  }
+
+  // -- storing --------------------------------------------------------------
+
+  /** Send an entry; `about` is what its result needs to know again. */
+  async #store(fields, about = {}) {
+    if (this.#entering.busy) return;
+    this.#message = null;
+    const vehicle = OF_DRIVERS.includes(fields.kind) ? {} : { vehicle: this.#vehicle };
+    this.#settle(
+      await this.#entering.send(
+        { ...vehicle, ...fields },
+        { area: this.#area, ...about },
+      ),
+    );
+  }
+
+  /** What follows from a clear answer; null as long as there is none. */
+  #settle(result) {
+    if (!result) return;
+    const { state, about, answer, message } = result;
+    const form = about.form && about.form === this.#form ? about.form : null;
+    const selection = about.selection === this.#selection ? this.#selection : null;
+    if (state === "stored") {
+      if (selection) this.#endSelection();
+      if (form) this.#form = this.#missed = null;
+      this.#load();
+      return;
+    }
+    if (selection) {
+      const lost = selection.drop(answer.targets ?? []);
+      selection.reason = lost ? "" : this.#resultText(result);
+      this.#entering.close();
+      if (state !== "refused") this.#load();
+      return;
+    }
+    if (state === "outdated") {
+      const item = about.form?.item ?? about.item;
+      if (form) this.#form = this.#missed = null;
+      this.#reopen = item && {
+        area: about.area,
+        kind: form?.kind,
+        item,
+        values: form?.values,
+        text: message.note,
+      };
+      this.#load();
+    } else if (!form) this.#load(); // a tap shows what is there now
+  }
+
+  #onEntering() {
+    const { busy } = this.#entering;
+    this.#form?.lock(busy && this.#entering.running.about.form === this.#form);
+    this.#markBusy();
+    this.#drawFoot();
+  }
+
+  #markBusy() {
+    for (const button of this.shadowRoot.querySelectorAll("[data-stores]")) {
+      if (this.#entering.busy) button.setAttribute("aria-disabled", "true");
+      else button.removeAttribute("aria-disabled");
+    }
+  }
+
+  #anyway() {
+    const { form } = this.#entering.result.about;
+    let now = null;
+    if (form && form === this.#form && !(now = form.read())) return;
+    this.#entering.anyway(now).then((result) => this.#settle(result));
+  }
+
+  #discard() {
+    const { form } = this.#entering.running.about;
+    if (!this.#entering.discard()) return;
+    if (form && form === this.#form) this.#form = this.#missed = null;
+    this.#load();
+  }
+
+  /** `entry` is a command of the log or the one just stored (LOG-31.4). */
+  #undo(entry) {
+    const redone = entry.kind === "undo" && entry.concerned !== "undo";
+    this.#store({ kind: "undo", concerns: entry.command }, { redone });
+  }
+
+  // -- the lower bar ----------------------------------------------------------
+
+  /** Why nothing was stored, or what was. */
+  #resultText({ state, code, message, about, answer }) {
+    const c = this.#context();
+    const { t } = c;
+    if (state === "outdated") return t("entry.check");
+    if (state === "refused") {
+      if (code === "not_ended") return c.tv("state", "open");
+      return REFUSALS.includes(code) ? c.tv("entry_error", code) : t("entry.not_saved");
+    }
+    if (state === "conflict") {
+      return [t("entry.changed"), this.#present(c, message, answer)]
+        .filter(Boolean)
+        .join(" · ");
+    }
+    if (message.kind === "undo") return t(about.redone ? "entry.redone" : "entry.undone");
+    const { kind, driver = null } = message;
+    const fields = { ...message, unit: about.form?.item?.unit };
+    const many = message.targets?.length > 1;
+    return [
+      t("entry.saved"),
+      OF_DRIVERS.includes(kind)
+        ? ""
+        : described(c, { kind, driver, fields, concerned: null }),
+      many ? c.tn("entry.trips", message.targets.length) : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  /** The present value of a conflict, if the answer has one. */
+  #present(c, { kind }, { rows, driver }) {
+    if (driver) return driver.name;
+    const [row] = rows ?? [];
+    if (!row) return "";
+    if (kind === "assign") {
+      if (row.driver_state === "mixed") return c.t("entry.several");
+      return row.driver ? c.driverName(row.driver) : c.t("entry.no_driver");
+    }
+    if (kind === "note") return row.notes.join(" · ");
+    return ["hide", "restore"].includes(kind) && row.hidden ? c.t("entry.hidden") : "";
+  }
+
+  #bar(c) {
+    const e = this.#entering;
+    const button = (id, key, onclick) =>
+      h(
+        "button",
+        {
+          class: "act",
+          "data-id": id,
+          "aria-disabled": e.running?.waiting ? "true" : null,
+          onclick: () => {
+            if (!e.running?.waiting) onclick();
+          },
+        },
+        c.t(key),
+      );
+    if (e.unclear) {
+      const { code } = e.running;
+      const known = [...WAITING, "unauthorized"].includes(code) ? code : "unknown";
+      return {
+        text: `${c.t("entry.unclear")} · ${c.tv("error", known)}`,
+        buttons: [
+          button("again", "entry.try_again", () =>
+            e.again().then((result) => this.#settle(result)),
+          ),
+          button("discard", "entry.discard", () => this.#discard()),
+        ],
+      };
+    }
+    if (this.#selection) return selectionBar(c);
+    const close = button("close", "entry.close", () => {
+      this.#message = null;
+      e.close();
+    });
+    if (this.#message) return { text: this.#message, buttons: [close] };
+    const { result } = e;
+    if (!result) return null;
+    const undone = result.message.kind === "undo" && !result.about.redone;
+    const { message, answer } = result;
+    return {
+      text: this.#resultText(result),
+      buttons: [
+        result.undo && c.canEnter
+          ? button("undo", undone ? "entry.redo" : "entry.undo", () =>
+              this.#undo({
+                command: answer.command,
+                kind: undone ? "undo" : message.kind === "undo" ? "redo" : message.kind,
+              }),
+            )
+          : null,
+        e.renewable ? button("anyway", "entry.anyway", () => this.#anyway()) : null,
+        close,
+      ],
+    };
+  }
+
+  /** The bar changes in place, so that its text is announced (LOG-31.15). */
+  #drawFoot() {
+    if (!this.#texts || !this.#format) return;
+    // The last result stays until there is an answer to the next entry.
+    if (this.#entering.busy && !this.#entering.unclear && !this.#selection) return;
+    const bar = this.#bar(this.#context());
+    const active = this.shadowRoot.activeElement;
+    const id = this.#buttons.contains(active) ? active.dataset.id : null;
+    const text = bar?.text ?? "";
+    if (this.#status.textContent !== text) this.#status.textContent = text;
+    this.#buttons.replaceChildren(...nodes(bar?.buttons ?? []));
+    this.#foot.hidden = !bar;
+    if (id && !this.#focus(this.#buttons, id)) this.#find({ id: this.#from });
   }
 
   // -- texts ----------------------------------------------------------------
@@ -274,6 +634,9 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #context() {
     const t = this.#t;
     const f = this.#format;
+    const act = (action) => (...args) => this.#act(() => action(...args));
+    const drivers = this.#beside.drivers ?? this.#pages?.[0].drivers ?? this.#drivers;
+    this.#drivers = drivers;
     return {
       t,
       f,
@@ -291,20 +654,69 @@ class SkodaAnalyticsPanel extends HTMLElement {
       tables: this.#tables,
       small: this.#small,
       tip: (target, value, label) => this.#showTip(target, value, label),
-      go: (area) => this.#go(area),
-      toggle: (key) => this.#toggle(this.#open, key),
-      toggleTable: (id) => this.#toggle(this.#tables, id),
-      setGranularity: (granularity) => {
+      go: act((area) => this.#go(area)),
+      toggle: act((key) => this.#toggle(this.#open, key)),
+      toggleTable: act((id) => this.#toggle(this.#tables, id)),
+      setGranularity: act((granularity) => {
         this.#granularity = granularity;
         this.#date = null;
-        this.#load();
-      },
-      setDate: (date) => {
+        this.#narrowed();
+      }),
+      setDate: act((date) => {
         this.#date = date;
+        this.#narrowed();
+      }),
+      loadMore: act(() => this.#load(false, 1)),
+      // entering (LOG-31 to LOG-37)
+      canEnter: this.#info?.version === VERSION,
+      limits: this.#info?.limits,
+      zone: this.#hass.config?.time_zone,
+      drivers,
+      driverName: (id) => drivers.find((d) => d.driver === id)?.name ?? "",
+      markers: this.#beside.markers ?? [],
+      filter: this.#filter,
+      setFilter: act((changes) => {
+        this.#filter = { ...this.#filter, ...changes };
+        this.#narrowed();
+      }),
+      form: this.#form,
+      formId,
+      edit: act((kind, item) => this.#edit(kind, item)),
+      busy: () => this.#entering.busy,
+      from: (id) => (this.#from = id),
+      store: act((fields, item) => this.#store(fields, { item })),
+      undo: act((entry) => this.#undo(entry)),
+      refusedUndo: (command) => {
+        const { state, message } = this.#entering.result ?? {};
+        return state === "refused" && message.kind === "undo" && message.concerns === command
+          ? this.#resultText(this.#entering.result)
+          : "";
+      },
+      selection: this.#selection,
+      select: act(() => {
+        this.#selection = new Selection(this.#info.limits.items);
+        this.#render();
+      }),
+      tick: (row) => {
+        this.#selection.toggle(row);
+        this.#render();
+      },
+      selectAll: (openOnly) => {
+        this.#taking = openOnly;
         this.#load();
       },
-      loadMore: () => this.#load(false, 1),
+      storeSelected: (fields) => this.#store(fields, { selection: this.#selection }),
+      endSelection: () => {
+        this.#endSelection();
+        this.#render();
+      },
     };
+  }
+
+  /** Another period or filter: other rows. */
+  #narrowed() {
+    this.#endSelection();
+    this.#load();
   }
 
   #toggle(set, key) {
@@ -333,24 +745,54 @@ class SkodaAnalyticsPanel extends HTMLElement {
   }
 
   #render() {
+    if (this.#form) this.#missed ??= { load: false, info: false };
+    else this.#draw();
+  }
+
+  #draw() {
     if (!this.#texts || !this.#format) return;
     const c = this.#context();
-    const focused = this.shadowRoot.activeElement?.dataset?.id;
+    const active = this.shadowRoot.activeElement;
+    const place = this.#page.contains(active) ? this.#place(active) : null;
     this.#showTip(null);
-    this.#root.className = this.#small ? "small" : "";
-    const scrolled = this.#root.querySelector("nav")?.scrollLeft ?? 0;
-    this.#root.replaceChildren(this.#header(c), this.#main(c));
+    this.#root.className = this.#small ? "root small" : "root";
+    const scrolled = this.#page.querySelector("nav")?.scrollLeft ?? 0;
+    this.#page.replaceChildren(this.#header(c), this.#main(c));
     this.#showArea(scrolled);
-    if (focused) {
-      this.#root
-        .querySelector(`[data-id="${CSS.escape(focused)}"]`)
-        ?.focus({ preventScroll: true });
-    }
+    if (place) this.#find(place);
+    this.#drawFoot();
+  }
+
+  // -- focus (LOG-31.15) ------------------------------------------------------
+
+  /** Where an element stands, to find it or what took its place. */
+  #place(element) {
+    const row = element.closest("[data-row]");
+    return {
+      id: element.dataset.id,
+      from: element.closest("[data-from]")?.dataset.from,
+      row: row?.dataset.row,
+      index: row ? [...this.#page.querySelectorAll("[data-row]")].indexOf(row) : -1,
+    };
+  }
+
+  #focus(within, id) {
+    const found = id && within.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    found?.focus({ preventScroll: true });
+    return Boolean(found) && this.shadowRoot.activeElement === found;
+  }
+
+  #find({ id, from, row, index = -1 }) {
+    if (this.#focus(this.#page, id) || this.#focus(this.#page, from)) return;
+    const rows = [...this.#page.querySelectorAll("[data-row]")];
+    const found = rows.find((r) => r.dataset.row === row) ?? rows[Math.min(index, rows.length - 1)];
+    const target = found?.querySelector("button") ?? found ?? this.#page.querySelector("main .area");
+    target?.focus({ preventScroll: true });
   }
 
   /** Keep the row of areas in place, but its current one visible (LOG-18.1). */
   #showArea(scrolled) {
-    const nav = this.#root.querySelector("nav");
+    const nav = this.#page.querySelector("nav");
     nav.scrollLeft = scrolled;
     const row = nav.getBoundingClientRect();
     const own = nav.querySelector("[aria-current]").getBoundingClientRect();
@@ -398,9 +840,13 @@ class SkodaAnalyticsPanel extends HTMLElement {
                   "data-id": "vehicle",
                   "aria-label": c.t("vehicle_label"),
                   onchange: (event) => {
-                    this.#vehicle = event.target.value;
-                    this.#pages = null;
-                    this.#load();
+                    const { value } = event.target;
+                    event.target.value = this.#vehicle; // unless it is allowed
+                    this.#act(() => {
+                      this.#vehicle = value;
+                      this.#leave();
+                      this.#load();
+                    });
                   },
                 },
                 vehicles.map((v) =>
@@ -422,7 +868,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
               {
                 "data-id": `area-${area}`,
                 "aria-current": area === this.#area ? "page" : null,
-                onclick: () => this.#go(area),
+                onclick: () => c.go(area),
               },
               c.tv("area", area),
             ),
@@ -434,6 +880,11 @@ class SkodaAnalyticsPanel extends HTMLElement {
 
   #main(c) {
     const area = this.#area;
+    const heading = h("h2", { class: "area", tabindex: -1 }, c.tv("area", area));
+    if (this.#outdated && this.#panel?.config?.version === this.#info.version) {
+      const card = h("section", { class: "card banner", role: "status" }, c.t("restart"));
+      return h("main", { "aria-busy": "false" }, heading, card);
+    }
     const ready = this.#pages && this.#shown.startsWith(`["${area}"`);
     let content = null;
     if (ready) content = AREAS[area](c);
@@ -446,6 +897,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
       "main",
       { "aria-busy": String(!ready && !this.#error) },
       nodes([
+        heading,
         this.#banner(c),
         !TIMELESS.includes(area) && this.#error !== "unauthorized" && this.#vehicle
           ? filters(ready ? c : { ...c, period: null })
@@ -455,14 +907,18 @@ class SkodaAnalyticsPanel extends HTMLElement {
     );
   }
 
+  /** The files are of another version than the program (LOG-31.14, D-86). */
+  get #outdated() {
+    return Boolean(this.#info) && this.#info.version !== VERSION;
+  }
+
   /** What the page needs to say about itself, at most one message. */
   #banner(c) {
     const button = (key, onclick) =>
       h("button", { class: "link", "data-id": key, onclick }, c.t(key));
     const card = (text, action) =>
       h("section", { class: "card banner", role: "status" }, text, action);
-    const version = this.#panel?.config?.version;
-    if (this.#info && version && this.#info.version !== version) {
+    if (this.#outdated) {
       return card(
         c.t("new_version"),
         button("reload", () => location.reload()),

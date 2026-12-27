@@ -4,6 +4,7 @@
 
 import { chartCard, plot, table, target } from "./chart.js";
 import { h, note, state, tile } from "./dom.js";
+import { eventsCard } from "./entries.js";
 import { between, energyState } from "./energy.js";
 import { apart, span } from "./format.js";
 
@@ -294,15 +295,16 @@ function historyCard(c, m) {
 export function vehicle(c) {
   const [m] = c.pages;
   if (m.energy_state !== "ready") {
-    return h(
-      "section",
-      { class: "card" },
-      h("h2", {}, c.tv("area", "vehicle")),
-      energyState(c, m.energy_state),
-    );
+    return [
+      h(
+        "section",
+        { class: "card" },
+        h("h2", {}, c.tv("area", "vehicle")),
+        energyState(c, m.energy_state),
+      ),
+      eventsCard(c),
+    ];
   }
-  // An update replaces the page at once, the program only with the next start.
-  if (m.curve === undefined) return nothing(c.tv("area", "vehicle"), c.t("model.restart"));
   return [
     h(
       "div",
@@ -313,6 +315,7 @@ export function vehicle(c) {
       tile(c.t("model.capacity"), c.f.tenth(m.capacity), "kWh", [c.t("energy.where")]),
     ),
     changesCard(c, m),
+    eventsCard(c),
     usualCard(c, m),
     historyCard(c, m),
   ];

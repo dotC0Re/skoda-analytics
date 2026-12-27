@@ -92,6 +92,7 @@ export function createFormat(locale, timeZone) {
     power: (value) => `${number(value, 1)} kW`,
     tenth,
     hundredth: (value) => fixed(value, 2),
+    decimal: tenth(0).replace(/\d/g, ""),
     temperature: (value) => `${number(value)} °C`,
     energy: (value) => `${tenth(value)} kWh`,
     consumption: (value) => `${tenth(value)} kWh/100 km`,

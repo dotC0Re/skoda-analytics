@@ -13,15 +13,15 @@ import {
   energyTiles,
 } from "../../custom_components/skoda_analytics/frontend/energy.js";
 import { createFormat } from "../../custom_components/skoda_analytics/frontend/format.js";
+import { charges } from "../../custom_components/skoda_analytics/frontend/charging.js";
+import { trips } from "../../custom_components/skoda_analytics/frontend/logbook.js";
 import {
-  charges,
   overview,
   quality,
-  trips,
 } from "../../custom_components/skoda_analytics/frontend/views.js";
 import ENERGY from "./energy.json" with { type: "json" };
 import { Backend } from "./hass.js";
-import { context, plain, root, texts } from "./page.js";
+import { CHARGE, context, listed, opened, plain, root, texts, TRIP } from "./page.js";
 
 test("numbers of energy: one decimal place, no signed zero", () => {
   // LOG-11.5 and LOG-11.6
@@ -146,30 +146,8 @@ test("the tiles of a period: these lines, in this order, and no others", async (
   ]);
 });
 
-const BOUNDS = { lo: 0, hi: 0, basis: "myskoda" };
-const TRIP = {
-  key: "a", class: "candidate_trip", state: "consolidated", source: "own", distance: 20,
-  soc_start: 80, soc_end: 76, marks: [], start: BOUNDS, end: BOUNDS,
-};
-const CHARGE = {
-  key: "a", kind: "reported", state: "consolidated", site: "wallbox", charge_type: "ac",
-  soc_start: 76, soc_end: 90, soc_gain: 14, stop_count: null, peak_power_kw: 11,
-  marks: [], start: BOUNDS, end: BOUNDS,
-};
-
-function area(c, view, item, energy_state = "ready") {
-  const day = { date: "1970-01-01", start: 0, end: 1, distance: 20, rows: [item], strip: [] };
-  const page = { days: [day], cursor: null, published_at: 0, energy_state };
-  const period = { unit: "km", other_unit: 0 };
-  return root(view({ ...c, pages: [page], period }));
-}
-
-/** The lines of an opened row by their names. */
-function opened(c, view, item) {
-  const found = area({ ...c, open: new Set(["a"]) }, view, item);
-  const names = texts(found.all("dt"));
-  return Object.fromEntries(texts(found.all("dd")).map((text, i) => [names[i], text]));
-}
+const area = (c, view, item, energy_state = "ready") =>
+  listed(c, view, [item], { page: { energy_state } });
 
 const FROM_TRIP = ["Energy", "Possible", "Consumption", "Based on", "Notes on energy"];
 

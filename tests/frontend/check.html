@@ -86,17 +86,19 @@
   function display(page, where, width) {
     const root = page.document.documentElement;
     expect(root.scrollWidth <= width, `${where}: scrolls sideways (${root.scrollWidth})`);
-    for (const e of all(page, "main *, .title *")) {
+    for (const e of all(page, "main *, .title *, .foot *")) {
+      if (e.matches(".area")) continue;
       if (e.closest(".scroll, svg, nav") || !e.getClientRects().length) continue;
       const box = e.getBoundingClientRect();
       expect(box.right <= width + 1 && box.left >= -1, `${where}: ${e.className || e.tagName} beyond the edge`);
     }
-    for (const e of all(page, "button, select")) {
+    for (const e of all(page, "button, select, input, textarea")) {
       const box = e.getBoundingClientRect();
       expect(box.height >= 40 && box.width >= 40, `${where}: target ${e.dataset.id} ${box.width}x${box.height}`);
-      expect(e.textContent.trim() || e.getAttribute("aria-label"), `${where}: button without a name`);
+      const named = e.textContent.trim() || e.getAttribute("aria-label") || e.labels?.length;
+      expect(named, `${where}: ${e.dataset.id} without a name`);
     }
-    for (const e of all(page, "main *")) {
+    for (const e of all(page, "main *, .foot *")) {
       const own = [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
       if (!own || e.closest("svg, :disabled, option")) continue;
       const below = backdrop(page, e);
@@ -132,7 +134,7 @@
     expect(!page.panel.shadowRoot.textContent.includes("MISSING"), `${where}: value missing`);
   }
 
-  const AREAS = ["overview", "trips", "charges", "vehicle", "quality"];
+  const AREAS = ["overview", "trips", "charges", "vehicle", "entries", "quality"];
   const LEARNED = ["partly", "young", "nothing", "no_temperature", "flat", "long", "two_years"];
   const pages = [];
   for (const area of AREAS) {
@@ -143,7 +145,7 @@
       }
     }
     const more = area === "vehicle" ? LEARNED : ["paged", "sparse"];
-    for (const situation of ["empty", "none", "two", "unavailable", ...more]) {
+    for (const situation of ["empty", "plain", "none", "two", "unavailable", ...more]) {
       pages.push([{ area, lang: "de", case: situation }, 320]);
       pages.push([{ area, lang: "en", case: situation }, 1100]);
     }
@@ -156,12 +158,45 @@
     tables(page);
     display(page, `${where} opened`, width);
     if (query.case) continue;
+    await inputs(page, where, width);
     one(page, "g-year")?.click();
     await sleep(20);
     display(page, `${where} year`, width);
   }
 
-  // every visible word comes from the translations or from `Intl`
+  /** Every kind of input and the lower bar, one after the other. */
+  async function inputs(page, where, width) {
+    const kinds = all(page, "main .act").map((b) => b.dataset.id)
+      .filter((id) => /^(note|split|manual|receipt|driver|marker)-[^-]+(-\d+)?$/.test(id));
+    for (const kind of new Set(kinds.map((id) => id.split("-")[0]))) {
+      one(page, kinds.find((id) => id.startsWith(kind))).click();
+      const form = all(page, "form")[0];
+      if (!form) continue; // a driver to choose
+      display(page, `${where} ${kind}`, width);
+      one(page, "cancel").click();
+      await sleep(5);
+      expect(!all(page, "form").length, `${where} ${kind}: still open`);
+    }
+    if (!one(page, "select")) return;
+    one(page, "select").click();
+    one(page, "select-all").click();
+    await sleep(30);
+    display(page, `${where} selection`, width);
+    page.scrollTo(0, 1e6);
+    const last = all(page, "[data-row]").at(-1).getBoundingClientRect();
+    const foot = all(page, ".foot")[0].getBoundingClientRect();
+    expect(last.bottom <= foot.top + 1, `${where}: the bar covers the last row`);
+    expect(Math.abs(foot.bottom - page.innerHeight) < 1, `${where}: the bar is not at the edge`);
+    page.scrollTo(0, 0);
+    one(page, "select-end").click();
+  }
+
+  // every visible word comes from the translations, from `Intl` or was entered
+  const entered = (page) => [
+    ...page.backend.store.drivers.map((d) => d.name),
+    ...page.backend.store.commands.flatMap((c) => c.fields.note?.split("\n") ?? []),
+    "Test <i>user</i>",
+  ].filter(Boolean);
   for (const area of AREAS) {
     for (const lang of ["de", "en"]) {
       const page = await open({ area, lang, marked: 1 }, 1100);
@@ -171,6 +206,7 @@
         e.getAttribute("aria-label") ?? "",
       ]);
       for (let text of all(page, "style").length ? visible.filter((t) => !t.includes("{")) : visible) {
+        for (const own of entered(page)) text = text.replaceAll(own, "");
         while (/⟦[^⟦⟧]*⟧/.test(text)) text = text.replace(/⟦[^⟦⟧]*⟧/g, "");
         const foreign = (text.match(/\p{L}+/gu) ?? []).filter((w) => !names.has(w));
         expect(!foreign.length, `${area} ${lang}: not translated "${foreign}"`);
@@ -300,7 +336,7 @@
   if (!page.document.hasFocus()) one(page, "bar-2031-05-07").dispatchEvent(new FocusEvent("focus"));
   expect(all(page, ".tip").length === 1, "chart: tooltip on focus");
   page.backend.options.vehicles[1].label = "<img src=x onerror=alert(1)> & Co";
-  page.panel.panel = { config: { version: "0.0.1-test" } };
+  page.backend.options.version = "0.0.1-test";
   page.testHass.connection.dispatchEvent(new Event("ready"));
   await sleep(80);
   expect(all(page, "option")[1].textContent.startsWith("<img") && !all(page, "img").length, "label: only text");
@@ -310,6 +346,133 @@
   page.addEventListener("hass-toggle-menu", () => (menu += 1));
   one(page, "menu").click();
   expect(menu === 1, "menu: event reaches Home Assistant");
+
+  // ---------------------------------------------------------------- entering
+  /** Press a button as a finger or a key would, and wait for the answer. */
+  const press = async (page, id, wait = 60) => {
+    const button = one(page, id);
+    expect(button, `entering: no ${id}`);
+    button?.focus();
+    button?.click();
+    await sleep(wait);
+  };
+  const type = (page, name, value) => {
+    const input = one(page, `field-${name}`);
+    input.focus();
+    input.value = value;
+    input.dispatchEvent(new page.Event("input", { bubbles: true }));
+    return input;
+  };
+  const save = async (page) => {
+    all(page, "form")[0].requestSubmit();
+    await sleep(60);
+  };
+  const said = (page) => (all(page, ".foot")[0].hidden ? "" : all(page, ".foot p")[0].textContent);
+  const focused = (page) => page.panel.shadowRoot.activeElement;
+  const HTML = "<img src=x onerror=alert(1)> & <b>x</b>";
+  page = await open({ area: "entries" }, 390);
+  page.focus();
+  Object.defineProperty(page.crypto, "randomUUID", { value: undefined });
+  await press(page, "driver-new");
+  expect(focused(page) === one(page, "field-name"), "driver: focus in the input");
+  type(page, "name", HTML);
+  await save(page);
+  expect(said(page).length && all(page, ".item b").some((b) => b.textContent === HTML), "driver: listed");
+  const added = page.backend.store.drivers.find((d) => d.name === HTML).driver;
+  page.go("trips");
+  await sleep(60);
+  const candidates = () =>
+    page.backend.store.rows().filter(
+      (r) => one(page, r.key) && r.class === "candidate_trip" && r.state !== "open" && !r.group &&
+        !r.numbers.driver && !r.numbers.note && !r.numbers.hidden && r.distance > 5,
+    );
+  const trip = candidates()[1];
+  await press(page, trip.key);
+  await press(page, `driver-${trip.key}-${added}`);
+  expect(said(page).includes(HTML), `assign: ${said(page)}`);
+  expect(focused(page).dataset.id === `driver-${trip.key}-${added}`, "assign: focus");
+  await press(page, "undo");
+  expect(said(page) === "Undone" && focused(page).dataset.id === "undo", "undo: said, focus on redo");
+
+  // typing goes on through a publication; text and cursor stay
+  await press(page, `note-${trip.key}`);
+  const field = type(page, "note", HTML);
+  field.setSelectionRange(3, 5);
+  const where = field.getBoundingClientRect().top;
+  page.backend.publish();
+  page.backend.setLive({ recording: "degraded" });
+  frame.style.width = "800px"; // the phone is turned
+  await sleep(60);
+  frame.style.width = "390px";
+  await sleep(60);
+  expect(focused(page) === field && field.value === HTML, "typing: focus and text");
+  expect(field.selectionStart === 3 && field.selectionEnd === 5, "typing: cursor");
+  expect(Math.abs(field.getBoundingClientRect().top - where) < 2, "typing: place");
+  const bar = all(page, ".foot")[0];
+  expect(bar.hidden || field.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top, "typing: covered");
+  await save(page);
+  expect(all(page, ".text").some((e) => e.textContent === HTML), "note: shown as text");
+  expect(focused(page)?.dataset.id === `note-${trip.key}`, "note: focus on its button");
+  display(page, "stored note", 390);
+  await press(page, `split-${trip.key}`);
+  type(page, "distance", "2");
+  await save(page);
+  expect(all(page, ".group").length >= 2, "split: parts together");
+  const second = page.backend.store.rows().find((r) => r.odometer.start === trip.odometer.start + 2);
+  await press(page, second.key);
+  await press(page, `join-${second.key}`);
+  expect(!one(page, second.key), "join: one trip again");
+  expect(focused(page) && focused(page) !== page.document.body, "join: focus not lost");
+  const lost = page.backend.store.rows().findLast((r) => r.class === "unallocated" && r.places && one(page, r.key));
+  await press(page, lost.key);
+  await press(page, `manual-${lost.key}`);
+  const zoned = (at) => new Date(at / 1000 + 7_200_000).toISOString().slice(0, 16);
+  type(page, "distance", "1");
+  type(page, "start", zoned(lost.times.hi - 40 * 60_000_000));
+  type(page, "end", zoned(lost.times.hi));
+  await save(page);
+  expect(said(page).startsWith("Saved"), `trip by hand: ${said(page) || all(page, ".problem")[0]?.textContent}`);
+
+  // assigning with the filter "Without driver": the trip leaves the list
+  const filter = one(page, "filter-driver");
+  filter.value = "open";
+  filter.dispatchEvent(new page.Event("change"));
+  await sleep(60);
+  const left = candidates()[2];
+  const keys = all(page, "[data-row]").map((e) => e.dataset.row);
+  if (one(page, left.key).getAttribute("aria-expanded") !== "true") await press(page, left.key);
+  await press(page, `driver-${left.key}-${added}`);
+  expect(!one(page, left.key), "filter: the trip is gone");
+  expect(focused(page).dataset.id === keys[keys.indexOf(left.key) + 1], "filter: focus on the next row");
+  await press(page, "select");
+  await press(page, "select-all");
+  await press(page, `select-${added}`);
+  expect(/\d+ trips/.test(said(page)), `selection: ${said(page)}`);
+  expect(focused(page)?.matches(".area"), "selection: focus on the heading");
+
+  page.go("charges");
+  await sleep(60);
+  const charge = page.backend.store.chargeEntries().charges.findLast((c) => c.session && one(page, c.key));
+  await press(page, charge.key);
+  await press(page, `receipt-${charge.key}`);
+  type(page, "kwh", "12,5");
+  await save(page);
+  expect(said(page) === "Saved · Receipt: 12.5 kWh", `receipt: ${said(page)}`);
+  await press(page, `other-${charge.session.target}`);
+  expect(said(page).includes("Other vehicle"), `link: ${said(page)}`);
+  await press(page, "filter-sessions");
+  expect(one(page, charge.session.target), "sessions: listed");
+  page.go("vehicle");
+  await sleep(60);
+  await press(page, "marker-new");
+  type(page, "note", HTML);
+  await save(page);
+  expect(all(page, ".text").some((e) => e.textContent === HTML), "event: shown as text");
+  expect(!all(page, "img").length && !all(page, "main b b").length, "entering: only text");
+  expect(!page.missingTexts, `entering: missing ${page.missingTexts}`);
+  page.go("entries");
+  await sleep(60);
+  display(page, "entries after all", 390);
 
   // administrators only
   page.backend.failure = "unauthorized";
@@ -324,6 +487,6 @@
 
   const unique = [...new Set(faults)];
   document.getElementById("out").textContent =
-    `${checks} checks, ${faults.length} faults\n${unique.join("\n")}`;
+    `${checks} checks in ${Math.round(performance.now() / 1000)} s, ${faults.length} faults\n${unique.join("\n")}`;
   document.title = faults.length ? "failed" : "passed";
 </script>

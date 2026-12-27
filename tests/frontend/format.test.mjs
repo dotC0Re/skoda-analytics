@@ -187,7 +187,9 @@ test("names of lines keep their order and a distance", () => {
   }
 });
 
-test("the test page answers in the shape of the read API", async () => {
+const ADD = { type: "x/command", command_id: "x", kind: "create_driver", name: "New" };
+
+test("the test page answers in the shape of the API", async () => {
   const shape = (value, path = "") => {
     if (Array.isArray(value)) {
       const objects = value.filter((v) => v && typeof v === "object");
@@ -200,16 +202,21 @@ test("the test page answers in the shape of the read API", async () => {
   // written from the real answers, see test_shapes_of_the_answers
   const url = new URL("shapes.json", import.meta.url);
   const wanted = JSON.parse(readFileSync(url, "utf8"));
-  const backend = new Backend();
-  // The page does not use these yet (stage H of the roadmap).
-  const later = ["logbook", "corrections", "charge_entries", "drivers", "markers"];
-  for (const name of [...later, "command"]) delete wanted[name];
+  const backend = new Backend({ entries: true });
+  // An object that can be null is null in one answer and there in another.
+  const covers = (paths, path) =>
+    paths.some((p) => p === path || path.startsWith(`${p}.`) || (p.startsWith(path) && ".[".includes(p[path.length])));
   for (const name of Object.keys(wanted)) {
     const period = COMMANDS[name]?.includes("granularity") ? { granularity: "month" } : {};
+    if (name === "charge_entries") period.sessions = true;
     const answer =
       name === "subscribe"
         ? { type: "live", live: backend.live }
-        : await backend.call({ type: `x/${name}`, ...period });
-    assert.deepEqual([...new Set(shape(answer))].sort(), wanted[name], name);
+        : name === "command"
+          ? { ...(await backend.call(ADD)), driver: "" }
+          : await backend.call({ type: `x/${name}`, ...period });
+    const found = [...new Set(shape(answer))];
+    assert.deepEqual(found.filter((p) => !covers(wanted[name], p)), [], `${name}: unknown`);
+    assert.deepEqual(wanted[name].filter((p) => !covers(found, p)), [], `${name}: missing`);
   }
 });

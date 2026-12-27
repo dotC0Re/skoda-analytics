@@ -42,11 +42,12 @@
   const base = "../../custom_components/skoda_analytics/";
   const texts = await (await fetch(`${base}translations/${language}.json`)).json();
   const situation = {
-    empty: { empty: true, energy: "capacity_missing" },
+    empty: { empty: true, entries: false, energy: "capacity_missing" },
+    plain: { entries: false },
     unavailable: { energy: "unavailable" },
     sparse: { month: "steady", previous: "short" },
     two: { vehicles: [{ id: "car-a", label: "Enyaq" }, { id: "car-b", label: "Elroq" }] },
-    paged: { pageDays: 5, otherUnit: 2 },
+    paged: { pageDays: 5, pageCommands: 6, otherUnit: 2 },
     none: { vehicles: [] },
     long: { learned: { history: months(40) } },
     two_years: { learned: { history: months(24) } },
@@ -55,15 +56,16 @@
     ),
   }[query.get("case")];
   await import(`${base}frontend/panel.js`);
+  const { VERSION } = await import(`${base}frontend/version.js`);
   const panel = document.createElement("skoda-analytics-panel");
-  const backend = new Backend(situation);
+  const backend = new Backend({ entries: true, ...situation });
   const hass = createHass(backend, texts, {
     language, dark, marked: query.get("marked") === "1",
   });
   const go = (area) => { panel.route = { prefix: "/skoda-analytics", path: `/${area}` }; };
   window.addEventListener("location-changed", () => go(location.pathname.split("/").at(-1)));
   Object.assign(globalThis, { panel, backend, testHass: hass, go });
-  panel.panel = { config: { version: "0.0.0-test" } };
+  panel.panel = { config: { version: VERSION } };
   panel.narrow = innerWidth < 870;
   go(query.get("area") || "overview");
   panel.hass = hass;

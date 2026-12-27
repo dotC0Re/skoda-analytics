@@ -8,10 +8,11 @@ import { test } from "node:test";
 
 import { createFormat } from "../../custom_components/skoda_analytics/frontend/format.js";
 import { vehicle } from "../../custom_components/skoda_analytics/frontend/vehicle.js";
-import { overview, trips } from "../../custom_components/skoda_analytics/frontend/views.js";
+import { trips } from "../../custom_components/skoda_analytics/frontend/logbook.js";
+import { overview } from "../../custom_components/skoda_analytics/frontend/views.js";
 import ENERGY from "./energy.json" with { type: "json" };
 import { Backend } from "./hass.js";
-import { context, plain, root, texts } from "./page.js";
+import { context, listed, plain, root, texts, TRIP } from "./page.js";
 import MODELS from "./model.json" with { type: "json" };
 
 const { learned: LEARNED } = MODELS;
@@ -53,11 +54,11 @@ test("numbers of the learned values", () => {
 });
 
 test("order of the area, and one card without energy", async () => {
-  // LOG-18.2
+  // LOG-18.2, LOG-37.1
   const c = await context();
   assert.deepEqual(Object.keys(tiles(c, LEARNED)), [BASE, START, EFFICIENCY, CAPACITY]);
   assert.deepEqual(texts(area(c, LEARNED).all("h2")), [
-    "Changed consumption", "Usual consumption", "Base consumption over time",
+    "Changed consumption", "Events", "Usual consumption", "Base consumption over time",
   ]);
   for (const [energy_state, name] of [
     ["capacity_missing", "Battery capacity missing"],
@@ -65,21 +66,10 @@ test("order of the area, and one card without energy", async () => {
   ]) {
     const nothing = Object.fromEntries(Object.keys(LEARNED).map((k) => [k, null]));
     const found = area(c, { ...nothing, energy_state });
-    assert.equal(found.all("card").length, 1);
+    assert.deepEqual(texts(found.all("h2")), ["Vehicle", "Events"]);
     assert.ok(found.text.startsWith("Vehicle") && found.text.includes(name));
     assert.equal(found.text.includes("Vehicle settings"), energy_state === "capacity_missing");
   }
-});
-
-test("the page of an update before the restart of Home Assistant", async () => {
-  // LOG-18.2: the fields of 0.3.2, with which a chart would have no numbers
-  const c = await context();
-  const { current: now, history, changes, examined, charging } = LEARNED;
-  const old = ({ base, ...rest }) => ({ ...rest, base: { value: base.value, state: base.state } });
-  const found = area(c, {
-    current: old(now), history: history.map(old), changes, examined, charging,
-  });
-  assert.equal(found.text, "VehicleRestart Home Assistant");
 });
 
 /** The numbers of the grid and what a height in the chart stands for. */
@@ -415,15 +405,8 @@ test("what is usual stands beside a value, never beside an estimate", async () =
   const c = await context();
   const { window: own, estimate } = ENERGY.trips;
   const show = (energy) => {
-    const bound = { lo: 0, hi: 0, basis: "myskoda" };
-    const trip = {
-      key: "a", class: "candidate_trip", state: "consolidated", source: "own", distance: 20,
-      soc_start: 80, soc_end: 76, marks: [], start: bound, end: bound, energy,
-    };
-    const day = { date: "1970-01-01", start: 0, end: 1, distance: 20, rows: [trip], strip: [] };
-    const page = { days: [day], cursor: null, published_at: 0, energy_state: "ready" };
-    const period = { unit: "km", other_unit: 0 };
-    return root(trips({ ...c, open: new Set(["a"]), pages: [page], period }));
+    const context = { ...c, open: new Set([TRIP.key]) };
+    return listed(context, trips, [{ ...TRIP, energy }]);
   };
   const opened = (energy) => texts(show(energy).all("dt")).filter((t) => t.match(/Energy$|Possible|Usual|Cons/));
   const usual = show({ ...own, expected: 2.13 });
