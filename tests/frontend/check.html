@@ -119,6 +119,9 @@
         }
       });
     }
+    for (const e of all(page, ".tile > *")) {
+      expect(e.scrollWidth <= e.clientWidth, `${where}: "${e.textContent}" wider than its tile`);
+    }
     for (const e of all(page, "svg rect")) {
       const [a, b] = [e, e.closest(".card")].map((x) => x.getBoundingClientRect());
       expect(a.left >= b.left && a.right <= b.right, `${where}: target beyond the card`);

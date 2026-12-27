@@ -47,7 +47,7 @@ h2{font-size:16px;margin:0;font-weight:600}
 .over{margin-bottom:-6px}main>.tags{margin-top:-8px}
 .row .e{display:block;color:var(--ink);font-size:14px}
 .tile .state{padding:4px 0 0;font-size:13px}td .sub{margin:0}
-.tile .l,.tile .d{color:var(--ink2);font-size:13px}
+.tile .l,.tile .d{color:var(--ink2);font-size:13px;hyphens:auto;overflow-wrap:anywhere}
 svg{display:block;width:100%;height:auto;overflow:visible}
 svg text{fill:var(--ink2);font-size:12px;font-variant-numeric:tabular-nums}
 svg .line{fill:none;stroke:var(--trip);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
