@@ -1,4 +1,4 @@
-"""The rules of the specifications 0.3 and the tests that name them (T-QAS-04).
+"""The rules of the specifications 0.3 and 0.4 and the tests that name them (T-QAS-04).
 
 Only the naming is checked; whether a test decides its rule is what
 `scripts/fault_sample.py` is for.
@@ -12,14 +12,15 @@ from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
-# On since the last step of section 7 of the specification.
-REQUIRE_EVERY_RULE = True
+# True from the last step of section 7 of the newest specification on.
+REQUIRE_EVERY_RULE = False
 REPLACED = {"ENE-33.2", "ENE-33.3"}
 
-_FIRST = r"(?:ENE|ANA|LOG)-\d\d\.\d+"
-_NEXT = r"(?:,\s+|,?\s+and\s+|\s+to\s+)(?:(?:ENE|ANA|LOG)-)?\d\d\.\d+"
+_KIND = r"(?:ENE|ANA|LOG|SEC|DBS)"
+_FIRST = rf"{_KIND}-\d\d\.\d+"
+_NEXT = rf"(?:,\s+|,?\s+and\s+|\s+to\s+)(?:{_KIND}-)?\d\d\.\d+"
 _LIST = re.compile(rf"{_FIRST}(?:{_NEXT})*")
-_ITEM = re.compile(r"(to\s+)?(?:(ENE|ANA|LOG)-)?(\d\d)\.(\d+)")
+_ITEM = re.compile(r"(to\s+)?(?:(ENE|ANA|LOG|SEC|DBS)-)?(\d\d)\.(\d+)")
 
 
 def _named(text: str) -> set[str]:
@@ -66,6 +67,7 @@ def test_every_rule_and_only_rules_are_named() -> None:
         ("spec-0.3.x.md", 3),
         ("spec-0.3-model.md", 4),
         ("spec-0.3-model-views.md", 4),
+        ("spec-0.4.md", 4),
     ):
         spec = (ROOT / "docs" / name).read_text(encoding="utf-8")
         section = spec.split(f"\n## {first} ")[1].split(f"\n## {first + 1} ")[0]
@@ -74,6 +76,7 @@ def test_every_rule_and_only_rules_are_named() -> None:
     assert {"LOG-11.7", "LOG-15.4"} <= rules
     assert {"ENE-35.7", "ENE-38.5", "ANA-10.4", "LOG-16.3"} <= rules
     assert {"LOG-17.8", "LOG-18.10", "LOG-19.3"} <= rules
+    assert {"LOG-20.7", "LOG-29.2", "SEC-07.6", "DBS-10.4", "ENE-41.3"} <= rules
     # Replaced by the learned consumption (spec-0.3-model.md, section 8).
     rules -= REPLACED
     mentioned, decided = set(), set()
@@ -82,7 +85,7 @@ def test_every_rule_and_only_rules_are_named() -> None:
         if is_test:
             decided |= _named(text)
     # Other specifications number their rules alike, apart from these.
-    ours = ("ENE-", "ANA-08.", "ANA-09.", "ANA-10.", "LOG-1")
+    ours = ("ENE-", "ANA-08.", "ANA-09.", "ANA-1", "LOG-1", "LOG-2", "SEC-07.", "DBS-1")
     assert not {n for n in mentioned - rules if n.startswith(ours)}
     missing = sorted(rules - decided)
     print(f"{len(missing)} rules without a test: {', '.join(missing)}")  # -s

@@ -127,10 +127,10 @@ Decided by the owner on 2026-12-27, each as recommended.
 
 1. **LOG-22.1 Rows of the logbook** are made in this order: published trips and combined segments; manual trips in the unexplained segments (LOG-26); splits of both (LOG-25, applied by LOG-25.5). Drivers, notes and hiding apply to the resulting rows. The remaining unexplained distance is a row of its own without fields.
 2. **LOG-22.2** An entry stores vehicle, unit, odometer interval and time of the row it was made for. The time of an ended row goes from `start_hi` to `end_hi`, or to `start_hi` if that is later; it can be a single instant.
-3. **LOG-22.3** Rows come into question if vehicle and unit are the same, the odometer intervals overlap or are at most PAR-99 `anchor_shift` apart, and the times overlap or touch after the entry's time was widened by PAR-100 `anchor_time` at both ends. A row drops out if a row of another chain covers some of the same kilometres and is nearer in time to the entry (distance between the times, then between the two `start_hi`).
-4. **LOG-22.4** The entry **belongs** to such a row if the odometer intervals overlap by more than `anchor_shift`, or if they overlap at all and the times overlap or touch. If no row fulfils this, it belongs to the row in question that is nearest in time; if equal, to the one with the larger overlap, then the nearer `start_hi`, then the earlier one.
+3. **LOG-22.3** Rows come into question if vehicle and unit are the same, the odometer intervals overlap or touch, and the times overlap or touch after the entry's time was widened by PAR-100 `anchor_time` at both ends. A row drops out if a row of another chain covers some of the same kilometres and is nearer in time to the entry (distance between the times, then between the two `start_hi`).
+4. **LOG-22.4** The entry **belongs** to such a row if the odometer intervals overlap by more than PAR-99 `anchor_shift`, or if they overlap at all and the times overlap or touch. If no row fulfils this, only those rows count whose both ends are at most `anchor_shift` from the ends of the entry or that contain it completely; of these it belongs to the one nearest in time, if equal to the one with the larger overlap, then the nearer `start_hi`, then the earlier one.
 5. **LOG-22.5** On one row an entry reaches as far as its interval and the row overlap; without an overlap it stands for the kilometre of the row nearest to it. A later entry replaces an earlier one of the same field as far as it reaches. If at most `anchor_shift` of the earlier one remains and something of it was replaced, it is replaced completely.
-6. **LOG-22.6** An entry that belongs to no row is `orphaned`: it is kept, counts nowhere and is listed (LOG-28.4). It applies again as soon as a row fits.
+6. **LOG-22.6** An entry that belongs to no row, and that no later one for the same row has replaced, is `orphaned`: it is kept, counts nowhere and is listed (LOG-28.4). It applies again as soon as a row fits.
 7. **LOG-22.7** An entry for a charge or a wallbox session stores its evidence key and its widest times. It applies to the charge or session with this key; if there is none, to the only one that overlaps it in time; otherwise it is `orphaned`. If several receipts or several links of different commands land on one charge in this way, none of them is used and all are listed.
 
 **Why:** the cases of LOG-03 follow from these rules:
@@ -382,6 +382,14 @@ step 6 can follow as 0.4.1 without a further migration.
 | Order of doubt (ENE-29.4) | The wallbox is left out first | Receipts before the wallbox | The wallbox is measured, a receipt is typed in |
 | New sensors (ANA-04) | Day to total where suitable | Month, year, total | A share per day says little |
 | Read API (LOG-04) | All commands are read-only | Write commands added | SEC-07 |
+
+Found while building:
+
+| Topic | Approved text | Now | Reason |
+|---|---|---|---|
+| Rows in question (LOG-22.3) | Also up to 1 km apart | Only if they overlap or touch | No entry can belong to a row that lies apart |
+| Replaced entries without a row (LOG-22.6) | Listed as `orphaned` | Not listed | Nothing is lost with an entry that a later one has replaced or removed |
+| Entry without a fitting row (LOG-22.4) | Always goes to the nearest row in question | Only to a row that can be the same trip | The entry of a trip that became unexplained distance would have passed to the trip before it |
 
 ## 10 Review
 

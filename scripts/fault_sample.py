@@ -37,12 +37,16 @@ from queue import Queue
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = Path("custom_components", "skoda_analytics")
 PURE = ("energy", "segments", "charging", "periods", "validation")
-PLANNED = ("estimate", "consumption", "energy_evidence", "balance")  # taken if present
+PLANNED = (
+    "estimate", "consumption", "energy_evidence", "balance", "corrections",
+)  # fmt: skip
+# taken if present
 MEMORY = 4 * 1024**3  # per test run, so that a runaway fault cannot take all
 
 # Faults that change no result: module -> source line -> change -> reason.
 # The line is the text without indentation, the change as the output shows it.
 _EPS = "a difference only at the rounding tolerance of the arithmetic"
+_SPEED = "it only decides how many rows are looked at"
 _SAME = "both sides are equal where the two conditions differ"
 _HELD = "the set already holds both ends of the part"
 _CHARGE = "no charge is distributed, so its weight counts nowhere"
@@ -67,6 +71,22 @@ _AGAIN = "the month is entered a second time, with the same result"
 _BEGIN = "set before it is read, because both sums start at 0"
 _ORDER = "only own before ha_history matters here"
 EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
+    "corrections": {
+        "_WIDTH: Final = 50.0": {
+            "_WIDTH: Final = 50.0 -> _WIDTH: Final = 100.0": _SPEED
+        },
+        "return ((unit, i) for i in range(first, last + 1))": {
+            "last + 1 -> last + 2": _SPEED
+        },
+        "if lo > at:": {"lo > at -> lo >= at": _SAME},
+        "return max(0, -_overlap(t.at_lo, t.at_hi, *r.time)),"
+        " abs(r.start[1] - t.at_lo)": {
+            "max(0, -_overlap(t.at_lo, t.at_hi, *r.time))"
+            " -> max(1, -_overlap(t.at_lo, t.at_hi, *r.time))": (
+                "a distance of 1 µs between two times"
+            )
+        },
+    },
     "energy": {
         "EPS: Final = 1e-6": {"EPS: Final = 1e-06 -> EPS: Final = 2e-06": _EPS},
         "_BIG: Final = 1e7  # stands for a missing limit in the point values": {
