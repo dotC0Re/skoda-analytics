@@ -45,7 +45,7 @@ async def test_source_conditions(
     hass: HomeAssistant, set_params, issue_registry: ir.IssueRegistry
 ) -> None:
     """T-OPS-01: missing core source, Škoda entry not loaded, silence, recovery."""
-    set_params(source_grace=0.1, silence_default=0.3, silence_regular=0.3)
+    set_params(source_grace=0.1, silence_default=1.0, silence_regular=1.0)
     car = add_skoda_vehicle(hass)
     entry = await setup_hub(hass, [vehicle(car.device_id)])
     mileage = car.entity_ids[("sensor", "mileage")]

@@ -47,7 +47,7 @@ from custom_components.skoda_analytics.evidence import (
 from custom_components.skoda_analytics.runtime import Runtime, db_path
 from custom_components.skoda_analytics.validation import Trip
 
-from .conftest import flushed, rows, setup_hub, until, vehicle
+from .conftest import evaluated, flushed, rows, setup_hub, until, vehicle
 from .synthetic import (
     VIN_B,
     add_easee_charger,
@@ -245,7 +245,7 @@ async def test_domain_sensors(
         )
         return hass.states.get(entity_id)
 
-    await until(hass, lambda: runtime.evaluator.view == "current")
+    await evaluated(hass, entry)
     await until(hass, lambda: state("known_distance").state == "0")
     # Evidence, but no movement. The statistics keep the unit of the first
     # number, so no number comes without its unit or before the first run.
@@ -313,14 +313,7 @@ async def test_energy_with_every_publication(
     assert versions == (evaluation.ALGORITHM_VERSION, ENERGY_VERSION)
     assert (runtime.energy.vehicles, runtime.energy.hub) == ({}, None)
 
-    # The first run may have read before the writer stored the bindings.
-    await flushed(hass, entry)
-    await until(hass, lambda: evaluator._task.done() and not evaluator._again)
-    first = evaluator.published_run
-    evaluator.async_schedule()
-    await until(
-        hass, lambda: evaluator.published_run > first and evaluator._task.done()
-    )
+    await evaluated(hass, entry)
 
     # A new capacity: a new result of the same run, and a notice.
     before, run = runtime.energy, evaluator.published_run
@@ -367,8 +360,7 @@ async def test_energy_without_a_publication(
     monkeypatch.setattr(Runtime, "capacity", lambda self, _v: capacity)
     monkeypatch.setattr(Evaluator, "_on_retry", lambda self, _now: None)
     entry = await setup_hub(hass, [vehicle(car.device_id)])
-    await until(hass, lambda: entry.runtime_data.evaluator.view == "current")
-    await flushed(hass, entry)
+    await evaluated(hass, entry)
 
     def broken(*_args) -> None:
         raise ValueError

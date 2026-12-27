@@ -48,7 +48,7 @@ from custom_components.skoda_analytics.energy_model import (
     Quantity,
 )
 
-from .conftest import flushed, rows, setup_hub, until, vehicle
+from .conftest import evaluated, rows, setup_hub, until, vehicle
 from .synthetic import VIN_B, add_easee_charger, add_skoda_vehicle
 from .synthetic_energy import FakeVehicle
 from .test_config_flow import _ALL_OFF, _settings, _vehicle_flow
@@ -113,13 +113,12 @@ def _own(state: Any) -> dict[str, Any]:
 
 
 async def _hold(hass: HomeAssistant, entry) -> None:
-    """Wait for the first run, then take its energy away.
+    """Wait for a complete run, then take its energy away.
 
     No later run replaces the fake energy, and no sensor shows the real one.
     """
     runtime = entry.runtime_data
-    await until(hass, lambda: runtime.evaluator.view == "current")
-    await flushed(hass, entry)
+    await evaluated(hass, entry)
     runtime.evaluator.async_pause()
     await until(hass, lambda: runtime.evaluator._task.done())
     runtime.energy = None

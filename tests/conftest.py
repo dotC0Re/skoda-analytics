@@ -120,7 +120,7 @@ async def setup_hub(
     options: dict[str, Any] | None = None,
     data: dict[str, Any] | None = None,
 ) -> MockConfigEntry:
-    """Set up a hub entry and wait until it records or has failed."""
+    """Set up a hub entry and wait until it has stored its start or has failed."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         title=TITLE,
@@ -132,6 +132,8 @@ async def setup_hub(
     assert await hass.config_entries.async_setup(entry.entry_id)
     runtime = entry.runtime_data
     await until(hass, lambda: runtime.activated or runtime.monitor.error_reason)
+    if not runtime.monitor.error_reason:
+        await flushed(hass, entry)  # vehicles and bindings are stored
     return entry
 
 
@@ -147,6 +149,27 @@ async def flushed(hass: HomeAssistant, entry: MockConfigEntry) -> None:
             and runtime.writer.status.stored + runtime.writer.status.lost
             >= runtime.capture.received - runtime.capture.dropped
         ),
+    )
+
+
+async def evaluated(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Wait for a run that has read everything the start has stored.
+
+    The first run may read before the writer has stored the bindings; the
+    second one follows after the debounce, which no test waits for.
+    """
+    evaluator = entry.runtime_data.evaluator
+    await flushed(hass, entry)
+    await until(
+        hass,
+        lambda: (
+            evaluator.published_run and evaluator._task.done() and not evaluator._again
+        ),
+    )
+    first = evaluator.published_run
+    evaluator.async_schedule()
+    await until(
+        hass, lambda: evaluator.published_run > first and evaluator._task.done()
     )
 
 
