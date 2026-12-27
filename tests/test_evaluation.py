@@ -313,20 +313,28 @@ async def test_energy_with_every_publication(
     assert versions == (evaluation.ALGORITHM_VERSION, ENERGY_VERSION)
     assert (runtime.energy.vehicles, runtime.energy.hub) == ({}, None)
 
+    # The first run may have read before the writer stored the bindings.
+    await flushed(hass, entry)
+    await until(hass, lambda: evaluator._task.done() and not evaluator._again)
+    first = evaluator.published_run
+    evaluator.async_schedule()
+    await until(
+        hass, lambda: evaluator.published_run > first and evaluator._task.done()
+    )
+
     # A new capacity: a new result of the same run, and a notice.
-    await until(hass, lambda: evaluator._task.done())
     before, run = runtime.energy, evaluator.published_run
+    runs = await rows(hass, entry, "SELECT count(*), max(run_id) FROM eval_run")
+    assert runs[0][1] == run and not before.vehicles
     capacity[0] = 77.0
     count = len(notices)
     evaluator.async_capacity_changed()
     evaluator.async_capacity_changed()  # meanwhile: computed again at the end
-    await until(hass, lambda: evaluator._task.done() and len(notices) > count)
+    await until(hass, lambda: evaluator._task.done() and len(notices) > count + 1)
     assert [v.capacity for v in runtime.energy.vehicles.values()] == [77.0]
     assert runtime.energy.revision == before.revision + 2
     assert (runtime.energy.run_id, evaluator.published_run) == (run, run)
-    assert await rows(hass, entry, "SELECT count(*), max(run_id) FROM eval_run") == [
-        (1, run)
-    ]
+    assert await rows(hass, entry, "SELECT count(*), max(run_id) FROM eval_run") == runs
 
     # A failure keeps the publication; the reason is a code without values.
     def fail(*_args) -> None:
