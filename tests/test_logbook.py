@@ -1126,15 +1126,22 @@ async def test_entries_and_what_is_left_of_them(book: Book) -> None:
         return await book.ok("corrections", vehicle=A)
 
     last = START + (many - 1) * HOUR
-    extent = {"count": 1, "distance": 2, "start": last, "end": last + 30 * MIN}
+    extent = {
+        "count": 1,
+        "distance": 2,
+        "unit": "km",
+        "start": last,
+        "end": last + 30 * MIN,
+    }
     commands_ = (await log())["commands"]
     shown = [
         (c["kind"], c["concerned"], {k: c[k] for k in extent}) for c in commands_
     ]  # fmt: skip
-    nothing = {"count": 0, "distance": None, "start": None, "end": None}
+    nothing = {"count": 0, "distance": None, "unit": None, "start": None, "end": None}
     whole = {
         "count": many,
         "distance": 2 * many,
+        "unit": "km",
         "start": START,
         "end": last + 30 * MIN,
     }
@@ -1155,7 +1162,8 @@ async def test_entries_and_what_is_left_of_them(book: Book) -> None:
         big["command"], many, False,
     )  # fmt: skip
     assert {k: first[k] for k in extent} == {
-        "count": 2, "distance": 4, "start": last - HOUR, "end": last + 30 * MIN,
+        "count": 2, "distance": 4, "unit": "km", "start": last - HOUR,
+        "end": last + 30 * MIN,
     }  # fmt: skip
     in_log = next(c for c in (await log())["commands"] if c["kind"] == "assign")
     assert (in_log["count"], in_log["undo"]) == (many, True)

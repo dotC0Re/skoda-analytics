@@ -157,6 +157,7 @@ def _row_json(
         "state": row.state,
         "origin": row.origin,
         "source": None if row.command else recorded["source"],
+        "unit": row.unit,
         "odometer": {"start": row.lo, "end": row.hi},
         "distance": round(row.distance, 3),
         **bounds,
@@ -333,6 +334,7 @@ def _extent(targets: Sequence[Target]) -> dict[str, Any]:
     return {
         "count": len(targets),
         "distance": round(sum(rows), 3) if rows else None,
+        "unit": next((t.unit for t in targets if t.role == "row"), None),
         "start": min((t.at_lo for t in targets), default=None),
         "end": max((t.at_hi for t in targets), default=None),
     }
