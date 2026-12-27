@@ -55,7 +55,7 @@ from .test_config_flow import _ALL_OFF, _settings, _vehicle_flow
 
 VID = "vehicle-synthetic-a"
 VID_B = "vehicle-synthetic-b"
-RECORDING = "sensor.skoda_analytics_recording_status"
+RECORDING = "sensor.skoda_analytics_recording"
 CAPACITY = 63.7  # distinctive: must not appear in a log or the diagnostics
 KEYS = [
     f"{quantity}{suffix}"

@@ -23,8 +23,8 @@ from .conftest import flushed, rows, setup_hub, until, vehicle
 from .synthetic import EntitySpec, add_easee_charger, add_skoda_vehicle
 
 VID = "vehicle-synthetic-a"
-RECORDING = "sensor.skoda_analytics_recording_status"
-SOURCE = "sensor.synthetic_a_source_status"
+RECORDING = "sensor.skoda_analytics_recording"
+SOURCE = "sensor.synthetic_a_connection"
 
 
 def _has(issues: ir.IssueRegistry, key: str, vehicle: str | None = None) -> bool:

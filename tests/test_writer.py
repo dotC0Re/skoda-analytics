@@ -130,7 +130,7 @@ async def test_data_set_errors(
     assert (DOMAIN, "writer_error") in issue_registry.issues
     assert (path.read_bytes() if path.exists() else None) == before
     assert not path.with_name("observations.db-journal").exists()
-    assert hass.states.get("sensor.skoda_analytics_recording_status").state == "error"
+    assert hass.states.get("sensor.skoda_analytics_recording").state == "error"
 
 
 @pytest.mark.parametrize("mode", ["all", "none", "partial", "different"])

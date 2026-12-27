@@ -62,13 +62,13 @@ test("order of the area, and one card without energy", async () => {
   ]);
   for (const [energy_state, name] of [
     ["capacity_missing", "Battery capacity missing"],
-    ["unavailable", "No energy values at the moment"],
+    ["unavailable", "No energy values right now"],
   ]) {
     const nothing = Object.fromEntries(Object.keys(LEARNED).map((k) => [k, null]));
     const found = area(c, { ...nothing, energy_state });
     assert.deepEqual(texts(found.all("h2")), ["Vehicle", "Events"]);
     assert.ok(found.text.startsWith("Vehicle") && found.text.includes(name));
-    assert.equal(found.text.includes("Vehicle settings"), energy_state === "capacity_missing");
+    assert.equal(found.text.includes("See vehicle settings"), energy_state === "capacity_missing");
   }
 });
 
@@ -142,9 +142,9 @@ test("base consumption", async () => {
   const c = await context();
   const base = value(18.84, 17.92, 19.7);
   const known = [
-    "18.8 kWh/100 km", "probably between 17.9 and 19.7", "Without the energy per start",
+    "18.8 kWh/100 km", "probably 17.9 to 19.7", "Without start energy",
   ];
-  const open = ["–", "Not known yet", "Without the energy per start"];
+  const open = ["–", "Not known yet", "Without start energy"];
   const month = Date.parse("2031-04-30T22:00:00Z") * 1000; // 1 May in Berlin
   const lines = (state, intervals, needed = 20) =>
     tiles(c, {
@@ -167,8 +167,8 @@ test("energy per start: each part is known or unknown on its own", async () => {
   // LOG-18.4
   const c = await context();
   const both = { start: value(0.123, 0.041, 0.2), cold: value(0.026, 0.021, 0.031) };
-  const start = ["0.12 kWh", "at 15 °C or warmer", "probably between 0.04 and 0.20"];
-  const cold = ["+ 0.26 kWh per 10 °C colder", "probably between 0.21 and 0.31"];
+  const start = ["0.12 kWh", "from 15 °C", "probably 0.04 to 0.20"];
+  const cold = ["+ 0.26 kWh per 10 °C colder", "probably 0.21 to 0.31"];
   const date = "As of May 1, 2031";
   for (const missing of [false, true]) {
     const reason = missing ? "Too few trips with outdoor temperature" : "Not known yet";
@@ -183,7 +183,7 @@ test("energy per start: each part is known or unknown on its own", async () => {
       assert.deepEqual(tiles(c, m)[START], [...wanted, date], `${a} ${g} ${missing}`);
     }
   }
-  assert.equal(tiles(c, { ...LEARNED, cold_limit: 12 })[START][1], "at 12 °C or warmer");
+  assert.equal(tiles(c, { ...LEARNED, cold_limit: 12 })[START][1], "from 12 °C");
   const flat = current({ cold: value(0, 0, 0.0004) }); // no influence is a result
   assert.deepEqual(tiles(c, flat)[START].slice(3), ["+ 0.00 kWh per 10 °C colder", date]);
 });
@@ -195,8 +195,8 @@ test("charging efficiency and capacity", async () => {
   const lines = (changes, more) =>
     tiles(c, { ...LEARNED, ...more, charging: changes && { ...charging, ...changes } })[EFFICIENCY];
   const full = [
-    "89%", "between 86% and 92%", "With 77.0 kWh usable capacity", "7 charges",
-    "From the wallbox for 100%: 86.5 kWh",
+    "89%", "86% to 92%", "With 77.0 kWh usable", "7 charges",
+    "For 100%: 86.5 kWh from the wallbox",
   ];
   assert.deepEqual(lines({}), full);
   assert.deepEqual(lines({ capacity_doubtful: true }), [...full, "!Check battery capacity"]);
@@ -206,7 +206,7 @@ test("charging efficiency and capacity", async () => {
   assert.equal(lines({ charges: 1 })[3], "1 charge");
   assert.equal(lines(null), undefined); // without a wallbox
   assert.deepEqual(tiles(c, { ...LEARNED, capacity: 58.04 })[CAPACITY], [
-    "58.0 kWh", "Vehicle settings of the integration",
+    "58.0 kWh", "See vehicle settings",
   ]);
 });
 
@@ -219,7 +219,7 @@ const NEW = {
   direction: "more", begin: at("2030-10-13"), detected: at("2030-11-21"),
   size: 0.08, size_lo: 0.03, size_hi: 0.13,
 };
-const NEW_LINE = "–Higher consumption since October 13, 2030: +8%probably between +3% and +13% · Detected on November 21, 2030";
+const NEW_LINE = "–Higher consumption since October 13, 2030: +8%probably +3% to +13% · Detected on November 21, 2030";
 const OLD_LINE = "–Lower consumption since February 3, 2030Size not known yet · Detected on March 4, 2030";
 
 test("changes, the newest first, and whether they are looked for", async () => {
@@ -229,17 +229,17 @@ test("changes, the newest first, and whether they are looked for", async () => {
     texts(
       card(c, { ...LEARNED, changes, examined, temperature_missing }, "Changed consumption").all("state"),
     );
-  assert.deepEqual(lines([]), ["✓No change found"]);
-  assert.deepEqual(lines([NEW]), [NEW_LINE, "✓No further change found"]);
-  assert.deepEqual(lines([OLD, NEW]), [NEW_LINE, OLD_LINE, "✓No further change found"]);
+  assert.deepEqual(lines([]), ["✓No change"]);
+  assert.deepEqual(lines([NEW]), [NEW_LINE, "✓No further change"]);
+  assert.deepEqual(lines([OLD, NEW]), [NEW_LINE, OLD_LINE, "✓No further change"]);
   assert.deepEqual(lines([OLD, NEW], false), [NEW_LINE, OLD_LINE, "–Currently not checked"]);
   assert.deepEqual(lines([], false), ["–Currently not checked"]);
   assert.deepEqual(lines([], false, true), ["–Currently not checkedToo few trips with outdoor temperature"]);
-  assert.deepEqual(lines([], true, true), ["✓No change found"]);
+  assert.deepEqual(lines([], true, true), ["✓No change"]);
   // a size or bound that rounds to 0 has no sign, a range may contain 0
   for (const [size, lo, hi, text] of [
-    [-0.004, -0.05, 0.043, ": 0%probably between -5% and +4%"],
-    [0.02, -0.002, 0.042, ": +2%probably between 0% and +4%"],
+    [-0.004, -0.05, 0.043, ": 0%probably -5% to +4%"],
+    [0.02, -0.002, 0.042, ": +2%probably 0% to +4%"],
     [0.1, 0.099, 0.101, ": +10%Detected"], // one number instead of a range
   ]) {
     const [found] = lines([{ ...NEW, size, size_lo: lo, size_hi: hi }]);
@@ -335,17 +335,17 @@ test("base consumption over time: a gap is no value", async () => {
   const list = { ...c, tables: new Set(["history"]) };
   const show = (n, gaps, context = c) => card(context, { ...LEARNED, history: months(n, gaps) }, title);
   const chart = show(3, [1]);
-  assert.ok(chart.text.includes("kWh/100 km · As of the 1st, from up to 12 months before"));
+  assert.ok(chart.text.includes("kWh/100 km · Monthly, from up to 12 months"));
   assert.equal(chart.all("svg")[0].attributes["aria-label"], "Chart of the base consumption per month");
   assert.deepEqual([chart.all("circle").length, chart.all("whisker").length], [2, 2]);
   assert.deepEqual(chart.all("rect").map((x) => x.attributes["aria-label"]), [
-    "March 2031: 18.0 kWh/100 km, probably between 17.2 and 18.8",
+    "March 2031: 18.0 kWh/100 km, probably 17.2 to 18.8",
     "April 2031: Not known yet",
-    "May 2031: 18.0 kWh/100 km, probably between 17.2 and 18.8",
+    "May 2031: 18.0 kWh/100 km, probably 17.2 to 18.8",
   ]);
   assert.deepEqual(texts(show(3, [1], list).all("td")), [
-    "March 2031", "18.0probably between 17.2 and 18.8", "April 2031", "–",
-    "May 2031", "18.0probably between 17.2 and 18.8",
+    "March 2031", "18.0probably 17.2 to 18.8", "April 2031", "–",
+    "May 2031", "18.0probably 17.2 to 18.8",
   ]);
   // with one value only the table, and no way to a chart; without one a text
   const single = show(3, [0, 1]);
@@ -392,7 +392,7 @@ test("every example has all its texts in both languages", async () => {
   assert.equal(globalThis.missingTexts, undefined);
   const c = await context("de");
   const found = tiles(c, LEARNED)["Energie je Start"];
-  assert.equal(found[1], "bei 15 °C oder wärmer");
+  assert.equal(found[1], "ab 15 °C");
   // what the examples of the model must lead to
   assert.ok(shown.no_temperature.en.includes("Too few trips with outdoor temperature"));
   assert.ok(!shown.no_temperature.en.includes(EFFICIENCY));

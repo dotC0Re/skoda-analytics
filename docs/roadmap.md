@@ -284,6 +284,11 @@ and B). Released as 0.4.1 on 2026-12-27 after an independent review of the code;
 its findings stand in section 9 of the document. Open: the update on R with the
 owner's approval, then the write part of T-LOG-04.
 
+Texts (0.4.2): all texts of the page, the sensors, the setup dialogs and the
+repair issues are rewritten in both languages, shorter and in everyday words, at
+the owner's request of 2026-12-27. Keys, unique IDs and existing entity IDs stay;
+only new installations get entity IDs from the new names. Not released yet.
+
 ### I Statistics, backend (0.5.0)
 
 1. Filters and periods with time zone, DST, ISO weeks, seasons and partial

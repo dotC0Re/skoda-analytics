@@ -283,6 +283,7 @@ Found while building:
 | `concerned` of an undo (LOG-30.5) | The kind of the command in `concerns` | The kind of the first command that is not an undo; new `redone` tells whether it took effect again | After undo, redo and undo the page called everything restored |
 | Mark "Undone" (LOG-36.4) | Every command without effect | New field `undone`; only undone ones | Joined splits and removed trips were called undone |
 | Leaving the page (LOG-31.10) | Closes the input | Not when Home Assistant takes the page away after minutes in the background and puts it back | A text was lost without a word |
+| Texts of the page, the sensors, the setup and the repair issues (all stage specifications) | Tables and examples in the documents | From 0.4.2 on the translation files alone are binding; the tables show the texts of their release | The owner asked on 2026-12-27 for shorter and catchier texts everywhere |
 | Full note (LOG-31.11) | Nothing more can be entered | What is typed in front does not push out the end | The end of the note was lost |
 
 ## 8 Not in this stage

@@ -39,11 +39,11 @@ test("the marks of a closed trip", async () => {
     [[BEN], { driver: "B", driver_state: "assigned" }, ["Ben"]],
     [[ANNA], { driver_state: "mixed" }, ["Several drivers"]],
     [[], { driver_state: "mixed" }, ["Several drivers"]],
-    [[ANNA], { class: "unallocated", driver_state: null }, ["Unexplained distance"]],
+    [[ANNA], { class: "unallocated", driver_state: null }, ["Unexplained"]],
     [[ANNA], { state: "open", places: null }, ["in progress"]],
     [[], { notes: ["x"], hidden: true }, ["Note", "Hidden"]],
-    [[], { class: "confirmed_manual", manual: 4, source: null }, ["Entered by hand"]],
-    [[], { class: "combined_segment" }, ["Several trips possible"]],
+    [[], { class: "confirmed_manual", manual: 4, source: null }, ["Added by hand"]],
+    [[], { class: "combined_segment" }, ["Maybe several trips"]],
   ]) {
     const c = await context("en", people(...drivers));
     const found = listed(c, trips, [{ ...TRIP, ...changes }]);
@@ -62,14 +62,14 @@ test("what an opened trip offers", async () => {
     [[ANNA], { driver_state: "mixed" }, ["Anna", "None", "Note", "Split", "Hide"]],
     [[BEN], {}, ["Add driver", "Note", "Split", "Hide"]],
     [[BEN], { driver: "B", driver_state: "assigned" }, ["Ben *", "None", "Add driver", "Note", "Split", "Hide"]],
-    [[ANNA], { places: null, hidden: true }, ["Anna", "None *", "Note", "Show again"]],
+    [[ANNA], { places: null, hidden: true }, ["Anna", "None *", "Note", "Show"]],
     [[ANNA], { state: "open", places: null }, []],
     [[ANNA], { splits: { start: 9, end: null }, group: part },
-      ["Anna", "None *", "Note", "Split", "Join with the part before", "Hide"]],
+      ["Anna", "None *", "Note", "Split", "Join with previous", "Hide"]],
     [[ANNA], { splits: { start: null, end: 9 }, group: part }, ["Anna", "None *", "Note", "Split", "Hide"]],
     [[ANNA], byHand, ["Anna", "None *", "Note", "Split", "Hide", "Remove"]],
     [[ANNA], { ...byHand, splits: { start: null, end: 9 }, group: part }, ["Anna", "None *", "Note", "Split", "Hide"]],
-    [[ANNA], { class: "unallocated", driver_state: null }, ["Enter trip"]],
+    [[ANNA], { class: "unallocated", driver_state: null }, ["Add trip"]],
     [[ANNA], { class: "unallocated", driver_state: null, places: null }, []],
   ]) {
     const c = await context("en", { ...open, ...people(...drivers) });
@@ -79,10 +79,10 @@ test("what an opened trip offers", async () => {
     assert.deepEqual(buttons(reading), []);
   }
   const c = await context("en", people(ANNA));
-  assert.equal(opened(c, trips, { ...TRIP, wider_entry: true }).Driver, "Entered for the whole trip");
+  assert.equal(opened(c, trips, { ...TRIP, wider_entry: true }).Driver, "For the whole trip");
   assert.equal(opened(c, trips, TRIP).Driver, undefined);
   const found = opened(c, trips, { ...TRIP, ...byHand });
-  assert.deepEqual([found.Source, found.Distance], ["Entered by hand", "20 km"]);
+  assert.deepEqual([found.Source, found.Distance], ["Added by hand", "20 km"]);
   const notes = listed({ ...c, ...open }, trips, [{ ...TRIP, notes: ["one", "two <b>"] }]);
   assert.deepEqual(texts(notes.all("text")), ["one", "two <b>"]);
 });
@@ -95,10 +95,10 @@ test("the commands of the buttons at a trip", async () => {
   });
   const trip = { ...TRIP, manual: 4, splits: { start: 9, end: null } };
   const found = listed(c, trips, [trip]);
-  for (const text of ["Anna", "None", "Hide", "Join with the part before", "Remove"]) {
+  for (const text of ["Anna", "None", "Hide", "Join with previous", "Remove"]) {
     press(found, text);
   }
-  press(listed(c, trips, [{ ...TRIP, hidden: true }]), "Show again");
+  press(listed(c, trips, [{ ...TRIP, hidden: true }]), "Show");
   const at = (expected) => [{ target: "T", expected }];
   assert.deepEqual(stored, [
     { kind: "assign", targets: at(1), driver: "A" }, // "None" is what it is now
@@ -160,13 +160,13 @@ test("the parts of a trip stand together", async () => {
   const other = { ...TRIP, key: "z" };
   const found = listed(c, trips, [other, part("b"), part("a"), { ...other, key: "y" }]);
   assert.deepEqual(texts(found.all("group")), [
-    "Parts of one trip20 kmapprox. 3.1 kWh · 15.4 kWh/100 km",
+    "Split trip20 kmapprox. 3.1 kWh · 15.4 kWh/100 km",
   ]);
   assert.equal(found.all("part").length, 2);
   assert.equal(found.all("e").length, 0);
   // also if only one of them is shown; a trip entered by hand has no energy
   const one = listed(c, trips, [part("b", { group: { ...group, energy: null } })]);
-  assert.deepEqual(texts(one.all("group")), ["Parts of one trip20 km"]);
+  assert.deepEqual(texts(one.all("group")), ["Split trip20 km"]);
   const two = listed(c, trips, [part("b"), part("x", { group: { ...group, key: "x" } })]);
   assert.equal(two.all("group").length, 2);
 });
@@ -304,14 +304,14 @@ test("the input of a receipt", async () => {
   assert.ok(!made.element.text.includes("All receipts"));
   const stops = { ...CHARGE, stop_count: 2, receipt: { command: 3, kwh: 41.5 } };
   const several = await form("receipt", stops);
-  assert.ok(several.made.element.text.includes("All receipts together"));
+  assert.ok(several.made.element.text.includes("Sum of all receipts"));
   assert.equal(several.made.values.kwh, "41.5");
   assert.equal((await form("receipt", { ...CHARGE, state: "open" })).made, null);
 });
 
 test("the inputs of an event and a driver", async () => {
   // LOG-37.2, LOG-37.3, LOG-36.3, LOG-31.11
-  const tyres = "Then enter every tyre change. Base consumption unknown for 1 to 2 months";
+  const tyres = "Enter every tyre change from now on. No base consumption for 1 to 2 months";
   const { made, set, said } = await form("marker", null);
   assert.equal(made.values.at, "2031-05-21T17:30");
   assert.equal(said(), tyres);
@@ -375,7 +375,7 @@ test("a charge with receipt and session", async () => {
   for (const [state, wanted] of [
     ["used", "41.5 kWh"], [null, "41.5 kWh"],
     ["conflict", "41.5 kWh · Contradicts the battery level"],
-    ["not_counted", "41.5 kWh · Recorded charges used"],
+    ["not_counted", "41.5 kWh · Recorded charges count"],
   ]) {
     const energy = { ...ENERGY.charges.elsewhere, receipt: state };
     assert.equal(opened(c, charges, { ...CHARGE, receipt, energy }).Receipt, wanted);
@@ -420,7 +420,7 @@ test("sessions without a charge and the commands of a link", async () => {
     { kind: "receipt", targets: [{ target: "C", expected: 5 }], kwh: null },
   ]);
   const [toggle] = found.all("switch");
-  assert.deepEqual([plain(toggle.text), toggle.attributes["aria-checked"]], ["Wallbox without charge", "false"]);
+  assert.deepEqual([plain(toggle.text), toggle.attributes["aria-checked"]], ["Unlinked wallbox sessions", "false"]);
 });
 
 // ------------------------------------------------------------------ entries
@@ -441,11 +441,11 @@ test("every kind of entry in words", async () => {
   const c = await context("en", people(ANNA, BEN));
   for (const [changes, wanted] of [
     [{ kind: "assign", driver: "A" }, "Driver: Anna"], [{ kind: "assign" }, "Driver: None"],
-    [{}, "Hidden"], [{ kind: "restore" }, "Shown again"],
+    [{}, "Hidden"], [{ kind: "restore" }, "Shown"],
     [{ kind: "note", fields: { note: "<b>x" } }, "Note: <b>x"],
     [{ kind: "note", fields: { note: "" } }, "Note: removed"],
     [{ kind: "split", fields: { at: 5, time: null } }, "Split"],
-    [{ kind: "manual_trip", fields: { lo: 3, hi: 8, start: 0, end: 1 }, unit: "mi" }, "Entered by hand · 5 mi"],
+    [{ kind: "manual_trip", fields: { lo: 3, hi: 8, start: 0, end: 1 }, unit: "mi" }, "Added by hand · 5 mi"],
     [{ kind: "remove_split", concerned: "split" }, "Joined"],
     [{ kind: "remove_manual_trip", concerned: "manual_trip" }, "Trip removed"],
     [{ kind: "receipt", fields: { kwh: 41.5 } }, "Receipt: 41.5 kWh"],
@@ -504,11 +504,11 @@ test("what needs a look", async () => {
     unused: ["conflict", "not_counted", "several"].map((reason) => ({ ...receipt, reason })),
     mixed: [{ ...TRIP, driver_state: "mixed" }],
   });
-  assert.deepEqual(heads(found), ["Needs a look", "Drivers", "All entries"]);
+  assert.deepEqual(heads(found), ["Please check", "Drivers", "All entries"]);
   const items = found.all("card")[0].all("item");
   assert.deepEqual(items.map((x) => plain(x.all("reason")[0].text)), [
-    "No matching trip", "No matching trip", "No matching charge", "Trip was recorded", "Contradicts the battery level",
-    "Recorded charges used", "Several for one charge", "Several drivers",
+    "No matching trip", "No matching trip", "No matching charge", "Now recorded", "Contradicts the battery level",
+    "Recorded charges count", "Several for one charge", "Several drivers",
   ]);
   assert.deepEqual(items.map((x) => buttons(x).length), [0, 1, 0, 1, 0, 0, 0, 0]);
   assert.ok(items[0].text.includes("1 of 3 trips") && !items[1].text.includes(" of "));

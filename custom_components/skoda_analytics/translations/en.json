@@ -3,118 +3,118 @@
     "step": {
       "user": {
         "title": "Škoda Analytics",
-        "description": "A data set already exists in the configuration directory.",
+        "description": "There is already a data set.",
         "menu_options": {
-          "use_existing": "Use the existing data set",
-          "start_over": "Start over with a new data set"
+          "use_existing": "Use it",
+          "start_over": "Start over"
         }
       },
       "create": {
-        "title": "Create the data set",
-        "description": "Škoda Analytics records the messages of your Škoda vehicles into a local database in the configuration directory. Data that is not recorded cannot be recovered later.\n\nThe vehicle history is protected only by the Home Assistant backup. Set up regular automatic backups (Settings → System → Backups).\n\nSubmit to create the database."
+        "title": "Start recording",
+        "description": "Records your Škoda vehicles in a local database. What is not recorded cannot be recovered later.\n\nOnly the Home Assistant backup protects this data. Set up automatic backups (Settings → System → Backups)."
       },
       "start_over": {
         "title": "Start over",
-        "description": "The existing data set is not deleted: it is renamed to observations.TIMESTAMP.retired.db and stays in future backups until you remove it. A new, empty data set is created. Submit to continue."
+        "description": "Creates a new, empty data set. The old one is kept as observations.TIMESTAMP.retired.db and stays in backups until you delete it."
       },
       "context": {
-        "title": "Context sources",
-        "description": "An outdoor temperature sensor is recommended: the energy model of later releases depends on it, and temperatures not recorded cannot be recovered. Including the wallbox now is recommended; a later inclusion does not act retroactively.",
+        "title": "Temperature and wallbox",
+        "description": "Both improve the energy values. Best set them up now: what is not recorded cannot be recovered.",
         "data": {
-          "temperature": "Outdoor temperature sensors",
-          "include_wallbox": "Include a wallbox",
-          "wallbox_device": "Easee wallbox (proposes its entities)"
+          "temperature": "Outdoor temperature",
+          "include_wallbox": "Use a wallbox",
+          "wallbox_device": "Easee wallbox (fills in the next step)"
         },
         "data_description": {
-          "temperature": "Outside air, in the shade. Not the internal temperature of a device."
+          "temperature": "Outside, in the shade. Not the temperature inside a device."
         }
       },
       "wallbox": {
         "title": "Wallbox",
-        "description": "Confirm or change the wallbox entities. The energy counter is required. Attributes of the wallbox are never stored.",
+        "description": "Check the entities. Only the energy counter is required.",
         "data": {
           "wallbox_energy_total": "Energy counter",
-          "wallbox_session_energy": "Session energy",
+          "wallbox_session_energy": "Energy of the session",
           "wallbox_power": "Charging power",
           "wallbox_status": "Status",
-          "wallbox_online": "Online (connection)"
+          "wallbox_online": "Online"
         }
       }
     },
     "error": {
-      "unsuitable": "This entity is not suitable for the role (domain, device class, unit or state class).",
-      "required": "The energy counter is required."
+      "unsuitable": "This entity does not fit here.",
+      "required": "Select the energy counter."
     },
     "abort": {
-      "single_instance_allowed": "Already configured. Only a single configuration possible."
+      "single_instance_allowed": "Already set up."
     }
   },
   "options": {
     "step": {
       "context": {
-        "title": "Context sources",
-        "description": "An outdoor temperature sensor is recommended. A wallbox included later does not act retroactively.",
+        "title": "Temperature and wallbox",
+        "description": "Both improve the energy values, but only from now on.",
         "data": {
-          "temperature": "Outdoor temperature sensors",
-          "include_wallbox": "Include a wallbox",
-          "wallbox_device": "Easee wallbox (proposes its entities)"
+          "temperature": "Outdoor temperature",
+          "include_wallbox": "Use a wallbox",
+          "wallbox_device": "Easee wallbox (fills in the next step)"
         },
         "data_description": {
-          "temperature": "Outside air, in the shade. Not the internal temperature of a device."
+          "temperature": "Outside, in the shade. Not the temperature inside a device."
         }
       },
       "wallbox": {
         "title": "Wallbox",
-        "description": "Confirm or change the wallbox entities. The energy counter is required. Attributes of the wallbox are never stored.",
+        "description": "Check the entities. Only the energy counter is required.",
         "data": {
           "wallbox_energy_total": "Energy counter",
-          "wallbox_session_energy": "Session energy",
+          "wallbox_session_energy": "Energy of the session",
           "wallbox_power": "Charging power",
           "wallbox_status": "Status",
-          "wallbox_online": "Online (connection)"
+          "wallbox_online": "Online"
         }
       },
       "init": {
         "title": "Škoda Analytics",
-        "description": "Change the context sources, import the Home Assistant history or rebuild the evaluation.",
+        "description": "What do you want to do?",
         "menu_options": {
-          "context": "Context sources",
-          "import_history": "Import Home Assistant history",
-          "rebuild_evaluation": "Rebuild evaluation"
+          "context": "Temperature and wallbox",
+          "import_history": "Import history",
+          "rebuild_evaluation": "Recalculate everything"
         }
       },
       "import_history": {
-        "title": "Import Home Assistant history",
-        "description": "Takes over the states that Home Assistant still keeps for the bound roles, within the consents. Home Assistant keeps no attributes in this history, so no coordinates are imported. Purged days cannot be recovered. The default end is the start of the own recording; the import can be repeated without duplicates.",
+        "title": "Import history",
+        "description": "Imports what Home Assistant still has from before the recording, without coordinates. Days already deleted are gone. You can repeat the import; nothing is stored twice.",
         "data": {
           "start": "From",
           "end": "To"
         }
       },
       "import_history_preview": {
-        "title": "Import preview",
-        "description": "Vehicle roles: {vehicle}\nContext roles: {context}\nSkipped roles: {skipped}\nPeriod: {start} to {end}\n\nSubmit to start the import. Recording continues meanwhile."
+        "title": "Start import?",
+        "description": "From {start} to {end}\nVehicle values: {vehicle}\nTemperature and wallbox: {context}\nSkipped: {skipped}\n\nRecording continues."
       },
       "rebuild_evaluation": {
-        "title": "Rebuild evaluation",
-        "description": "Trips and charging are recalculated from all recorded and imported data. Recording continues; the sensors show the old values until the rebuild is published."
+        "title": "Recalculate everything",
+        "description": "Recalculates trips, charges and energy from all data. Recording continues, and your entries are kept."
       }
     },
     "error": {
-      "unsuitable": "This entity is not suitable for the role (domain, device class, unit or state class).",
-      "required": "The energy counter is required.",
-      "invalid_period": "The period is invalid: the start must be before the end, and the end not in the future."
+      "unsuitable": "This entity does not fit here.",
+      "required": "Select the energy counter.",
+      "invalid_period": "The start must be before the end, and the end not in the future."
     },
     "progress": {
-      "import_history": "Importing the Home Assistant history. This can take a few minutes."
+      "import_history": "Importing. This can take a few minutes."
     },
     "abort": {
-      "hub_not_ready": "The hub is not recording yet. Try again in a moment.",
-      "recorder_unavailable": "The Home Assistant recorder is not available.",
-      "history_failed": "The import stopped with an error. Windows already written are kept; start it again to continue.",
-      "history_imported": "Import finished: {roles} roles, {imported} states imported ({matched} also in the own recording), {duplicate} already imported, {conflict} conflicts.",
-      "history_partial": "Import finished with partial coverage (more states than Home Assistant returns in the smallest window): {roles} roles, {imported} states imported, {duplicate} already imported, {conflict} conflicts.",
-      "evaluation_rebuilding": "The evaluation is being rebuilt. The sensors update when it is published."
+      "hub_not_ready": "Recording has not started yet. Try again in a moment.",
+      "recorder_unavailable": "The Home Assistant history is not available.",
+      "history_failed": "The import stopped. Start it again to continue.",
+      "history_imported": "Import finished.\n\nNew: {imported} (also recorded: {matched})\nAlready there: {duplicate}\nConflicts: {conflict}\nSources: {roles}",
+      "history_partial": "Import finished, but incomplete: Home Assistant did not deliver everything.\n\nNew: {imported}\nAlready there: {duplicate}\nConflicts: {conflict}\nSources: {roles}",
+      "evaluation_rebuilding": "Recalculating. The old values stay until it is done."
     }
   },
   "config_subentries": {
@@ -126,270 +126,270 @@
       "step": {
         "user": {
           "title": "Add vehicle",
-          "description": "The data set contains vehicles that are not attached.",
+          "description": "There are vehicles in the data set that are not connected.",
           "menu_options": {
-            "new_vehicle": "Add a new vehicle",
-            "reattach": "Re-attach a vehicle of the data set"
+            "new_vehicle": "New vehicle",
+            "reattach": "Reconnect a vehicle"
           }
         },
         "new_vehicle": {
           "title": "Add vehicle",
-          "description": "Select the vehicle device of the Škoda integration and choose a label.",
+          "description": "Which vehicle, and what should it be called?",
           "data": {
             "device_id": "Škoda vehicle",
-            "label": "Label"
+            "label": "Name"
           }
         },
         "reattach": {
-          "title": "Re-attach vehicle",
-          "description": "Select the vehicle of the data set and the Škoda vehicle device it belongs to.",
+          "title": "Reconnect vehicle",
+          "description": "Which vehicle of the data set belongs to which Škoda vehicle?",
           "data": {
             "vehicle_id": "Vehicle of the data set",
             "device_id": "Škoda vehicle"
           }
         },
         "consents": {
-          "title": "Roles and consents",
-          "description": "Available roles: {available}\nDisabled roles: {disabled}\nMissing core roles: {missing}\n\nData that is not recorded cannot be recovered later. The vehicle history is protected only by the Home Assistant backup.",
+          "title": "What is recorded?",
+          "description": "Available: {available}\nDisabled in Home Assistant: {disabled}\nImportant, but missing: {missing}\n\nWhat is not recorded cannot be recovered later. Only the Home Assistant backup protects this data.",
           "data": {
             "battery_capacity": "Usable battery capacity",
-            "standard": "Standard: core, charging, range and climate roles",
-            "optional_charging_switch": "Optional: charging switch",
-            "activity": "Activity context: doors, windows, lights, lock, parking position state",
-            "location": "Location: coordinates of the parking position",
-            "location_history": "Location including historical data: keep start and end coordinates of imported trips (needs Location)"
+            "standard": "Driving, charging, range, climate",
+            "optional_charging_switch": "Charging switch",
+            "activity": "Doors, windows, lights, lock, parked at home or in a zone",
+            "location": "Coordinates of the parking position",
+            "location_history": "Also coordinates of imported trips (start and end)"
           }
         },
         "reconfigure": {
           "title": "Vehicle",
-          "description": "Change the vehicle settings or import trips from the MyŠkoda app.",
+          "description": "What do you want to do?",
           "menu_options": {
-            "settings": "Label, capacity and consents",
+            "settings": "Name, battery, recording",
             "import_trips": "Import MyŠkoda trips"
           }
         },
         "settings": {
-          "title": "Vehicle",
-          "description": "Change the label, the battery capacity and the consents. A revoked consent ends the affected recording from now on; existing data is kept.",
+          "title": "Vehicle settings",
+          "description": "What you switch off is no longer recorded. Existing data is kept.",
           "data": {
-            "label": "Label",
+            "label": "Name",
             "battery_capacity": "Usable battery capacity",
-            "standard": "Standard: core, charging, range and climate roles",
-            "optional_charging_switch": "Optional: charging switch",
-            "activity": "Activity context: doors, windows, lights, lock, parking position state",
-            "location": "Location: coordinates of the parking position",
-            "location_history": "Location including historical data: keep start and end coordinates of imported trips (needs Location)"
+            "standard": "Driving, charging, range, climate",
+            "optional_charging_switch": "Charging switch",
+            "activity": "Doors, windows, lights, lock, parked at home or in a zone",
+            "location": "Coordinates of the parking position",
+            "location_history": "Also coordinates of imported trips (start and end)"
           }
         },
         "import_trips": {
           "title": "Import MyŠkoda trips",
-          "description": "Export the trip statistics in the MyŠkoda app as a CSV file, with the period up to today, and upload it here. Addresses are always discarded; coordinates are kept only with the consent \"Location including historical data\". Nothing is written before you confirm the preview.",
+          "description": "Export the trip statistics up to today as a CSV file in the MyŠkoda app and upload it here. Addresses are never stored, coordinates only if you allowed them for imported trips. You see a preview first.",
           "data": {
             "file": "Trip export (CSV)"
           }
         },
         "import_preview": {
-          "title": "Import preview",
-          "description": "New trips: {new}\nAlready imported: {duplicate}\nConflicts (the first data stays): {conflict}\nRejected rows: {rejected}\nRows without start odometer: {incomplete}\nTimes at a clock change (marked): {flagged}\nPeriod: {first_day} to {last_day}\nChecked against the vehicle's odometer: {checked}\nThis file was imported before: {known_file}\nCoordinates kept: {coordinates}\n\nSubmit to import."
+          "title": "Start import?",
+          "description": "{first_day} to {last_day}\n\nNew trips: {new}\nAlready there: {duplicate}\nConflicts (not imported): {conflict}\nUnreadable rows: {rejected}\nWithout start odometer: {incomplete}\nAt a clock change: {flagged}\nChecked against the odometer: {checked}\nFile already imported: {known_file}\nKeep coordinates: {coordinates}"
         }
       },
       "error": {
-        "not_skoda": "This device does not belong to the Škoda integration.",
-        "already_bound": "This Škoda vehicle is already attached to another vehicle.",
-        "history_needs_location": "\"Location including historical data\" needs the Location consent.",
-        "unknown_format": "Unknown file format. Only the English CSV trip export of the MyŠkoda app is supported.",
+        "not_skoda": "This is not a Škoda vehicle.",
+        "already_bound": "This vehicle is already connected.",
+        "history_needs_location": "This also needs \"Coordinates of the parking position\".",
+        "unknown_format": "Unknown file. Only the English CSV export of the MyŠkoda app works.",
         "file_too_large": "The file is too large.",
-        "upload_failed": "The upload failed. Try again."
+        "upload_failed": "Upload failed. Try again."
       },
       "abort": {
-        "hub_not_ready": "The hub is not recording yet. Try again in a moment.",
-        "max_vehicles": "At most two vehicles are supported.",
-        "reconfigure_successful": "The vehicle was updated.",
-        "odometer_mismatch": "The odometer values do not fit this vehicle. Nothing was imported.",
-        "trips_imported": "Import finished: {new} new trips, {duplicate} already imported, {conflict} conflicts.",
-        "upload_unavailable": "File upload is not available in this Home Assistant installation."
+        "hub_not_ready": "Recording has not started yet. Try again in a moment.",
+        "max_vehicles": "No more than two vehicles.",
+        "reconfigure_successful": "Saved.",
+        "odometer_mismatch": "Nothing imported: the odometer does not fit this vehicle.",
+        "trips_imported": "Import finished.\n\nNew trips: {new}\nAlready there: {duplicate}\nConflicts: {conflict}",
+        "upload_unavailable": "Uploading files is not possible here."
       }
     }
   },
   "entity": {
     "sensor": {
       "recording_status": {
-        "name": "Recording status",
+        "name": "Recording",
         "state": {
-          "recording": "Recording",
-          "backup_paused": "Paused for backup",
-          "degraded": "Degraded",
-          "error": "Error"
+          "recording": "Running",
+          "backup_paused": "Backup running",
+          "degraded": "Limited",
+          "error": "Stopped"
         },
         "state_attributes": {
           "last_commit": {
-            "name": "Last commit"
+            "name": "Last saved"
           },
           "action_needed": {
-            "name": "Action needed"
+            "name": "Needs attention"
           }
         }
       },
       "source_status": {
-        "name": "Source status",
+        "name": "Connection",
         "state": {
           "ok": "OK",
-          "stale": "Stale",
+          "stale": "Silent",
           "unavailable": "Unavailable",
-          "unbound": "Unbound"
+          "unbound": "Not found"
         }
       },
       "known_distance": {
-        "name": "Known distance",
+        "name": "Distance",
         "state_attributes": {
           "view": {
             "name": "Evaluation",
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           }
         }
       },
       "known_distance_day": {
-        "name": "Known distance today",
+        "name": "Distance today",
         "state_attributes": {
           "view": {
             "name": "Evaluation",
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
           "period_start": {
-            "name": "Period start"
+            "name": "From"
           },
           "period_end": {
-            "name": "Period end"
+            "name": "To"
           },
           "time_zone": {
             "name": "Time zone"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "uncertain_distance": {
-            "name": "Uncertain distance"
+            "name": "Of this uncertain"
           },
           "uncertain_sections": {
-            "name": "Uncertain sections"
+            "name": "Uncertain trips"
           },
           "imported_distance": {
-            "name": "Imported distance"
+            "name": "Of this imported"
           }
         }
       },
       "known_distance_week": {
-        "name": "Known distance this week",
+        "name": "Distance this week",
         "state_attributes": {
           "view": {
             "name": "Evaluation",
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
           "period_start": {
-            "name": "Period start"
+            "name": "From"
           },
           "period_end": {
-            "name": "Period end"
+            "name": "To"
           },
           "time_zone": {
             "name": "Time zone"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "uncertain_distance": {
-            "name": "Uncertain distance"
+            "name": "Of this uncertain"
           },
           "uncertain_sections": {
-            "name": "Uncertain sections"
+            "name": "Uncertain trips"
           },
           "imported_distance": {
-            "name": "Imported distance"
+            "name": "Of this imported"
           }
         }
       },
       "known_distance_month": {
-        "name": "Known distance this month",
+        "name": "Distance this month",
         "state_attributes": {
           "view": {
             "name": "Evaluation",
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
           "period_start": {
-            "name": "Period start"
+            "name": "From"
           },
           "period_end": {
-            "name": "Period end"
+            "name": "To"
           },
           "time_zone": {
             "name": "Time zone"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "uncertain_distance": {
-            "name": "Uncertain distance"
+            "name": "Of this uncertain"
           },
           "uncertain_sections": {
-            "name": "Uncertain sections"
+            "name": "Uncertain trips"
           },
           "imported_distance": {
-            "name": "Imported distance"
+            "name": "Of this imported"
           }
         }
       },
       "known_distance_year": {
-        "name": "Known distance this year",
+        "name": "Distance this year",
         "state_attributes": {
           "view": {
             "name": "Evaluation",
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
           "period_start": {
-            "name": "Period start"
+            "name": "From"
           },
           "period_end": {
-            "name": "Period end"
+            "name": "To"
           },
           "time_zone": {
             "name": "Time zone"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "uncertain_distance": {
-            "name": "Uncertain distance"
+            "name": "Of this uncertain"
           },
           "uncertain_sections": {
-            "name": "Uncertain sections"
+            "name": "Uncertain trips"
           },
           "imported_distance": {
-            "name": "Imported distance"
+            "name": "Of this imported"
           }
         }
       },
@@ -401,7 +401,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           }
@@ -415,30 +415,30 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
           "period_start": {
-            "name": "Period start"
+            "name": "From"
           },
           "period_end": {
-            "name": "Period end"
+            "name": "To"
           },
           "time_zone": {
             "name": "Time zone"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "uncertain_distance": {
-            "name": "Uncertain distance"
+            "name": "Of this uncertain"
           },
           "uncertain_sections": {
-            "name": "Uncertain sections"
+            "name": "Uncertain trips"
           },
           "imported_distance": {
-            "name": "Imported distance"
+            "name": "Of this imported"
           }
         }
       },
@@ -450,30 +450,30 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
           "period_start": {
-            "name": "Period start"
+            "name": "From"
           },
           "period_end": {
-            "name": "Period end"
+            "name": "To"
           },
           "time_zone": {
             "name": "Time zone"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "uncertain_distance": {
-            "name": "Uncertain distance"
+            "name": "Of this uncertain"
           },
           "uncertain_sections": {
-            "name": "Uncertain sections"
+            "name": "Uncertain trips"
           },
           "imported_distance": {
-            "name": "Imported distance"
+            "name": "Of this imported"
           }
         }
       },
@@ -485,30 +485,30 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
           "period_start": {
-            "name": "Period start"
+            "name": "From"
           },
           "period_end": {
-            "name": "Period end"
+            "name": "To"
           },
           "time_zone": {
             "name": "Time zone"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "uncertain_distance": {
-            "name": "Uncertain distance"
+            "name": "Of this uncertain"
           },
           "uncertain_sections": {
-            "name": "Uncertain sections"
+            "name": "Uncertain trips"
           },
           "imported_distance": {
-            "name": "Imported distance"
+            "name": "Of this imported"
           }
         }
       },
@@ -520,184 +520,184 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
           "period_start": {
-            "name": "Period start"
+            "name": "From"
           },
           "period_end": {
-            "name": "Period end"
+            "name": "To"
           },
           "time_zone": {
             "name": "Time zone"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "uncertain_distance": {
-            "name": "Uncertain distance"
+            "name": "Of this uncertain"
           },
           "uncertain_sections": {
-            "name": "Uncertain sections"
+            "name": "Uncertain trips"
           },
           "imported_distance": {
-            "name": "Imported distance"
+            "name": "Of this imported"
           }
         }
       },
       "detected_sections": {
-        "name": "Detected trips",
+        "name": "Trips",
         "state_attributes": {
           "view": {
             "name": "Evaluation",
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           }
         }
       },
       "detected_sections_day": {
-        "name": "Detected trips today",
+        "name": "Trips today",
         "state_attributes": {
           "view": {
             "name": "Evaluation",
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
           "period_start": {
-            "name": "Period start"
+            "name": "From"
           },
           "period_end": {
-            "name": "Period end"
+            "name": "To"
           },
           "time_zone": {
             "name": "Time zone"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "uncertain_distance": {
-            "name": "Uncertain distance"
+            "name": "Of this uncertain"
           },
           "uncertain_sections": {
-            "name": "Uncertain sections"
+            "name": "Uncertain trips"
           },
           "imported_distance": {
-            "name": "Imported distance"
+            "name": "Of this imported"
           }
         }
       },
       "detected_sections_week": {
-        "name": "Detected trips this week",
+        "name": "Trips this week",
         "state_attributes": {
           "view": {
             "name": "Evaluation",
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
           "period_start": {
-            "name": "Period start"
+            "name": "From"
           },
           "period_end": {
-            "name": "Period end"
+            "name": "To"
           },
           "time_zone": {
             "name": "Time zone"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "uncertain_distance": {
-            "name": "Uncertain distance"
+            "name": "Of this uncertain"
           },
           "uncertain_sections": {
-            "name": "Uncertain sections"
+            "name": "Uncertain trips"
           },
           "imported_distance": {
-            "name": "Imported distance"
+            "name": "Of this imported"
           }
         }
       },
       "detected_sections_month": {
-        "name": "Detected trips this month",
+        "name": "Trips this month",
         "state_attributes": {
           "view": {
             "name": "Evaluation",
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
           "period_start": {
-            "name": "Period start"
+            "name": "From"
           },
           "period_end": {
-            "name": "Period end"
+            "name": "To"
           },
           "time_zone": {
             "name": "Time zone"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "uncertain_distance": {
-            "name": "Uncertain distance"
+            "name": "Of this uncertain"
           },
           "uncertain_sections": {
-            "name": "Uncertain sections"
+            "name": "Uncertain trips"
           },
           "imported_distance": {
-            "name": "Imported distance"
+            "name": "Of this imported"
           }
         }
       },
       "detected_sections_year": {
-        "name": "Detected trips this year",
+        "name": "Trips this year",
         "state_attributes": {
           "view": {
             "name": "Evaluation",
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
           "period_start": {
-            "name": "Period start"
+            "name": "From"
           },
           "period_end": {
-            "name": "Period end"
+            "name": "To"
           },
           "time_zone": {
             "name": "Time zone"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "uncertain_distance": {
-            "name": "Uncertain distance"
+            "name": "Of this uncertain"
           },
           "uncertain_sections": {
-            "name": "Uncertain sections"
+            "name": "Uncertain trips"
           },
           "imported_distance": {
-            "name": "Imported distance"
+            "name": "Of this imported"
           }
         }
       },
@@ -709,7 +709,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           }
@@ -723,7 +723,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -734,32 +734,32 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "energy_coverage": {
-            "name": "Energy coverage"
+            "name": "Share of the distance"
           },
           "estimated_energy": {
-            "name": "Estimated energy"
+            "name": "Also estimated"
           },
           "unexplained_energy": {
-            "name": "Unexplained energy"
+            "name": "Also unexplained"
           },
           "reason": {
             "name": "No value because",
             "state": {
-              "conflict": "Contradicting data",
-              "charging_possible": "Charging possible",
+              "conflict": "Battery level contradictory",
+              "charging_possible": "Maybe charged in between",
               "charge_bridged": "Charge not separable",
-              "below_resolution": "Change too small",
+              "below_resolution": "Battery level hardly changed",
               "no_anchor": "Battery level missing",
-              "end_open": "Charge end unknown"
+              "end_open": "End of charge uncertain"
             }
           }
         }
@@ -772,7 +772,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -783,35 +783,35 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "energy_coverage": {
-            "name": "Energy coverage"
+            "name": "Share of the distance"
           },
           "estimated_energy": {
-            "name": "Estimated energy"
+            "name": "Also estimated"
           },
           "unexplained_energy": {
-            "name": "Unexplained energy"
+            "name": "Also unexplained"
           },
           "reason": {
             "name": "No value because",
             "state": {
-              "conflict": "Contradicting data",
-              "charging_possible": "Charging possible",
+              "conflict": "Battery level contradictory",
+              "charging_possible": "Maybe charged in between",
               "charge_bridged": "Charge not separable",
-              "below_resolution": "Change too small",
+              "below_resolution": "Battery level hardly changed",
               "no_anchor": "Battery level missing",
-              "end_open": "Charge end unknown"
+              "end_open": "End of charge uncertain"
             }
           }
         }
@@ -824,7 +824,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -835,35 +835,35 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "energy_coverage": {
-            "name": "Energy coverage"
+            "name": "Share of the distance"
           },
           "estimated_energy": {
-            "name": "Estimated energy"
+            "name": "Also estimated"
           },
           "unexplained_energy": {
-            "name": "Unexplained energy"
+            "name": "Also unexplained"
           },
           "reason": {
             "name": "No value because",
             "state": {
-              "conflict": "Contradicting data",
-              "charging_possible": "Charging possible",
+              "conflict": "Battery level contradictory",
+              "charging_possible": "Maybe charged in between",
               "charge_bridged": "Charge not separable",
-              "below_resolution": "Change too small",
+              "below_resolution": "Battery level hardly changed",
               "no_anchor": "Battery level missing",
-              "end_open": "Charge end unknown"
+              "end_open": "End of charge uncertain"
             }
           }
         }
@@ -876,7 +876,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -887,35 +887,35 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "energy_coverage": {
-            "name": "Energy coverage"
+            "name": "Share of the distance"
           },
           "estimated_energy": {
-            "name": "Estimated energy"
+            "name": "Also estimated"
           },
           "unexplained_energy": {
-            "name": "Unexplained energy"
+            "name": "Also unexplained"
           },
           "reason": {
             "name": "No value because",
             "state": {
-              "conflict": "Contradicting data",
-              "charging_possible": "Charging possible",
+              "conflict": "Battery level contradictory",
+              "charging_possible": "Maybe charged in between",
               "charge_bridged": "Charge not separable",
-              "below_resolution": "Change too small",
+              "below_resolution": "Battery level hardly changed",
               "no_anchor": "Battery level missing",
-              "end_open": "Charge end unknown"
+              "end_open": "End of charge uncertain"
             }
           }
         }
@@ -928,7 +928,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -939,35 +939,35 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "energy_coverage": {
-            "name": "Energy coverage"
+            "name": "Share of the distance"
           },
           "estimated_energy": {
-            "name": "Estimated energy"
+            "name": "Also estimated"
           },
           "unexplained_energy": {
-            "name": "Unexplained energy"
+            "name": "Also unexplained"
           },
           "reason": {
             "name": "No value because",
             "state": {
-              "conflict": "Contradicting data",
-              "charging_possible": "Charging possible",
+              "conflict": "Battery level contradictory",
+              "charging_possible": "Maybe charged in between",
               "charge_bridged": "Charge not separable",
-              "below_resolution": "Change too small",
+              "below_resolution": "Battery level hardly changed",
               "no_anchor": "Battery level missing",
-              "end_open": "Charge end unknown"
+              "end_open": "End of charge uncertain"
             }
           }
         }
@@ -980,7 +980,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -991,10 +991,10 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
@@ -1018,7 +1018,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1029,16 +1029,16 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "wallbox_lower_bound": {
             "name": "Wallbox at least"
@@ -1059,7 +1059,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1070,16 +1070,16 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "wallbox_lower_bound": {
             "name": "Wallbox at least"
@@ -1100,7 +1100,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1111,16 +1111,16 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "wallbox_lower_bound": {
             "name": "Wallbox at least"
@@ -1141,7 +1141,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1152,16 +1152,16 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "wallbox_lower_bound": {
             "name": "Wallbox at least"
@@ -1182,7 +1182,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1193,16 +1193,16 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "energy_coverage": {
-            "name": "Energy coverage"
+            "name": "Share of the distance"
           }
         }
       },
@@ -1214,7 +1214,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1225,19 +1225,19 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "energy_coverage": {
-            "name": "Energy coverage"
+            "name": "Share of the distance"
           }
         }
       },
@@ -1249,7 +1249,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1260,19 +1260,19 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "energy_coverage": {
-            "name": "Energy coverage"
+            "name": "Share of the distance"
           }
         }
       },
@@ -1284,7 +1284,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1295,19 +1295,19 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "energy_coverage": {
-            "name": "Energy coverage"
+            "name": "Share of the distance"
           }
         }
       },
@@ -1319,7 +1319,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1330,19 +1330,19 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "energy_coverage": {
-            "name": "Energy coverage"
+            "name": "Share of the distance"
           }
         }
       },
@@ -1354,7 +1354,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1365,16 +1365,16 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "time_coverage": {
-            "name": "Time covered"
+            "name": "Share of the time"
           }
         }
       },
@@ -1386,7 +1386,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1397,19 +1397,19 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "time_coverage": {
-            "name": "Time covered"
+            "name": "Share of the time"
           }
         }
       },
@@ -1421,7 +1421,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1432,19 +1432,19 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "time_coverage": {
-            "name": "Time covered"
+            "name": "Share of the time"
           }
         }
       },
@@ -1456,7 +1456,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1467,19 +1467,19 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "time_coverage": {
-            "name": "Time covered"
+            "name": "Share of the time"
           }
         }
       },
@@ -1491,7 +1491,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1502,19 +1502,19 @@
             "name": "At most"
           },
           "assumed_uncharged": {
-            "name": "No charging assumed"
+            "name": "Assumed: not charged"
           },
           "start_unsettled": {
-            "name": "Charge start uncertain"
+            "name": "Battery level at start uncertain"
           },
           "provisional": {
             "name": "Provisional"
           },
           "previous": {
-            "name": "Previous period"
+            "name": "Before"
           },
           "time_coverage": {
-            "name": "Time covered"
+            "name": "Share of the time"
           }
         }
       },
@@ -1526,7 +1526,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1537,7 +1537,7 @@
             "name": "At most"
           },
           "energy_outside_sessions": {
-            "name": "Outside charging sessions"
+            "name": "Between charges"
           }
         }
       },
@@ -1549,21 +1549,21 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
           "uncertainty": {
-            "name": "Uncertainty (±)"
+            "name": "±"
           },
           "intervals": {
-            "name": "Measurements used"
+            "name": "Measurements"
           },
           "start_energy": {
             "name": "Energy per start (kWh)"
           },
           "start_energy_uncertainty": {
-            "name": "Energy per start: uncertainty (±)"
+            "name": "Energy per start ±"
           },
           "start_energy_state": {
             "name": "Energy per start: state",
@@ -1576,7 +1576,7 @@
             "name": "More per °C below 15 °C (kWh)"
           },
           "cold_energy_uncertainty": {
-            "name": "More per °C: uncertainty (±)"
+            "name": "More per °C ±"
           },
           "cold_energy_state": {
             "name": "More per °C: state",
@@ -1605,7 +1605,7 @@
             "name": "Change in %"
           },
           "change_size_uncertainty": {
-            "name": "Change: uncertainty (±)"
+            "name": "Change ±"
           }
         }
       },
@@ -1617,7 +1617,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           },
@@ -1628,7 +1628,7 @@
             "name": "At most"
           },
           "charges": {
-            "name": "Charges used"
+            "name": "Charges"
           },
           "wallbox_energy_full": {
             "name": "From the wallbox for 100 %"
@@ -1639,42 +1639,42 @@
         }
       },
       "assigned_distance": {
-        "name": "Assigned distance",
+        "name": "Distance with driver",
         "state_attributes": {
           "view": {
             "name": "Evaluation",
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           }
         }
       },
       "assigned_distance_month": {
-        "name": "Assigned distance this month",
+        "name": "Distance with driver this month",
         "state_attributes": {
           "view": {
             "name": "Evaluation",
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           }
         }
       },
       "assigned_distance_year": {
-        "name": "Assigned distance this year",
+        "name": "Distance with driver this year",
         "state_attributes": {
           "view": {
             "name": "Evaluation",
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           }
@@ -1688,7 +1688,7 @@
             "state": {
               "current": "Current",
               "outdated": "Outdated",
-              "rebuilding": "Rebuilding",
+              "rebuilding": "Recalculating",
               "failed": "Failed"
             }
           }
@@ -1698,81 +1698,81 @@
   },
   "exceptions": {
     "self_check_failed": {
-      "message": "Self-check failed, nothing is recorded: {failed}"
+      "message": "Self-check failed. Nothing is recorded: {failed}"
     }
   },
   "issues": {
     "writer_error": {
       "title": "Recording stopped",
-      "description": "The recorder stopped writing ({reason}). Nothing is recorded until the cause is fixed. The data set is never overwritten or re-initialized automatically. Check the diagnostics; if the data set is missing or damaged, restore it from a backup or start over with a new data set."
+      "description": "Nothing is recorded at the moment ({reason}). Your data is never overwritten automatically.\n\nCheck the diagnostics. If the database is missing or damaged, restore it from a backup or start over."
     },
     "write_stall": {
-      "title": "Nothing written",
-      "description": "Messages are waiting, but nothing has been written for a while. Messages are buffered as long as the queue allows."
+      "title": "Recording is stuck",
+      "description": "New messages are waiting to be saved. If this goes on, some are lost."
     },
     "storage_low": {
-      "title": "Storage low",
-      "description": "Free storage is low ({free_mib} MiB) or the database reported a storage error. Free up space; old observations are never deleted automatically."
+      "title": "Storage problem",
+      "description": "Free: {free_mib} MiB. Free up space, or check the disk if there is enough. Old data is never deleted automatically."
     },
     "data_loss": {
       "title": "Messages lost",
-      "description": "Messages were discarded or could not be written. The loss is recorded as a gap."
+      "description": "Some messages could not be saved. The gap is marked."
     },
     "backup_consistency": {
-      "title": "Backup consistency not assured",
-      "description": "The recorder could not pause for a backup, or the pause lasted too long. The consistency of the database in that backup is not assured."
+      "title": "Backup possibly unusable",
+      "description": "Recording could not pause properly during the last backup. The database in it may be damaged. Make a new backup."
     },
     "untested_version": {
-      "title": "Untested Home Assistant version",
-      "description": "This Home Assistant version is not in the support matrix of Škoda Analytics. Recording continues because the self-check passed."
+      "title": "Home Assistant version not tested",
+      "description": "Škoda Analytics was not tested with this version. Recording continues; the self-check passed."
     },
     "source_unavailable": {
-      "title": "Vehicle source unavailable",
-      "description": "The core roles of {vehicle} have been missing or unavailable for a while, or the Škoda integration is not loaded. Other roles continue to be recorded."
+      "title": "Vehicle unavailable",
+      "description": "Important values of {vehicle} are missing. Check the Škoda integration."
     },
     "silence": {
-      "title": "No messages from the vehicle",
-      "description": "Home Assistant has not reported the core roles of {vehicle} for longer than expected. This is no proof of a vehicle or recorder failure."
+      "title": "Vehicle silent",
+      "description": "Nothing heard from {vehicle} for longer than usual. This need not be a fault."
     },
     "unknown_roles": {
-      "title": "New vehicle roles",
-      "description": "The Škoda integration provides roles for {vehicle} that the role table does not know: {roles}. They are not recorded until a new release includes them."
+      "title": "New vehicle values",
+      "description": "{vehicle} delivers new values: {roles}. They are not recorded until a later version supports them."
     },
     "unclear_binding": {
-      "title": "Unclear binding",
-      "description": "Some entities of {vehicle} could not be bound clearly and are suspended: {entities}. Other roles continue to be recorded."
+      "title": "Vehicle values not clear",
+      "description": "These entities of {vehicle} are not recorded because they are not clear: {entities}."
     },
     "vanished_roles": {
-      "title": "Roles vanished",
-      "description": "Bound roles of {vehicle} are no longer provided: {roles}."
+      "title": "Vehicle values missing",
+      "description": "{vehicle} no longer delivers: {roles}."
     },
     "unknown_attributes": {
-      "title": "New attributes",
-      "description": "Roles of {vehicle} report attributes that are not on the allowlist (names and types only): {attributes}. They are not stored."
+      "title": "New details",
+      "description": "{vehicle} delivers new attributes: {attributes}. They are not stored."
     },
     "implausible_soc": {
-      "title": "Implausible state of charge",
-      "description": "{vehicle} reported a state of charge outside 0–100 %. The raw value is stored unchanged."
+      "title": "Battery level implausible",
+      "description": "{vehicle} reported a battery level outside 0–100 %."
     },
     "odometer_decrease": {
-      "title": "Odometer went backwards",
-      "description": "The mileage of {vehicle} decreased. The raw value is stored unchanged."
+      "title": "Odometer went back",
+      "description": "The odometer of {vehicle} went back."
     },
     "counter_reset": {
       "title": "Wallbox counter reset",
-      "description": "The wallbox energy counter decreased. The raw value is stored; evaluations treat it as a new meter epoch."
+      "description": "The energy counter of the wallbox went back. It is treated as a new meter from now on."
     },
     "wallbox_unavailable": {
       "title": "Wallbox unavailable",
-      "description": "The wallbox has been offline, or its energy counter missing or unavailable, for a while. Vehicle roles are not affected."
+      "description": "The wallbox is offline or its energy counter is missing. The vehicle is still recorded."
     },
     "context_unavailable": {
-      "title": "Context source unavailable",
-      "description": "Selected context sources are gone, disabled or no longer suitable: {roles}. Check the hub options."
+      "title": "Temperature or wallbox missing",
+      "description": "No longer usable: {roles}. Check \"Temperature and wallbox\" in the settings of the integration."
     },
     "evaluation_failed": {
-      "title": "Evaluation failing",
-      "description": "The evaluation of trips and charging has failed several times in a row ({reason}). Recording is not affected and the sensors keep the last published values. The evaluation retries on its own; this message disappears with the next successful run. If it stays, check the diagnostics."
+      "title": "Evaluation failed",
+      "description": "Trips and charges are not up to date ({reason}). Recording continues, and the evaluation keeps trying. If this message stays, check the diagnostics."
     },
     "capacity_missing": {
       "title": "Battery capacity missing",
@@ -1784,13 +1784,13 @@
     "menu": "Open menu",
     "areas": "Areas",
     "vehicle_label": "Vehicle",
-    "loading": "Reading data",
-    "no_vehicle": "No vehicle set up",
+    "loading": "Loading",
+    "no_vehicle": "No vehicle",
     "no_data": "No data",
-    "new_version": "New version installed",
-    "reload": "Refresh page",
+    "new_version": "New version",
+    "reload": "Reload",
     "retry": "Retry",
-    "load_more": "Show more",
+    "load_more": "More",
     "details": "Details",
     "last_trip": "Last trip",
     "recording_title": "Recording",
@@ -1805,7 +1805,7 @@
       "charges": "Charging",
       "vehicle": "Vehicle",
       "entries": "Entries",
-      "quality": "Data quality"
+      "quality": "Status"
     },
     "granularity": {
       "week": "Week",
@@ -1829,11 +1829,11 @@
       "unknown": "Unknown"
     },
     "tile": {
-      "known": "Known distance",
+      "known": "Distance",
       "before": "Before: {distance}",
       "before_none": "Before: no data",
-      "unexplained": "Unexplained distance",
-      "unassigned": "Not assigned to a trip",
+      "unexplained": "Unexplained",
+      "unassigned": "In no trip",
       "all_assigned": "All assigned",
       "trips": "Trips",
       "average": "Ø {distance}",
@@ -1851,8 +1851,8 @@
       "distance": "Distance"
     },
     "other_unit": {
-      "one": "{count} entry in another unit left out",
-      "other": "{count} entries in another unit left out"
+      "one": "{count} entry in another unit missing",
+      "other": "{count} entries in another unit missing"
     },
     "legend": {
       "trip": "Trip",
@@ -1876,8 +1876,8 @@
       "power": "Max. power"
     },
     "class": {
-      "combined_segment": "Several trips possible",
-      "unallocated": "Unexplained distance"
+      "combined_segment": "Maybe several trips",
+      "unallocated": "Unexplained"
     },
     "state": {
       "open": "in progress",
@@ -1887,7 +1887,7 @@
     },
     "source": {
       "own": "Recording",
-      "ha_history": "Home Assistant history",
+      "ha_history": "Home Assistant",
       "myskoda": "MyŠkoda"
     },
     "basis": {
@@ -1899,15 +1899,15 @@
       "open": "uncertain"
     },
     "mark": {
-      "coverage_gap": "Recording gap",
+      "coverage_gap": "Data gap",
       "reconstructed": "From history",
       "contains_stops": "With stops",
-      "charging_conflict": "Driving and charging at once",
+      "charging_conflict": "Charging while driving",
       "interrupted": "Interrupted",
       "mixed_type": "AC and DC"
     },
     "kind": {
-      "hidden": "Derived from battery level",
+      "hidden": "From battery level",
       "imported_public": "Imported"
     },
     "site": {
@@ -1925,12 +1925,12 @@
     },
     "recording": {
       "recording": "Recording",
-      "backup_paused": "Paused for backup",
+      "backup_paused": "Backup running",
       "degraded": "Recording limited",
       "error": "Recording stopped"
     },
     "vehicle": {
-      "ok": "Vehicle reports",
+      "ok": "Vehicle connected",
       "stale": "Vehicle silent",
       "unavailable": "Vehicle unavailable",
       "unbound": "Vehicle not found"
@@ -1943,7 +1943,7 @@
     "view": {
       "current": "Evaluation current",
       "outdated": "Evaluation outdated",
-      "rebuilding": "Evaluation being rebuilt",
+      "rebuilding": "Recalculating",
       "failed": "Evaluation failed"
     },
     "quality": {
@@ -1951,15 +1951,15 @@
       "last_report": "Last report: {time}",
       "published": "Updated: {time}",
       "findings": "Findings",
-      "none": "No findings",
+      "none": "Nothing unusual",
       "wallbox": "Wallbox",
-      "comparison": "Comparison with MyŠkoda",
+      "comparison": "Check against MyŠkoda",
       "last_import": "Import: {date}",
       "no_import": "No import",
-      "no_rates": "No comparison yet",
-      "assumed": "No charging assumed, share of the distance with energy",
+      "no_rates": "Not checked yet",
+      "assumed": "Distance assumed without charging",
       "conflicts": "Contradicting battery levels",
-      "source_conflicts": "Contradictions between battery and wallbox",
+      "source_conflicts": "Contradictions battery/wallbox",
       "unassigned": "Wallbox energy without vehicle",
       "outside": "Wallbox energy between charges",
       "all_data": "All data"
@@ -1988,15 +1988,15 @@
       "end_inside": "Arrival correct"
     },
     "error": {
-      "paused": "Paused for backup",
+      "paused": "Backup running",
       "no_writer": "Recording stopped",
       "not_loaded": "Integration not running",
       "timeout": "Takes too long",
       "unauthorized": "Administrators only",
-      "unknown": "No data received"
+      "unknown": "No answer"
     },
     "range": {
-      "between": "between {lo} and {hi}",
+      "between": "{lo} to {hi}",
       "at_least": "at least {value}",
       "at_most": "at most {value}"
     },
@@ -2004,17 +2004,17 @@
       "title": "Energy",
       "consumption": "Consumption",
       "driving": "Driving energy",
-      "charging": "Energy into battery",
+      "charging": "Into battery",
       "standby": "Standby consumption",
       "before": "Before: {value}",
       "of_distance": "for {share} of the distance",
       "of_parking": "for {share} of the parked time",
-      "plus_estimated": "Other trips: approx. {value} estimated",
-      "plus_unexplained": "Unexplained: {value}",
+      "plus_estimated": "+ approx. {value} estimated",
+      "plus_unexplained": "+ {value} unexplained",
       "at_wallbox": "Wallbox in total: {value}",
       "charges_without": {
-        "one": "{count} charge without a value",
-        "other": "{count} charges without a value"
+        "one": "{count} charge without value",
+        "other": "{count} charges without value"
       },
       "estimated": "approx. {value} estimated",
       "unknown": "Energy unknown",
@@ -2022,19 +2022,19 @@
       "usual": "Usual",
       "origin": "Based on",
       "notes": "Notes on energy",
-      "wallbox": "Energy from wallbox",
+      "wallbox": "From wallbox",
       "efficiency": "Charging efficiency",
-      "where": "Vehicle settings of the integration",
-      "too_short": "Too little distance with energy"
+      "where": "See vehicle settings",
+      "too_short": "Too little distance"
     },
     "energy_state": {
       "capacity_missing": "Battery capacity missing",
-      "unavailable": "No energy values at the moment"
+      "unavailable": "No energy values right now"
     },
     "energy_method": {
       "window": "Battery level before and after",
       "allocated": "Share of several trips",
-      "estimate": "Other trips"
+      "estimate": "From other trips"
     },
     "energy_source": {
       "soc": "Battery level",
@@ -2046,8 +2046,8 @@
       "receipt": "Receipt"
     },
     "energy_reason": {
-      "conflict": "Battery levels contradict each other",
-      "charging_possible": "Possibly charged in between",
+      "conflict": "Battery level contradictory",
+      "charging_possible": "Maybe charged in between",
       "charge_bridged": "Charge not separable",
       "below_resolution": "Battery level hardly changed",
       "no_anchor": "Battery level missing",
@@ -2057,24 +2057,24 @@
     },
     "energy_flag": {
       "provisional": "Energy provisional",
-      "assumed_uncharged": "Assumed: not charged in between",
-      "charge_bridged": "Contains a charge",
-      "start_unsettled": "Battery level uncertain at the start of charging",
+      "assumed_uncharged": "Assumed: not charged",
+      "charge_bridged": "Includes a charge",
+      "start_unsettled": "Battery level at start uncertain",
       "near_full": "Battery almost full",
-      "implausible": "Consumption hardly plausible",
-      "wallbox_candidate": "Wallbox charge possible",
-      "source_conflict": "Battery and wallbox contradict each other",
-      "meter_conflict": "Wallbox counters contradict each other",
+      "implausible": "Consumption implausible",
+      "wallbox_candidate": "Maybe at the wallbox",
+      "source_conflict": "Battery contradicts wallbox",
+      "meter_conflict": "Wallbox counters contradictory",
       "power_conflict": "Charging power does not match"
     },
     "model": {
       "base": "Base consumption",
-      "without_start": "Without the energy per start",
+      "without_start": "Without start energy",
       "start": "Energy per start",
-      "at_limit": "at {limit} or warmer",
+      "at_limit": "from {limit}",
       "below": "Below {limit}: {text}",
       "colder": "+ {value} per 10 °C colder",
-      "probably": "probably between {lo} and {hi}",
+      "probably": "probably {lo} to {hi}",
       "as_of": "As of {date}",
       "not_known": "Not known yet",
       "measurements": {
@@ -2087,8 +2087,8 @@
         "other": "{count} charges"
       },
       "charges_of": "{count} of {needed} charges",
-      "with_capacity": "With {capacity} usable capacity",
-      "wallbox_full": "From the wallbox for 100%: {value}",
+      "with_capacity": "With {capacity} usable",
+      "wallbox_full": "For 100%: {value} from the wallbox",
       "check_capacity": "Check battery capacity",
       "capacity": "Usable battery capacity",
       "temperature_missing": "Too few trips with outdoor temperature",
@@ -2097,15 +2097,15 @@
       "less": "Lower consumption since {date}",
       "detected": "Detected on {date}",
       "size_unknown": "Size not known yet",
-      "no_change": "No change found",
-      "no_further_change": "No further change found",
+      "no_change": "No change",
+      "no_further_change": "No further change",
       "not_examined": "Currently not checked",
       "usual": "Usual consumption",
-      "usual_sub": "kWh/100 km by outdoor temperature and distance",
+      "usual_sub": "kWh/100 km by temperature and distance",
       "temperature": "Outdoor temperature",
       "usual_chart": "Line chart of the usual consumption",
       "history": "Base consumption over time",
-      "history_sub": "As of the 1st, from up to 12 months before",
+      "history_sub": "Monthly, from up to 12 months",
       "history_chart": "Chart of the base consumption per month"
     },
     "restart": "Restart Home Assistant",
@@ -2115,26 +2115,26 @@
       "none": "None",
       "several": "Several drivers",
       "add_driver": "Add driver",
-      "wider": "Entered for the whole trip",
+      "wider": "For the whole trip",
       "all_trips": "All trips",
       "without": "Without driver",
       "hidden_trips": "Hidden trips",
       "hidden_rows": "{count} hidden · {distance}",
       "listed": "{listed} of {distance}",
       "hide": "Hide",
-      "show": "Show again",
+      "show": "Show",
       "hidden": "Hidden",
       "note": "Note",
       "split": "Split",
       "first": "First part",
       "second": "Second part",
-      "stop": "Time of the stop (optional)",
-      "parts": "Parts of one trip",
-      "join": "Join with the part before",
-      "enter_trip": "Enter trip",
-      "before": "Unexplained before it",
+      "stop": "Stop at (optional)",
+      "parts": "Split trip",
+      "join": "Join with previous",
+      "enter_trip": "Add trip",
+      "before": "Unexplained before",
       "possible": "Possible: {lo} to {hi}",
-      "by_hand": "Entered by hand",
+      "by_hand": "Added by hand",
       "remove": "Remove",
       "change": "Change",
       "removed": "removed",
@@ -2143,7 +2143,7 @@
       "selected": "{count} selected",
       "selected_of": "{count} of {all} selected",
       "with_driver": "{count} with driver",
-      "changed_count": "{count} changed in the meantime",
+      "changed_count": "{count} changed meanwhile",
       "all_without": "All without driver",
       "select_all": "Select all",
       "save": "Save",
@@ -2156,12 +2156,12 @@
       "undo": "Undo",
       "redo": "Redo",
       "unclear": "Not confirmed",
-      "changed": "Changed in the meantime",
+      "changed": "Changed meanwhile",
       "anyway": "Save anyway",
       "not_saved": "Not saved",
       "first_save": "Save or cancel first",
       "check": "Changed, please check",
-      "gone": "No longer available",
+      "gone": "No longer there",
       "number": "Enter a number",
       "whole": "Enter a whole number",
       "gap": "Time does not exist",
@@ -2169,19 +2169,19 @@
       "name": "Name",
       "name_missing": "Enter a name",
       "receipt": "Receipt",
-      "delivered": "Delivered energy",
-      "all_receipts": "All receipts together",
+      "delivered": "Energy on receipt",
+      "all_receipts": "Sum of all receipts",
       "remove_receipt": "Remove receipt",
       "wallbox_session": "Wallbox session",
       "by_hand_linked": "Linked by hand",
       "link_to": "To {charge}",
       "other_vehicle": "Other vehicle",
       "automatic": "Automatic",
-      "sessions": "Wallbox without charge",
-      "look": "Needs a look",
+      "sessions": "Unlinked wallbox sessions",
+      "look": "Please check",
       "no_trip": "No matching trip",
       "no_charge": "No matching charge",
-      "recorded": "Trip was recorded",
+      "recorded": "Now recorded",
       "drivers": "Drivers",
       "inactive": "inactive",
       "rename": "Rename",
@@ -2198,15 +2198,15 @@
       "event": "Event",
       "add_event": "Add event",
       "when": "Date and time",
-      "tyres": "Then enter every tyre change. Base consumption unknown for 1 to 2 months"
+      "tyres": "Enter every tyre change from now on. No base consumption for 1 to 2 months"
     },
     "entry_kind": {
       "assign": "Driver",
       "hide": "Hidden",
-      "restore": "Shown again",
+      "restore": "Shown",
       "note": "Note",
       "split": "Split",
-      "manual_trip": "Entered by hand",
+      "manual_trip": "Added by hand",
       "remove_split": "Joined",
       "remove_manual_trip": "Trip removed",
       "receipt": "Receipt",
@@ -2217,15 +2217,15 @@
       "undo": "Undone"
     },
     "entry_error": {
-      "name_taken": "Name already used",
-      "driver_inactive": "Driver is inactive",
+      "name_taken": "Name taken",
+      "driver_inactive": "Driver inactive",
       "not_allowed": "Not possible",
-      "outside": "Outside the possible range",
+      "outside": "Out of range",
       "overlap": "Overlaps another entry"
     },
     "receipt": {
       "conflict": "Contradicts the battery level",
-      "not_counted": "Recorded charges used",
+      "not_counted": "Recorded charges count",
       "several": "Several for one charge"
     },
     "marker": {

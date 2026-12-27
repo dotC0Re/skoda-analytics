@@ -14,16 +14,16 @@ blueprint:
     min_version: 2026.12.0
   input:
     recording_status:
-      name: Recording status
-      description: The `Recording status` sensor of the Škoda Analytics hub.
+      name: Recording
+      description: The sensor `Recording` of the Škoda Analytics hub.
       selector:
         entity:
           filter:
             - integration: skoda_analytics
               domain: sensor
     source_statuses:
-      name: Vehicle statuses
-      description: The `Source status` sensors of the vehicles (optional).
+      name: Vehicles
+      description: The sensors `Connection` of the vehicles (optional).
       default: []
       selector:
         entity:

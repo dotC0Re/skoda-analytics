@@ -48,9 +48,9 @@ test("a range in words, compared after rounding", async () => {
     [q(1, null, null), "", ""],
     [q(1, 0, null), "at least 0.0 kWh", "mindestens 0,0 kWh"],
     [q(null, null, 2), "at most 2.0 kWh", "höchstens 2,0 kWh"],
-    [q(41.3, 40.1, 43.2), "between 40.1 and 43.2 kWh", "zwischen 40,1 und 43,2 kWh"],
-    [q(null, -0.25, 0.9), "between -0.3 and 0.9 kWh", "zwischen -0,3 und 0,9 kWh"],
-    [q(null, -0.04, 0.9), "between 0.0 and 0.9 kWh", "zwischen 0,0 und 0,9 kWh"],
+    [q(41.3, 40.1, 43.2), "40.1 to 43.2 kWh", "40,1 bis 43,2 kWh"],
+    [q(null, -0.25, 0.9), "-0.3 to 0.9 kWh", "-0,3 bis 0,9 kWh"],
+    [q(null, -0.04, 0.9), "0.0 to 0.9 kWh", "0,0 bis 0,9 kWh"],
     [q(2, 2.01, 2.04), "", ""], // as written equal to the value
     [q(2, 2.11, 2.14), "2.1 kWh", "2,1 kWh"],
     [q(null, 2, 2), "2.0 kWh", "2,0 kWh"],
@@ -74,7 +74,7 @@ test("a value that the page does not know is shown by its key", async () => {
   delete globalThis.missingTexts;
 });
 
-const TILES = ["Consumption", "Driving energy", "Energy into battery", "Standby consumption"];
+const TILES = ["Consumption", "Driving energy", "Into battery", "Standby consumption"];
 
 /** Title, value and lines of the four tiles, and the marks below them. */
 function tiles(c, current, previous = null) {
@@ -93,16 +93,16 @@ test("the tiles of a period: these lines, in this order, and no others", async (
   const c = await context();
   const { month, estimated, parked, short, steady, nothing } = ENERGY.periods;
   assert.deepEqual(tiles(c, month, estimated), [
-    ["17.1 kWh/100 km", "between 13.6 and 21.9", "for 93% of the distance", "Before: 20.5"],
-    ["26.5 kWh", "between 21.1 and 33.9 kWh", "for 93% of the distance", "Unexplained: 1.9 kWh"],
-    ["10.8 kWh", "between 10.0 and 11.6 kWh", "1 charge without a value", "Wallbox in total: 12.4 kWh"],
-    ["0.1 kWh", "between 0.0 and 0.5 kWh", "for 84% of the parked time"],
+    ["17.1 kWh/100 km", "13.6 to 21.9", "for 93% of the distance", "Before: 20.5"],
+    ["26.5 kWh", "21.1 to 33.9 kWh", "for 93% of the distance", "+ 1.9 kWh unexplained"],
+    ["10.8 kWh", "10.0 to 11.6 kWh", "1 charge without value", "Wallbox in total: 12.4 kWh"],
+    ["0.1 kWh", "0.0 to 0.5 kWh", "for 84% of the parked time"],
     ["Energy provisional"],
   ]);
   assert.deepEqual(tiles(c, estimated, nothing).slice(0, 3), [
-    ["20.5 kWh/100 km", "between 19.7 and 22.2", "for 95% of the distance", "Before: no data"],
-    ["37.0 kWh", "between 35.4 and 40.0 kWh", "for 95% of the distance", "Other trips: approx. 2.3 kWh estimated"],
-    ["–", "1 charge without a value"],
+    ["20.5 kWh/100 km", "19.7 to 22.2", "for 95% of the distance", "Before: no data"],
+    ["37.0 kWh", "35.4 to 40.0 kWh", "for 95% of the distance", "+ approx. 2.3 kWh estimated"],
+    ["–", "1 charge without value"],
   ]);
   // no trips: 0 is a value, and the distance is not "too short"
   assert.deepEqual(tiles(c, parked), [
@@ -111,26 +111,26 @@ test("the tiles of a period: these lines, in this order, and no others", async (
   // one of two sessions with an unknown energy; more than one charge
   const partly = { ...ENERGY.periods.partly, charging: nothing.charging, charges_without_energy: 2 };
   assert.deepEqual(tiles(c, partly)[2], [
-    "–", "2 charges without a value", "Wallbox in total: at least 12.4 kWh",
+    "–", "2 charges without value", "Wallbox in total: at least 12.4 kWh",
   ]);
   // values, but less than 20 km
   assert.deepEqual(tiles(c, short).slice(0, 2), [
-    ["–", "Too little distance with energy", "Before: no data"],
-    ["2.3 kWh", "between 1.5 and 4.6 kWh", "for 100% of the distance"],
+    ["–", "Too little distance", "Before: no data"],
+    ["2.3 kWh", "1.5 to 4.6 kWh", "for 100% of the distance"],
   ]);
   // no sum: reason, no share; the estimate then covers all trips
   assert.deepEqual(tiles(c, { ...steady, estimated: 1.21 }).slice(0, 2), [
     ["–", "Before: no data"],
-    ["–", "between 0.0 and 3.1 kWh", "Battery level hardly changed", "approx. 1.2 kWh estimated"],
+    ["–", "0.0 to 3.1 kWh", "Battery level hardly changed", "approx. 1.2 kWh estimated"],
   ]);
   // without a value the bounds, the unexplained energy and the marks stay
   const standby = { value: null, lo: 0, hi: 0.3 };
   const found = tiles(c, { ...steady, unexplained: 1.5, standby });
-  assert.equal(found[1].at(-1), "Unexplained: 1.5 kWh");
-  assert.deepEqual(found.slice(3), [["–", "between 0.0 and 0.3 kWh"], ["Energy provisional"]]);
+  assert.equal(found[1].at(-1), "+ 1.5 kWh unexplained");
+  assert.deepEqual(found.slice(3), [["–", "0.0 to 0.3 kWh"], ["Energy provisional"]]);
   const { driving } = steady;
   assert.deepEqual(tiles(c, { ...nothing, driving, reason: "conflict" })[1], [
-    "–", "between 0.0 and 3.1 kWh", "Battery levels contradict each other",
+    "–", "0.0 to 3.1 kWh", "Battery level contradictory",
   ]);
   assert.deepEqual(tiles(c, nothing), [
     ["–", "Before: no data"], ["–", "No data"], ["–", "No data"], ["–", "No data"], [],
@@ -138,11 +138,11 @@ test("the tiles of a period: these lines, in this order, and no others", async (
   // sums that would read 0.0 have no line; every flag of a period is a mark
   const flags = ["provisional", "assumed_uncharged", "start_unsettled"];
   const last = tiles(c, { ...month, estimated: 0.04, unexplained: -0.04, flags });
-  assert.deepEqual(last[1].slice(1), ["between 21.1 and 33.9 kWh", "for 93% of the distance"]);
+  assert.deepEqual(last[1].slice(1), ["21.1 to 33.9 kWh", "for 93% of the distance"]);
   assert.deepEqual(last[4], [
     "Energy provisional",
-    "Assumed: not charged in between",
-    "Battery level uncertain at the start of charging",
+    "Assumed: not charged",
+    "Battery level at start uncertain",
   ]);
 });
 
@@ -157,36 +157,36 @@ test("every kind of trip", async () => {
   const NONE = undefined;
   for (const [name, changes, closed, ...lines] of [
     ["window", {}, "approx. 3.1 kWh · 15.4 kWh/100 km", "approx. 3.1 kWh",
-      "between 2.3 and 3.9 kWh", "15.4 kWh/100 km", "Battery level before and after", NONE],
+      "2.3 to 3.9 kWh", "15.4 kWh/100 km", "Battery level before and after", NONE],
     ["allocated", {}, "approx. 4.2 kWh · 14.1 kWh/100 km", "approx. 4.2 kWh",
-      "between 3.9 and 6.9 kWh", "14.1 kWh/100 km", "Share of several trips", "Energy provisional"],
+      "3.9 to 6.9 kWh", "14.1 kWh/100 km", "Share of several trips", "Energy provisional"],
     ["assumed", {}, "approx. 2.7 kWh · 13.4 kWh/100 km", "approx. 2.7 kWh",
-      "between 1.5 and 3.1 kWh", "13.4 kWh/100 km", "Share of several trips",
-      "Energy provisional, Assumed: not charged in between"],
+      "1.5 to 3.1 kWh", "13.4 kWh/100 km", "Share of several trips",
+      "Energy provisional, Assumed: not charged"],
     ["estimate", {}, "approx. 1.1 kWh estimated",
       "approx. 1.1 kWh estimated · Battery level hardly changed",
-      "between 0.0 and 1.5 kWh", NONE, "Other trips", NONE],
+      "0.0 to 1.5 kWh", NONE, "From other trips", NONE],
     ["replaced", {}, "approx. 2.3 kWh estimated",
       "approx. 2.3 kWh estimated · Charge not separable",
-      "at least -1.0 kWh", NONE, "Other trips", "Contains a charge"],
-    ["conflict", {}, "Energy unknown", "Unknown · Battery levels contradict each other",
+      "at least -1.0 kWh", NONE, "From other trips", "Includes a charge"],
+    ["conflict", {}, "Energy unknown", "Unknown · Battery level contradictory",
       NONE, NONE, NONE, "Energy provisional"],
-    ["possible", {}, "Energy unknown", "Unknown · Possibly charged in between",
+    ["possible", {}, "Energy unknown", "Unknown · Maybe charged in between",
       "at least 0.7 kWh", NONE, NONE, NONE],
     // still running: that is the reason, with and without an estimate
     ["nothing", { state: "open" }, "Energy unknown", "Unknown · in progress",
-      "between -2.0 and 15.0 kWh", NONE, NONE, "Energy provisional"],
+      "-2.0 to 15.0 kWh", NONE, NONE, "Energy provisional"],
     ["estimate", { state: "open" }, "approx. 1.1 kWh estimated",
       "approx. 1.1 kWh estimated · in progress",
-      "between 0.0 and 1.5 kWh", NONE, "Other trips", NONE],
+      "0.0 to 1.5 kWh", NONE, "From other trips", NONE],
     ["surrounding", {}, "Energy unknown", "Unknown · Charge not separable",
-      "between 16.2 and 23.1 kWh", NONE, NONE,
-      "Contains a charge, Battery level uncertain at the start of charging"],
+      "16.2 to 23.1 kWh", NONE, NONE,
+      "Includes a charge, Battery level at start uncertain"],
     ["after_full", {}, "approx. 3.1 kWh · 15.4 kWh/100 km", "approx. 3.1 kWh",
-      "between 2.3 and 5.0 kWh", "15.4 kWh/100 km", "Battery level before and after",
+      "2.3 to 5.0 kWh", "15.4 kWh/100 km", "Battery level before and after",
       "Energy provisional, Battery almost full"],
     ["unexplained", { class: "unallocated" }, "approx. 3.1 kWh", "approx. 3.1 kWh",
-      "between 2.3 and 3.9 kWh", NONE, "Share of several trips", "Energy provisional"],
+      "2.3 to 3.9 kWh", NONE, "Share of several trips", "Energy provisional"],
   ]) {
     const trip = { ...TRIP, ...changes, energy: ENERGY.trips[name] };
     assert.deepEqual(texts(area(c, trips, trip).all("e")), [closed], name);
@@ -200,8 +200,8 @@ test("every kind of trip", async () => {
   assert.equal(opened(c, trips, { ...TRIP, energy: zero }).Energy, "approx. 0.0 kWh");
   // only a hardly plausible consumption is a mark of the closed row
   for (const [name, wanted] of [
-    ["implausible", ["Consumption hardly plausible"]], ["assumed", []], ["replaced", []],
-    ["allocated", ["Consumption hardly plausible"]],
+    ["implausible", ["Consumption implausible"]], ["assumed", []], ["replaced", []],
+    ["allocated", ["Consumption implausible"]],
   ]) {
     const energy = { ...ENERGY.trips[name] };
     if (name === "allocated") energy.flags = ["implausible"]; // with any method
@@ -211,7 +211,7 @@ test("every kind of trip", async () => {
 });
 
 const FROM_CHARGE = [
-  "Energy into battery", "Possible", "Based on", "Energy from wallbox",
+  "Into battery", "Possible", "Based on", "From wallbox",
   "Charging efficiency", "Notes on energy",
 ];
 
@@ -220,31 +220,31 @@ test("every kind of charge", async () => {
   const c = await context();
   const NONE = undefined;
   for (const [name, changes, closed, ...lines] of [
-    ["wallbox", {}, "approx. 10.8 kWh", "approx. 10.8 kWh", "between 10.0 and 11.6 kWh",
-      "Battery level and wallbox", "12.4 kWh", "between 81% and 93%", NONE],
-    ["elsewhere", {}, "approx. 10.8 kWh", "approx. 10.8 kWh", "between 10.0 and 11.6 kWh",
+    ["wallbox", {}, "approx. 10.8 kWh", "approx. 10.8 kWh", "10.0 to 11.6 kWh",
+      "Battery level and wallbox", "12.4 kWh", "81% to 93%", NONE],
+    ["elsewhere", {}, "approx. 10.8 kWh", "approx. 10.8 kWh", "10.0 to 11.6 kWh",
       "Battery level", NONE, NONE, NONE],
-    ["contradiction", {}, "approx. 10.8 kWh", "approx. 10.8 kWh", "between 10.0 and 11.6 kWh",
-      "Battery level", "20.0 kWh", "between 50% and 58%", "Battery and wallbox contradict each other"],
+    ["contradiction", {}, "approx. 10.8 kWh", "approx. 10.8 kWh", "10.0 to 11.6 kWh",
+      "Battery level", "20.0 kWh", "50% to 58%", "Battery contradicts wallbox"],
     ["hidden", { kind: "hidden" }, "Energy unknown", "Unknown · Charge not observed",
-      "at least 6.9 kWh", "Battery level", NONE, NONE, "Wallbox charge possible"],
+      "at least 6.9 kWh", "Battery level", NONE, NONE, "Maybe at the wallbox"],
     ["public", { kind: "imported_public" }, "Energy unknown", "Unknown · Only the gain is known",
-      "between 21.6 and 24.6 kWh", "Battery level", NONE, NONE, NONE],
+      "21.6 to 24.6 kWh", "Battery level", NONE, NONE, NONE],
     ["covered", { kind: "imported_public" }, "Energy unknown", "Unknown · Battery level missing",
       NONE, NONE, NONE, NONE, NONE],
-    // "Contains a charge" would be wrong for a charge
+    // "Includes a charge" would be wrong for a charge
     ["inside", {}, "Energy unknown", "Unknown · Charge not separable",
-      "between 9.2 and 14.6 kWh", "Battery level", NONE, NONE,
-      "Battery level uncertain at the start of charging, Charging power does not match"],
+      "9.2 to 14.6 kWh", "Battery level", NONE, NONE,
+      "Battery level at start uncertain, Charging power does not match"],
     ["wallbox_only", {}, "Energy unknown", "Unknown · Battery level missing",
-      "between 9.9 and 12.3 kWh", "Wallbox", "between 12.4 and 12.6 kWh", NONE,
-      "Wallbox counters contradict each other"],
-    ["full", {}, "approx. 10.8 kWh", "approx. 10.8 kWh", "between 10.0 and 11.2 kWh",
+      "9.9 to 12.3 kWh", "Wallbox", "12.4 to 12.6 kWh", NONE,
+      "Wallbox counters contradictory"],
+    ["full", {}, "approx. 10.8 kWh", "approx. 10.8 kWh", "10.0 to 11.2 kWh",
       "Battery level", NONE, NONE, "Battery almost full"],
     ["open_end", {}, "Energy unknown", "Unknown · End of charge uncertain",
-      "between 9.2 and 10.9 kWh", "Battery level", NONE, NONE, NONE],
+      "9.2 to 10.9 kWh", "Battery level", NONE, NONE, NONE],
     ["open_end", { state: "open" }, "Energy unknown", "Unknown · in progress",
-      "between 9.2 and 10.9 kWh", "Battery level", NONE, NONE, NONE],
+      "9.2 to 10.9 kWh", "Battery level", NONE, NONE, NONE],
   ]) {
     const charge = { ...CHARGE, ...changes, energy: ENERGY.charges[name] };
     const shown = area(c, charges, charge).all("row")[0].text;
@@ -258,8 +258,8 @@ test("without energy every area names the state and keeps the rest", async () =>
   // LOG-12.7, LOG-12.8 and LOG-13.6
   const c = await context();
   for (const [energy, name, where] of [
-    ["capacity_missing", "Battery capacity missing", "Vehicle settings of the integration"],
-    ["unavailable", "No energy values at the moment", ""],
+    ["capacity_missing", "Battery capacity missing", "See vehicle settings"],
+    ["unavailable", "No energy values right now", ""],
   ]) {
     const page = await new Backend({ energy }).call({ type: "x/overview", granularity: "month" });
     const at = { ...c, pages: [page], period: page.period };
@@ -285,7 +285,7 @@ test("without energy every area names the state and keeps the rest", async () =>
   assert.ok(line.includes("kWh") && plain(found.text).includes(`${line} · Battery`));
   page.last_trip.energy = ENERGY.trips.implausible;
   const odd = root(overview({ ...c, pages: [page], period: page.period }));
-  assert.ok(plain(odd.text).includes("kWh/100 km · Consumption hardly plausible · Battery"));
+  assert.ok(plain(odd.text).includes("kWh/100 km · Consumption implausible · Battery"));
   const ready = area(c, trips, { ...TRIP, energy: ENERGY.trips.window });
   assert.equal(ready.all("state").length, 0);
   // the note about another unit belongs to the distances above the energy
@@ -298,9 +298,9 @@ test("the card of the data quality", async () => {
   // LOG-15.1 to LOG-15.4
   const c = await context();
   const NAMES = [
-    "No charging assumed, share of the distance with energy",
+    "Distance assumed without charging",
     "Contradicting battery levels",
-    "Contradictions between battery and wallbox",
+    "Contradictions battery/wallbox",
     "Wallbox energy without vehicle",
     "Wallbox energy between charges",
   ];
@@ -316,7 +316,7 @@ test("the card of the data quality", async () => {
   };
   const [shown] = lines(full);
   assert.deepEqual(Object.keys(shown), NAMES);
-  assert.deepEqual(Object.values(shown), ["20%", "0", "2", "between 9.0 and 9.4 kWh", "at least 1.6 kWh"]);
+  assert.deepEqual(Object.values(shown), ["20%", "0", "2", "9.0 to 9.4 kWh", "at least 1.6 kWh"]);
   // unknown energy is not the same as no wallbox
   const unknown = { ...full, unassigned: { lo: null, hi: null }, outside: null };
   assert.equal(lines(unknown)[0][NAMES[3]], "Unknown");
@@ -337,7 +337,7 @@ test("the card of the data quality", async () => {
     page.energy.energy_state = missing ? energy : "unavailable";
     const cards = root(quality({ ...c, pages: [page] })).all("card");
     const own = cards.find((x) => x.text.startsWith("Energy")).text;
-    assert.equal(own.split("Paused for backup").length, 2, own);
+    assert.equal(own.split("Backup running").length, 2, own);
     assert.equal(own.includes("Battery capacity missing"), missing);
     assert.ok(!own.includes("at the moment"));
   }

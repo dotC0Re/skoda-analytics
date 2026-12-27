@@ -224,9 +224,9 @@ test("a changed text is never closed by something else", async () => {
 test("an unclear answer: the same command until it is clear", async () => {
   // LOG-31.2, LOG-31.5
   for (const [code, says] of [
-    ["timeout", "Takes too long"], ["paused", "Paused for backup"], ["no_writer", "Recording stopped"],
+    ["timeout", "Takes too long"], ["paused", "Backup running"], ["no_writer", "Recording stopped"],
     ["not_loaded", "Integration not running"], ["unauthorized", "Administrators only"],
-    ["failed", ""], [3, "No data received"], ["unheard_of", ""],
+    ["failed", ""], [3, "No answer"], ["unheard_of", ""],
   ]) {
     const page = await open("trips");
     const trip = await openTrip(page);
@@ -278,9 +278,9 @@ test("a refused entry keeps its input", async () => {
   page.type("note", "text");
   for (const [code, says] of [
     ["invalid_format", "Not saved"], ["not_found", "Not saved"], ["command_reused", "Not saved"],
-    ["name_taken", "Name already used"], ["driver_inactive", "Driver is inactive"],
+    ["name_taken", "Name taken"], ["driver_inactive", "Driver inactive"],
     ["not_ended", "in progress"], ["not_allowed", "Not possible"],
-    ["outside", "Outside the possible range"], ["overlap", "Overlaps another entry"],
+    ["outside", "Out of range"], ["overlap", "Overlaps another entry"],
   ]) {
     page.backend.answers = [code];
     await page.save();
@@ -312,7 +312,7 @@ test("a conflict shows the present value and can be stored", async () => {
   page.type("note", "mine");
   elsewhere(page, "note", { targets: at(trip, "note"), note: "theirs" });
   await page.save();
-  assert.equal(page.bar(), "Changed in the meantime · theirs");
+  assert.equal(page.bar(), "Changed meanwhile · theirs");
   assert.deepEqual(page.offers(), ["anyway", "close"]);
   page.type("note", "mine, later"); // what stands there now counts
   await page.tap("anyway");
@@ -342,7 +342,7 @@ test("a conflict shows the present value and can be stored", async () => {
   assert.notEqual(later.numbers.driver, present.numbers.driver);
   elsewhere(page, "assign", { targets: at(later, "driver"), driver: null });
   await page.tap("undo");
-  assert.equal(page.bar(), "Changed in the meantime");
+  assert.equal(page.bar(), "Changed meanwhile");
   assert.deepEqual(page.offers(), ["close"]);
   // after a new version nothing can be forced any more (LOG-31.14)
   await page.tap(`driver-${trip.key}-${anna}`);
@@ -372,13 +372,13 @@ test("the present value for every field", async () => {
   ]) {
     elsewhere(page, kind, { targets: at(now(), field), ...change });
     await page.tap(button);
-    assert.equal(page.bar(), `Changed in the meantime · ${says}`);
+    assert.equal(page.bar(), `Changed meanwhile · ${says}`);
     assert.ok(page.offers().includes("anyway"));
   }
   const drivers = await open("entries");
   elsewhere(drivers, "rename_driver", { driver: anna, expected: drivers.backend.store.drivers[0].number, name: "Annabel" });
   await drivers.tap(`active-${anna}`);
-  assert.equal(drivers.bar(), "Changed in the meantime · Annabel");
+  assert.equal(drivers.bar(), "Changed meanwhile · Annabel");
 });
 
 test("Home Assistant takes the page away for a while", async () => {
@@ -409,7 +409,7 @@ test("Home Assistant takes the page away for a while", async () => {
   // another version meanwhile: nothing can be stored any more (LOG-31.14)
   await away(page, () => (page.backend.options.version = "0.0.1"));
   assert.equal(page.bar(), "");
-  assert.ok(plain(page.all("banner")[0].text).startsWith("New version installed"));
+  assert.ok(plain(page.all("banner")[0].text).startsWith("New version"));
 });
 
 test("what was left out while an input is open", async () => {
@@ -433,7 +433,7 @@ test("what was left out while an input is open", async () => {
   await page.tap(`note-${trip.key}`);
   assert.equal(page.all("banner").length, 0);
   await page.tap("cancel");
-  assert.ok(plain(page.all("banner")[0].text).startsWith("New version installed"));
+  assert.ok(plain(page.all("banner")[0].text).startsWith("New version"));
 });
 
 test("two vehicles", async () => {
@@ -520,13 +520,13 @@ test("a trip that changed under an input", async () => {
   once(() => (recorded.end = { ...recorded.end, hi: recorded.end.hi + MIN }));
   await page.save();
   assert.equal(page.all("form").length, 0);
-  assert.equal(page.bar(), "No longer available: to copy");
+  assert.equal(page.bar(), "No longer there: to copy");
   // split elsewhere into two
   await input("again");
   const now = page.rows().find((r) => r.key === trip.key);
   elsewhere(page, "split", { targets: at(now, "split"), at: now.places.lo + 1, time: null });
   await page.save();
-  assert.equal(page.bar(), "No longer available: again");
+  assert.equal(page.bar(), "No longer there: again");
   // the answer comes when another area is shown
   const left = page.rows().find((r) => r.key === trip.key);
   await page.tap(`note-${left.key}`);
@@ -552,7 +552,7 @@ test("a charge that changed under an input", async () => {
   const charge = store.chargeEntries().charges.findLast((c) => c.kind === "reported" && !c.receipt);
   for (const [change, says, value] of [
     [() => {}, "Changed, please check", "12,5"],
-    [() => (store.charges.find((c) => c.key === charge.key).end.hi += MIN), "No longer available", undefined],
+    [() => (store.charges.find((c) => c.key === charge.key).end.hi += MIN), "No longer there", undefined],
   ]) {
     if (!page.find(`receipt-${charge.key}`)) await page.tap(charge.key);
     await page.tap(`receipt-${charge.key}`);
@@ -659,9 +659,9 @@ test("a selection keeps up with changes", async () => {
   for (const row of [one, two, three]) await page.tap(row.key);
   elsewhere(page, "assign", { targets: at(two, "driver"), driver: driver(page) });
   await page.tap("select-none");
-  assert.equal(page.bar(), "2 selected · 1 changed in the meantime");
-  assert.ok(page.root.querySelector(`[data-row="${two.key}"]`).text.includes("Changed in the meantime"));
-  assert.equal(page.root.text.split("Changed in the meantime").length, 2); // only there
+  assert.equal(page.bar(), "2 selected · 1 changed meanwhile");
+  assert.ok(page.root.querySelector(`[data-row="${two.key}"]`).text.includes("Changed meanwhile"));
+  assert.equal(page.root.text.split("Changed meanwhile").length, 2); // only there
   await page.tap(two.key); // ticked again with its present number
   page.backend.publish();
   await settled();
@@ -671,7 +671,7 @@ test("a selection keeps up with changes", async () => {
   await page.tap("filter-hidden");
   await page.tap("select");
   for (const row of [one, two]) await page.tap(row.key);
-  assert.equal(plain(page.find("select-hide").text), "Show again");
+  assert.equal(plain(page.find("select-hide").text), "Show");
   page.backend.answers = ["not_allowed"];
   await page.tap("select-hide");
   assert.equal(page.bar(), "2 selected · 1 with driver · Not possible");
@@ -679,7 +679,7 @@ test("a selection keeps up with changes", async () => {
   await page.tap("select-hide");
   assert.equal(page.bar(), "Not confirmed · Takes too long"); // before the selection
   await page.tap("again");
-  assert.equal(page.bar(), "Saved · Shown again · 2 trips");
+  assert.equal(page.bar(), "Saved · Shown · 2 trips");
 });
 
 test("the list of all entries", async () => {
@@ -750,8 +750,8 @@ test("versions of files, program and configuration", async () => {
   for (const [version, config, enter, says, content] of [
     [VERSION, VERSION, true, null, true],
     [VERSION, other, true, null, true],
-    [other, VERSION, false, "New version installed", true],
-    [other, "0.0.2", false, "New version installed", true],
+    [other, VERSION, false, "New version", true],
+    [other, "0.0.2", false, "New version", true],
     [other, other, false, "Restart Home Assistant", false],
   ]) {
     const page = await open("trips", { version, config });
@@ -759,7 +759,7 @@ test("versions of files, program and configuration", async () => {
     const banner = page.all("banner").map((b) => plain(b.text));
     assert.equal(banner.length, says ? 1 : 0, name);
     if (says) assert.ok(banner[0].startsWith(says), name);
-    assert.equal(page.find("reload") !== null, says === "New version installed", name);
+    assert.equal(page.find("reload") !== null, says === "New version", name);
     assert.equal(page.all("day").length > 0, content, name);
     assert.equal(page.find("select") !== null, enter, name);
     if (!content) continue;

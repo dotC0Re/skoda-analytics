@@ -21,8 +21,8 @@ from pytest_homeassistant.common import async_fire_time_changed, async_mock_serv
 BLUEPRINT = Path(__file__).parents[1] / (
     "blueprints/automation/skoda_analytics/status_notify.yaml"
 )
-RECORDING = "sensor.skoda_analytics_recording_status"
-SOURCE = "sensor.synthetic_a_source_status"
+RECORDING = "sensor.skoda_analytics_recording"
+SOURCE = "sensor.synthetic_a_connection"
 
 # The template rechecks every minute; its timer ends with the automation.
 pytestmark = pytest.mark.parametrize("expected_lingering_timers", [True])

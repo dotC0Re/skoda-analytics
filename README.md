@@ -22,14 +22,14 @@ Page in the sidebar (since 0.2.1, English and German):
 
 Trips and charging (since 0.2.0):
 
-- Sensors per vehicle: known and unexplained distance and the number of
-  detected trips, in total and for today, this week, month and year, and the
+- Sensors per vehicle: distance, the unexplained part of it and the number of
+  trips, in total and for today, this week, month and year, and the
   last trip. Distance that no trip explains is shown, not guessed.
 - The charges are listed on the page, with their energy (since 0.3.1).
-- Hub → configure → "Rebuild evaluation" recalculates everything from the
+- Hub → configure → "Recalculate everything" recalculates everything from the
   recorded and imported data.
 - With an Easee wallbox, add its "Online" entity under hub → configure →
-  "Context sources": only then can a charge be recognized as made elsewhere.
+  "Temperature and wallbox": only then can a charge be recognized as made elsewhere.
 
 Importing history (since 0.1.1):
 
@@ -37,15 +37,15 @@ Importing history (since 0.1.1):
   the period up to today: the default export can end days earlier), then
   in Home Assistant open the hub → the vehicle → reconfigure → "Import
   MyŠkoda trips". Addresses are always discarded; coordinates are kept only
-  with the vehicle consent "Location including historical data".
-- Home Assistant history: hub → configure → "Import Home Assistant history".
+  if "Also coordinates of imported trips" is on for the vehicle.
+- Home Assistant history: hub → configure → "Import history".
   Home Assistant keeps no attributes in this history, so it contains no
   coordinates; days it has purged cannot be recovered.
 
 Energy (since 0.3.0):
 
 - Set "Usable battery capacity" (10 to 150 kWh) per vehicle, when adding it or
-  under hub → the vehicle → reconfigure → "Label, capacity and consents".
+  under hub → the vehicle → reconfigure → "Name, battery, recording".
   Without it there are no energy values from the battery level, and a repair
   issue asks for it. A new capacity recalculates all past values.
 - Sensors per vehicle: driving energy, energy into the battery, consumption and
@@ -88,7 +88,7 @@ Energy (since 0.3.0):
   wallbox session without a vehicle may belong to the charge),
   `source_conflict`, `meter_conflict` and `power_conflict` (battery level,
   wallbox counters and charging power disagree).
-- Outdoor temperature (hub → configure → "Context sources"): choose a sensor of
+- Outdoor temperature (hub → configure → "Temperature and wallbox"): choose a sensor of
   the outside air, in the shade, not the internal temperature of a device. Of
   several sensors the lowest value counts.
 - A later charge or import can lower a value, so no energy sensor is
@@ -104,7 +104,7 @@ Logbook and corrections (since 0.4.0, on the page since 0.4.1):
 - Start in the area "Entries" with the drivers. Open a trip or a charge to
   enter something for it; "Select" assigns many trips at once. Events are in
   the area "Vehicle".
-- "Entries" also lists everything entered, with "Undo", and what needs a look,
+- "Entries" also lists everything entered, with "Undo", and under "Please check"
   for example an entry whose trip no longer exists.
 - An entry never changes recorded data. It stays with its kilometres when the
   evaluation is rebuilt or history is imported later, and every entry can be
@@ -112,7 +112,7 @@ Logbook and corrections (since 0.4.0, on the page since 0.4.1):
 - Drivers are names without a link to Home Assistant users. Names and notes
   are stored in the data set and its backups, never in logs, diagnostics or
   sensors.
-- Sensors per vehicle: assigned distance in percent (total; month and year are
+- Sensors per vehicle: distance with driver in percent (total; month and year are
   disabled by default) and trips without driver, both counted from the first
   trip that has a driver.
 - A receipt narrows the energy of a charge. If it contradicts the battery
@@ -135,8 +135,8 @@ vehicle has needed attention for 30 minutes; a normal backup pause raises
 none. Import it in Home Assistant under Settings → Automations & scenes →
 Blueprints → Import blueprint with the URL
 `https://github.com/dotC0Re/skoda-analytics/blob/main/blueprints/automation/skoda_analytics/status_notify.yaml`,
-then create an automation from it with the hub's recording status, the
-vehicles' source statuses and the notification action; use `{{ message }}`
+then create an automation from it with the hub's sensor "Recording", the
+vehicles' sensors "Connection" and the notification action; use `{{ message }}`
 as the message text. An automation saved in the editor is stored in
 `automations.yaml`: if your configuration keeps its automations elsewhere,
 add `automation ui: !include automations.yaml` to `configuration.yaml`.
