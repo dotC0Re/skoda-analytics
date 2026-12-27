@@ -2038,7 +2038,11 @@
     "energy_source": {
       "soc": "Battery level",
       "soc_wallbox": "Battery level and wallbox",
-      "wallbox": "Wallbox"
+      "wallbox": "Wallbox",
+      "soc_receipt": "Battery level and receipt",
+      "soc_wallbox_receipt": "Battery level, wallbox and receipt",
+      "wallbox_receipt": "Wallbox and receipt",
+      "receipt": "Receipt"
     },
     "energy_reason": {
       "conflict": "Battery levels contradict each other",

@@ -171,7 +171,15 @@ def test_texts_of_the_page() -> None:
         "energy_reason": {*energy_model.REASONS, "hidden", "imported"},
         "energy_flag": set(energy_model.FLAGS),
         "energy_method": {"window", "allocated", "estimate"},
-        "energy_source": {"soc", "soc_wallbox", "wallbox"},
+        "energy_source": {
+            "soc",
+            "soc_wallbox",
+            "wallbox",
+            "soc_receipt",
+            "soc_wallbox_receipt",
+            "wallbox_receipt",
+            "receipt",
+        },
         "error": {"paused", "no_writer", "not_loaded", "timeout"}
         | {"unauthorized", "unknown"},
     }

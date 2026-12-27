@@ -175,6 +175,7 @@
       "lo": 10.01,
       "hi": 11.55,
       "source": "soc+wallbox",
+      "receipt": null,
       "wallbox": {
         "lo": 12.4,
         "hi": 12.4
@@ -191,6 +192,7 @@
       "lo": 10.01,
       "hi": 11.55,
       "source": "soc",
+      "receipt": null,
       "wallbox": {
         "lo": null,
         "hi": null
@@ -207,6 +209,7 @@
       "lo": 10.01,
       "hi": 11.55,
       "source": "soc",
+      "receipt": null,
       "wallbox": {
         "lo": 20.0,
         "hi": 20.0
@@ -225,6 +228,7 @@
       "lo": 6.93,
       "hi": null,
       "source": "soc",
+      "receipt": null,
       "wallbox": {
         "lo": null,
         "hi": null
@@ -243,6 +247,7 @@
       "lo": 21.56,
       "hi": 24.64,
       "source": "soc",
+      "receipt": null,
       "wallbox": {
         "lo": null,
         "hi": null
@@ -259,6 +264,7 @@
       "lo": null,
       "hi": null,
       "source": null,
+      "receipt": null,
       "wallbox": {
         "lo": null,
         "hi": null
@@ -275,6 +281,7 @@
       "lo": 9.24,
       "hi": 10.88,
       "source": "soc",
+      "receipt": null,
       "wallbox": {
         "lo": null,
         "hi": null
@@ -291,6 +298,7 @@
       "lo": 9.24,
       "hi": 14.63,
       "source": "soc",
+      "receipt": null,
       "wallbox": {
         "lo": null,
         "hi": null
@@ -311,6 +319,7 @@
       "lo": 9.92,
       "hi": 12.348,
       "source": "wallbox",
+      "receipt": null,
       "wallbox": {
         "lo": 12.4,
         "hi": 12.6
@@ -330,6 +339,7 @@
       "lo": 10.01,
       "hi": 11.165,
       "source": "soc",
+      "receipt": null,
       "wallbox": {
         "lo": null,
         "hi": null
@@ -342,6 +352,115 @@
       "flags": [
         "near_full"
       ]
+    },
+    "soc_receipt": {
+      "value": 10.78,
+      "lo": 10.01,
+      "hi": 11.368,
+      "source": "soc+receipt",
+      "receipt": "used",
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "reason": null,
+      "flags": []
+    },
+    "all_sources": {
+      "value": 10.78,
+      "lo": 10.01,
+      "hi": 11.368,
+      "source": "soc+wallbox+receipt",
+      "receipt": "used",
+      "wallbox": {
+        "lo": 12.4,
+        "hi": 12.4
+      },
+      "efficiency": {
+        "lo": 0.807,
+        "hi": 0.931
+      },
+      "reason": null,
+      "flags": []
+    },
+    "wallbox_receipt": {
+      "value": null,
+      "lo": 9.92,
+      "hi": 11.368,
+      "source": "wallbox+receipt",
+      "receipt": "used",
+      "wallbox": {
+        "lo": 12.4,
+        "hi": 12.6
+      },
+      "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "reason": "no_anchor",
+      "flags": [
+        "charge_bridged",
+        "meter_conflict"
+      ]
+    },
+    "receipt": {
+      "value": null,
+      "lo": 9.12,
+      "hi": 11.368,
+      "source": "receipt",
+      "receipt": "used",
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "reason": "no_anchor",
+      "flags": [
+        "charge_bridged"
+      ]
+    },
+    "refuted": {
+      "value": 10.78,
+      "lo": 10.01,
+      "hi": 11.55,
+      "source": "soc",
+      "receipt": "conflict",
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "reason": null,
+      "flags": [
+        "source_conflict"
+      ]
+    },
+    "not_counted": {
+      "value": null,
+      "lo": null,
+      "hi": null,
+      "source": null,
+      "receipt": "not_counted",
+      "wallbox": {
+        "lo": null,
+        "hi": null
+      },
+      "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "reason": "no_anchor",
+      "flags": []
     }
   },
   "periods": {

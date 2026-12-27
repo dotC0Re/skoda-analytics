@@ -37,8 +37,14 @@ def _trips(**logs: tuple[Log, int]) -> dict[str, Any]:
     return {n: views.trip_energy(log.vehicle(), i) for n, (log, i) in logs.items()}
 
 
-def _charges(**logs: tuple[Log, int]) -> dict[str, Any]:
-    return {n: views.charge_energy(log.vehicle(), i) for n, (log, i) in logs.items()}
+def _charges(**logs: tuple) -> dict[str, Any]:
+    """Charges by (rows, ID, energy of the receipt)."""
+
+    def energy(log: Log, i: int, kwh: float | None = None) -> dict[str, Any] | None:
+        receipts = {} if kwh is None else {i: kwh}
+        return views.charge_energy(log.entered(receipts).vehicles["v"], i)
+
+    return {n: energy(*log) for n, log in logs.items()}
 
 
 def _drive(*trips: tuple, **changes: Any) -> Log:
@@ -191,6 +197,12 @@ def _examples() -> dict[str, Any]:
             inside=(_inside(), 1),
             wallbox_only=(_wallbox_only(), 1),
             full=(_full(), 1),
+            soc_receipt=(_ene_10(wallbox=False), 1, 11.5),
+            all_sources=(_ene_10(), 1, 11.5),
+            wallbox_receipt=(_wallbox_only(), 1, 11.5),
+            receipt=(_ene_10(None, None, wallbox=False), 1, 11.5),
+            refuted=(_ene_10(wallbox=False), 1, 200.0),
+            not_counted=(_public(True), 2, 40.0),
         ),
         "periods": {
             "month": _period(_month()),
@@ -218,7 +230,12 @@ def test_examples_of_the_page() -> None:
     methods = {r["method"] for r in examples["trips"].values()}
     assert methods == {"window", "allocated", "estimate", None}
     sources = {r["source"] for r in examples["charges"].values()}
-    assert sources == {"soc", "soc+wallbox", "wallbox", None}
+    assert sources == {
+        "soc", "soc+wallbox", "wallbox", "soc+receipt", "soc+wallbox+receipt",
+        "wallbox+receipt", "receipt", None,
+    }  # fmt: skip
+    receipts = {r["receipt"] for r in examples["charges"].values()}
+    assert receipts == {"used", "conflict", "not_counted", None}
 
 
 # ---------------------------------------------------- learned consumption

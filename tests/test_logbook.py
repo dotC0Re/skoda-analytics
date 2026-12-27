@@ -27,6 +27,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.skoda_analytics import api, backup, commands
+from custom_components.skoda_analytics.charging import ChargingParams
 from custom_components.skoda_analytics.const import CONF_WALLBOX, DOMAIN
 from custom_components.skoda_analytics.db import now_us
 from custom_components.skoda_analytics.diagnostics import (
@@ -192,7 +193,7 @@ def everything(book: Book, driver: str) -> list[tuple[str, Any]]:
 
     async def items(field: str, **more: Any) -> dict[str, Any]:
         wanted = "charge" if field == "receipt" else "session"
-        days = (await book.ok("charge_entries", **MARCH))["days"]
+        days = (await book.ok("charge_entries", **MARCH, sessions=True))["days"]
         row = next(r for d in days for r in d["rows"] if r["type"] == wanted)
         return {"targets": [target(row, field)]} | more
 
@@ -256,7 +257,7 @@ async def test_every_command_once(
 ) -> None:  # fmt: skip
     """T-LOG-21: LOG-20.1 to 20.6: once, completely, and the same after a restart.
 
-    LOG-20.5: rows and answers of before stay as they are.
+    LOG-20.5: the rows of the evaluation and the overview stay as they are.
     """
     runtime = book.runtime
     await publish(runtime, TRIPS, [charge(CHARGED, CHARGED + 2 * HOUR)])
@@ -273,12 +274,9 @@ async def test_every_command_once(
         return [db.conn.execute(f"SELECT * FROM {t}").fetchall() for t in own]
 
     async def old() -> list[Any]:
-        out = [await runtime.async_query(dump)]
-        for name in ("overview", "trips", "charges"):
-            answer = await book.ok(name, **MARCH)
-            answer.pop("revision")
-            out.append(answer)
-        return out
+        answer = await book.ok("overview", **MARCH)
+        answer.pop("revision")
+        return [await runtime.async_query(dump), answer]
 
     before = await old()
     sent = []
@@ -670,7 +668,7 @@ async def test_bounds_of_a_manual_trip(book: Book) -> None:
 async def test_a_split_trip_has_its_energy_once(
     book: Book, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """T-LOG-23: LOG-25.2, 25.3, 26.3, 26.5, 27.3, 28.1."""
+    """T-LOG-23, T-LOG-26: LOG-25.2, 25.3, 26.3, 26.5, 27.3, 28.1, 30.1, 30.3, 30.4."""
     monkeypatch.setattr(book.runtime, "capacity", lambda _vehicle: 60.0)
     run = await publish(book.runtime, TRIPS)
     fake = FakeVehicle(trips={2: TripEnergy(value=4.0), 3: TripEnergy(value=6.0)})
@@ -678,32 +676,35 @@ async def test_a_split_trip_has_its_energy_once(
     before = [(r["distance"], r["energy"] and r["energy"]["value"])
               for r in await book.rows()]  # fmt: skip
     assert before == [(10, None), (20, 4.0), (30, 6.0), (40, None)]
-    old = await book.ok("trips", **MARCH)
-    await book.do("split", targets=await book.on("split", 1), at=1012)
+    split = await book.do("split", targets=await book.on("split", 1), at=1012)
     time = {"start": START + 10 * HOUR, "end": START + 10 * HOUR + MIN}
     await book.do(
         "manual_trip", targets=await book.on("manual", 3), lo=1040, hi=1050, **time
     )
     rows = await book.rows()
-    parts = {
-        k: [r for r in rows if r["group"] and r["group"]["key"] == k]
-        for k in dict.fromkeys(r["group"]["key"] for r in rows if r["group"])
-    }
-    assert [len(p) for p in parts.values()] == [2, 3]
-    for part, km, energy in zip(parts.values(), (20, 30), (4.0, 6.0), strict=True):
-        assert sum(r["distance"] for r in part) == km
-        assert all(
-            (r["energy"]["value"], r["energy"]["reason"]) == (None, "split")
-            for r in part
-        )
-        whole = [r["group"]["energy"] for r in part if r["group"]["energy"]]
-        assert [e["value"] for e in whole] == [energy]
-        assert {r["group"]["distance"] for r in part} == {km}
+    assert [r["distance"] for r in rows] == [10, 2, 18, 10, 10, 10, 40]
+    a, b = rows[1:3]
+    assert a["group"] == b["group"]
+    assert (a["group"]["distance"], a["group"]["energy"]["value"]) == (20, 4.0)
+    ends = [r["splits"] for r in rows]
+    no = split["command"]
+    assert ends[1:3] == [{"start": None, "end": no}, {"start": no, "end": None}]
+    assert ends[:1] + ends[3:] == [{"start": None, "end": None}] * 5
+    # A manual trip and what is left beside it have no energy of their own.
+    assert [r["energy"] for r in rows] == [None] * 7
+    assert all(r["group"] is None for r in rows[:1] + rows[3:])
     assert {(r["origin"], r["source"]) for r in rows} == {
         ("recorded", "own"), ("split", "own"), ("manual", None),
     }  # fmt: skip
-    new = await book.ok("trips", **MARCH)
-    assert {**new, "revision": 0} == {**old, "revision": 0}  # D-78
+
+    # A split manual trip is a whole, too, without a known energy.
+    await book.do("split", targets=await book.on("split", 4), at=1045)
+    parts = [r for r in await book.rows() if r["origin"] == "split" and r["manual"]]
+    assert [r["distance"] for r in parts] == [5, 5]
+    assert [r["group"] for r in parts] == [parts[0]["group"]] * 2
+    assert (parts[0]["group"]["distance"], parts[0]["group"]["energy"]) == (10, None)
+    await book.do("remove_split", concerns=parts[0]["splits"]["end"])
+    assert [r["key"] for r in await book.rows()] == [r["key"] for r in rows]
 
     await book.do("hide", targets=await book.on("hidden", 0))
     (day,) = (await book.ok("logbook", **MARCH))["days"][1:]
@@ -742,8 +743,7 @@ async def test_filters_and_pages(book: Book) -> None:
         ["2025-03-03"], None,
     )  # fmt: skip
     await book.do("marker", marker="software", at=START)
-    for name in ("logbook", "trips"):
-        assert await book.error(name, **MARCH, **more) == "revision_changed"
+    assert await book.error("logbook", **MARCH, **more) == "revision_changed"
 
 
 async def test_corrections(hass: HomeAssistant, book: Book) -> None:
@@ -770,7 +770,9 @@ async def test_corrections(hass: HomeAssistant, book: Book) -> None:
     user = (await hass.auth.async_get_users())[-1]
     assert (manual["command"], manual["user"]) == (made["command"], user.name)
     assert note["fields"] == {"note": "Gone"}
-    assert [t["distance"] for t in note["targets"]] == [40]
+    assert "targets" not in note
+    assert (note["count"], note["distance"]) == (1, 40)
+    assert (note["start"], note["end"]) == (START + 24 * HOUR, START + 24.5 * HOUR)
     assert note["effective"] and note["undo"]
     assert await book.error("corrections", **more) == "invalid_format"
     assert await book.error("corrections", **more, revision="x") == "revision_changed"
@@ -793,14 +795,17 @@ async def test_corrections(hass: HomeAssistant, book: Book) -> None:
 
 
 async def test_charges_and_sessions(book: Book) -> None:
-    """T-LOG-24, T-ENE-29: LOG-28.5, 22.7, ENE-40.1, 41.1 to 41.3 over the API."""
+    """T-LOG-24, T-ENE-29: LOG-28.5, 22.7, ENE-40.1, 41.1 to 41.3 over the API.
+
+    T-LOG-26: LOG-30.6, 30.7: what is offered is what `link` accepts.
+    """
     at = [START + 48 * HOUR + i * 6 * HOUR for i in range(4)]
     imported = {"kind": "imported_public", "evidence_key": "m:9"}
     charges = [
         charge(at[0], at[0] + HOUR), charge(at[1], at[1] + HOUR),
         charge(at[2], at[2] + HOUR, **imported), charge(at[3], None, state="open"),
     ]  # fmt: skip
-    tolerance = commands.ChargingParams().link_tolerance
+    tolerance = ChargingParams().link_tolerance
     late = at[1] + HOUR + tolerance + MIN  # its start is up to a minute earlier
     await publish(book.runtime, TRIPS, charges)
     await add_sessions(
@@ -809,9 +814,17 @@ async def test_charges_and_sessions(book: Book) -> None:
     )  # fmt: skip
 
     async def entries() -> tuple[list[Any], list[Any]]:
-        days = (await book.ok("charge_entries", **MARCH))["days"]
+        days = (await book.ok("charge_entries", **MARCH, sessions=True))["days"]
         rows = [r for d in reversed(days) for r in reversed(d["rows"])]
-        return tuple([r for r in rows if r["type"] == t] for t in ("charge", "session"))
+        there = [r for r in rows if r["type"] == "charge"]
+        # Every session once: at its charge, else as a row.
+        found = [r | {"charge": None} for r in rows if r["type"] == "session"]
+        found += [
+            r["session"] | {"type": "session", "charge": r["target"]}
+            for r in there
+            if r["session"]
+        ]
+        return there, sorted(found, key=lambda s: s["start"]["hi"])
 
     async def receipt(i: int, kwh: Any, **more: Any) -> str | None:
         fields = {"targets": [target((await entries())[0][i], "receipt")], "kwh": kwh}
@@ -852,13 +865,23 @@ async def test_charges_and_sessions(book: Book) -> None:
     assert await unassigned() == 3
     there, sessions = await entries()
     assert sessions[0]["charge"] == there[0]["target"]
-    assert there[0]["session"] == sessions[0]["target"]
+    assert there[0]["session"]["target"] == sessions[0]["target"]
     assert sessions[0]["link"]["to"] == "charge" and sessions[3]["charge"] is None
     assert await link(0, "other") is None
     assert (await entries())[0][0]["session"] is None
     assert await unassigned() == 4
     assert await link(0, "automatic") is None
     assert (await entries())[1][0]["link"] is None
+    offered = [{c["target"]: c for c in s["candidates"]} for s in sessions]
+    first, second = there[0]["target"], there[1]["target"]
+    assert [set(o) for o in offered] == [{first}, {second}, set(), set(), set()]
+    ((_, offer),) = offered[1].items()
+    number = there[1]["numbers"]["link"]
+    assert (offer["start"], offer["soc_gain"], offer["number"]) == (
+        there[1]["start"], 40, number,
+    )  # fmt: skip
+    without = (await book.ok("charge_entries", **MARCH))["days"]
+    assert {r["type"] for d in without for r in d["rows"]} == {"charge"}  # LOG-30.6
 
     # Linked by the evaluation to one session and by hand to the other.
     def automatic(session: int | None) -> Any:
@@ -868,7 +891,7 @@ async def test_charges_and_sessions(book: Book) -> None:
 
     await book.runtime.async_transaction(automatic(1))
     there, sessions = await entries()
-    assert there[1]["session"] == sessions[1]["target"]
+    assert there[1]["session"]["target"] == sessions[1]["target"]
     assert [s["charge"] for s in sessions[:2]] == [None, there[1]["target"]]
     await book.runtime.async_transaction(automatic(None))
 
@@ -885,6 +908,324 @@ async def test_charges_and_sessions(book: Book) -> None:
     book.runtime.logbooks._kept.clear()
     assert await link(0, 0) is None
     assert await link(1, 0) == "overlap"
+
+
+# ------------------------------------------------ what the page needs (LOG-30)
+
+
+async def test_days_with_entries(book: Book) -> None:
+    """T-LOG-26: LOG-30.1, 30.4: distance and strip of a day with entries."""
+    late = us(2025, 3, 10, 23, 50)  # until 0:20 of the next day
+    end = us(2025, 3, 31, 23, 50)
+    lost = {"class": "unallocated", "start_basis": "open", "start_lo": None}
+    trips = [
+        trip(START, 10), trip(late, 20),
+        trip(us(2025, 3, 20, 12), 30, **lost), trip(end, 40),
+    ]  # fmt: skip
+    await publish(book.runtime, trips)
+    driver = await book.driver("Synthetic driver")
+
+    async def days(**more: Any) -> dict[str, tuple]:
+        """Per day: distance, listed, hidden, rows, trips of the strip."""
+        answer = await book.ok("logbook", **MARCH, **more)
+        assert [d["driver"] for d in answer["drivers"]] == [driver]
+        found[0] = answer["hidden"]
+        return {
+            d["date"][8:]: (
+                d["distance"], d["listed"], (*d["hidden"].values(),),
+                [r["distance"] for r in d["rows"]], len(d["strip"]),
+            )
+            for d in answer["days"]
+        }  # fmt: skip
+
+    found = [0]
+    none = (0, 0)
+    plain = {
+        "31": (40, 40, none, [40], 1), "20": (30, 30, none, [30], 1),
+        "11": (None, 0, none, [], 1), "10": (20, 20, none, [20], 1),
+        "03": (10, 10, none, [10], 1),
+    }  # fmt: skip
+    assert await days() == plain
+
+    # Parts stay on the day of the whole trip, also after midnight.
+    await book.do("split", targets=await book.on("split", 1), at=1015)
+    time = us(2025, 3, 11, 0, 10)
+    await book.do("split", targets=await book.on("split", 2), at=1020, time=time)
+    await book.do(
+        "split", targets=await book.on("split", 5), at=1080, time=end + 20 * MIN
+    )
+    parts = {"31": (40, 40, none, [20, 20], 1), "10": (20, 20, none, [10, 5, 5], 1)}
+    assert await days() == plain | parts
+    april = await book.ok("logbook", **MARCH | {"date": "2025-04-01"})
+    assert [(d["distance"], d["rows"], len(d["strip"])) for d in april["days"]] == [
+        (None, [], 1)
+    ]
+
+    # A hidden part counts; the trip leaves the strip with its last part.
+    await book.do("hide", targets=await book.on("hidden", 0, 2))
+    part = {"10": (20, 15, (1, 5), [10, 5], 1), "03": (10, 0, (1, 10), [], 0)}
+    assert await days() == plain | parts | part
+    assert found == [2]
+    await book.do("hide", targets=await book.on("hidden", 1, 3))
+    gone = {"10": (20, 0, (3, 20), [], 0), "03": (10, 0, (1, 10), [], 0)}
+    assert await days() == {
+        k: v for k, v in (plain | parts | gone).items() if k != "11"
+    } | {"11": (None, 0, none, [], 0)}
+    assert found == [4]
+    everything = await days(hidden=True)
+    assert everything["10"] == (20, 20, (3, 20), [10, 5, 5], 1)
+    assert (everything["11"][-1], found) == (1, [4])
+
+    # With a driver only days with a row of theirs.
+    await book.do("assign", driver=driver, targets=await book.on("driver", 1, 6))
+    assert await days(driver=driver) == {"31": (40, 20, none, [20], 1)}
+    shown = await days(driver=driver, hidden=True)
+    assert shown["10"] == (20, 5, (3, 20), [5], 1)
+    assert [*shown] == ["31", "10"] and found == [4]
+    assert await days(driver="open") == {"31": (40, 20, none, [20], 1)}
+
+    # A trip by hand during an outage has its own day.
+    fields = {"lo": 1030, "hi": 1040, "start": us(2025, 3, 15, 8)}
+    fields["end"] = fields["start"] + HOUR
+    await book.do("manual_trip", targets=await book.on("manual", 4), **fields)
+    outage = await days()
+    assert outage["15"] == (10, 10, none, [10], 0)
+    assert outage["20"] == (20, 20, none, [20], 1)
+
+
+REFUSED = ("outside", "overlap", "not_ended")  # a trip by hand beside it: overlap
+
+
+async def test_what_is_offered_is_accepted(book: Book) -> None:
+    """T-LOG-26: LOG-30.2, 25.1, 26.1: `places` and `times` against the commands.
+
+    Known truth: every whole number near the row is tried.
+    """
+
+    async def accepts(row: dict[str, Any], **fields: Any) -> bool:
+        kind = "split" if row["class"] != "unallocated" else "manual_trip"
+        field = "split" if kind == "split" else "manual"
+        message = book.message(kind, targets=[target(row, field)], **fields)
+        answer = await book.call("command", **message)
+        if not answer["success"]:
+            assert answer["error"]["code"] in REFUSED, answer
+            return False
+        await book.do("undo", concerns=answer["result"]["command"])
+        return True
+
+    async def again(row: dict[str, Any]) -> dict[str, Any]:
+        """The row with its present number."""
+        return next(r for r in await book.rows() if r["target"] == row["target"])
+
+    async def check(row: dict[str, Any]) -> tuple[Any, Any]:
+        lo, hi = (round(row["odometer"][k]) for k in ("start", "end"))
+        near = range(lo - 2, hi + 3)
+        first, last = row["times"]["lo"], row["times"]["hi"]
+        whole = {"start": first or 1, "end": last}
+        if row["class"] != "unallocated":
+            good = [n for n in near if await accepts(await again(row), at=n)]
+            found = good and {"lo": good[0], "hi": good[-1]}
+            assert good == [*range(good[0], good[-1] + 1)] if good else True
+        else:
+            pairs = [
+                (a, b) for a in near for b in near
+                if a < b and await accepts(await again(row), lo=a, hi=b, **whole)
+            ]  # fmt: skip
+            found = pairs and {
+                "lo": min(a for a, _ in pairs), "hi": max(b for _, b in pairs)
+            }  # fmt: skip
+        assert (found or None) == row["places"], row["odometer"]
+        if not found:
+            return None, None
+        if row["class"] != "unallocated":
+            for moment, fits in (
+                (first, True), (first - 1, False), (last, True), (last + 1, False),
+            ):  # fmt: skip
+                fields = {"at": found["lo"], "time": moment}
+                assert await accepts(await again(row), **fields) == fits, moment
+            return (found["lo"], found["hi"]), (first, last)
+        limits = [({}, True), ({"end": last + 1}, False)]
+        limits += [({"start": first - 1}, False)] if first else []
+        for change, fits in limits:
+            fields = found | whole | change
+            assert await accepts(await again(row), **fields) == fits, change
+        return (found["lo"], found["hi"]), (first, last)
+
+    at = [START + i * 5 * HOUR for i in range(9)]
+    lost = {"class": "unallocated", "start_basis": "open"}
+    free = {"start_lo": None}
+    await publish(
+        book.runtime,
+        [
+            trip(at[0], 1), trip(at[1], 2), trip(at[2], 3),
+            trip(at[3], 0.5), trip(at[4], 1, **lost), trip(at[5], 1.5, **lost),
+            trip(at[6], 1, **free), trip(at[7], 2.5, **lost | free),
+            trip(at[8], 9, state="open"),
+        ],
+    )  # fmt: skip
+    found = [await check(r) for r in (await book.rows())[:-1]]
+    trips = [(t - 5 * MIN, t + 30 * MIN) for t in at]
+    assert found == [
+        (None, None), ((1002, 1002), trips[1]), ((1004, 1005), trips[2]),
+        (None, None),  # 1006 to 1006.5
+        (None, None),  # 1006.5 to 1007.5: no whole kilometre
+        ((1008, 1009), trips[5]),
+        (None, None),  # 1009 to 1010
+        ((1010, 1012), (trips[6][1], trips[7][1])),  # from the trip before
+        ]  # fmt: skip
+    running = (await book.rows())[-1]
+    assert running["places"] is None
+    assert not await accepts(running, at=1015)
+
+    # Trips by hand beside each other narrow the times.
+    await publish(book.runtime, [trip(at[0], 1), trip(at[1], 9, **lost)])
+    begin, end = trips[1]
+    for lo, hi, start, stop in (
+        (1003, 1005, begin + 5 * MIN, begin + 10 * MIN),
+        (1007, 1009, begin + 15 * MIN, end),
+    ):
+        row = next(
+            r for r in await book.rows()
+            if r["class"] == "unallocated" and r["odometer"]["end"] > hi
+        )  # fmt: skip
+        times = {"start": start, "end": stop}
+        await book.do(
+            "manual_trip", targets=[target(row, "manual")], lo=lo, hi=hi, **times
+        )
+    rows = {r["odometer"]["start"]: r for r in await book.rows()}
+    assert sorted(rows) == [1000, 1001, 1003, 1005, 1007, 1009]
+    assert await check(rows[1001]) == ((1001, 1003), (begin, begin + 5 * MIN))
+    assert await check(rows[1005]) == (
+        (1005, 1007), (begin + 10 * MIN, begin + 15 * MIN),
+    )  # fmt: skip
+    # No time is left behind the last one.
+    assert rows[1009]["places"] is None
+    fields = {"lo": 1009, "hi": 1010, "start": end - 1, "end": end}
+    row = target(rows[1009], "manual")
+    assert await book.refused("manual_trip", targets=[row], **fields) == "overlap"
+
+
+async def test_entries_and_what_is_left_of_them(book: Book) -> None:
+    """T-LOG-26: LOG-30.5, 30.9: numbers instead of targets; undo of the lost."""
+    driver = await book.driver("Synthetic driver")
+    many = 500
+    trips = [trip(START + i * HOUR, 2) for i in range(many)]
+    await publish(book.runtime, trips)
+    rows = [r for r in await book.rows() if r["driver"] is None]
+    all_rows = [target(r, "driver") for r in rows]
+    assert len(all_rows) == many
+    big = await book.do("assign", driver=driver, targets=all_rows)
+    one = await book.do("note", note="x", targets=await book.on("note", many - 1))
+    undone = await book.do("undo", concerns=one["command"])
+    await book.do("undo", concerns=undone["command"])
+    made = await book.do("marker", marker="software", at=START)
+    fields = {"concerns": made["command"], "expected": made["command"]}
+    await book.do("change_marker", **fields, marker="workshop", at=START)
+
+    async def log() -> dict[str, Any]:
+        return await book.ok("corrections", vehicle=A)
+
+    last = START + (many - 1) * HOUR
+    extent = {"count": 1, "distance": 2, "start": last, "end": last + 30 * MIN}
+    commands_ = (await log())["commands"]
+    shown = [
+        (c["kind"], c["concerned"], {k: c[k] for k in extent}) for c in commands_
+    ]  # fmt: skip
+    nothing = {"count": 0, "distance": None, "start": None, "end": None}
+    whole = {
+        "count": many,
+        "distance": 2 * many,
+        "start": START,
+        "end": last + 30 * MIN,
+    }
+    assert shown == [
+        ("change_marker", "marker", nothing), ("marker", None, nothing),
+        ("undo", "undo", extent), ("undo", "note", extent), ("note", None, extent),
+        ("assign", None, whole),
+    ]  # fmt: skip
+    assert not any("targets" in c for c in commands_)
+    assert commands_[4]["fields"] == {"note": "x"}
+
+    # Two of them vanish: only these are named, and nothing is offered that
+    # would take the driver from the others.
+    await publish(book.runtime, trips[:-2])
+    (lost, first) = (await log())["attention"]["orphaned"]
+    assert (lost["command"], lost["of"], lost["undo"]) == (one["command"], 1, True)
+    assert (first["command"], first["of"], first["undo"]) == (
+        big["command"], many, False,
+    )  # fmt: skip
+    assert {k: first[k] for k in extent} == {
+        "count": 2, "distance": 4, "start": last - HOUR, "end": last + 30 * MIN,
+    }  # fmt: skip
+    in_log = next(c for c in (await log())["commands"] if c["kind"] == "assign")
+    assert (in_log["count"], in_log["undo"]) == (many, True)
+    # All of them.
+    await publish(book.runtime, [])
+    found = {c["command"]: c for c in (await log())["attention"]["orphaned"]}
+    assert (found[big["command"]]["count"], found[big["command"]]["undo"]) == (
+        many, True,
+    )  # fmt: skip
+
+
+async def test_sessions_of_two_vehicles(book: Book) -> None:
+    """T-LOG-26: LOG-30.7, 30.8: "another vehicle" takes nothing from the other."""
+    at = CHARGED
+    charges = [
+        charge(at, at + HOUR), charge(at + HOUR, at + 2 * HOUR),
+        charge(at + 50 * HOUR, at + 51 * HOUR), charge(at, at + HOUR, vehicle_id=B),
+    ]  # fmt: skip
+    await publish(book.runtime, TRIPS, charges)
+    await add_sessions(book.runtime, session(at), session(at + 20 * HOUR))
+
+    async def seen(vehicle: str) -> dict[str, Any]:
+        """Per session: the start of its charge, the candidates, its row."""
+        out = {}
+        month = MARCH | {"vehicle": vehicle, "sessions": True}
+        for d in (await book.ok("charge_entries", **month))["days"]:
+            for r in d["rows"]:
+                if s := r if r["type"] == "session" else r["session"]:
+                    own = None if r is s else r["start"]["hi"]
+                    starts = [c["start"]["hi"] for c in s["candidates"]]
+                    out[s["start"]["hi"]] = own, sorted(starts), s
+        return out
+
+    async def automatic(charge_id: int, session: int | None) -> None:
+        await book.runtime.async_transaction(
+            lambda db, _s: db.conn.execute(
+                "UPDATE charging_segment SET session_id = ? WHERE charge_id = ?",
+                (session, charge_id),
+            )
+        )
+        book.runtime.logbooks._kept.clear()
+
+    async def other(vehicle: str, to: str) -> None:
+        row = (await seen(vehicle))[at][2]
+        await book.do("link", vehicle=vehicle, targets=[target(row, "link")], to=to)
+
+    own = [at, at + HOUR]
+    assert [v[:2] for v in (await seen(A)).values()] == [(None, []), (None, own)]
+    assert (await seen(B))[at][:2] == (None, [at])
+
+    # Entered for A while the session had no charge, then B gets it.
+    await other(A, "other")
+    assert (await seen(A))[at][2]["link"]["to"] == "other"
+    await automatic(4, 1)
+    assert at not in await seen(A) and (await seen(B))[at][0] == at
+    # The other way round it counts.
+    await other(B, "other")
+    assert (await seen(B))[at][0] is None and (await seen(A))[at][0] is None
+    await other(B, "automatic")
+    assert (await seen(B))[at][0] == at
+
+    # Taken by hand for A: no longer B's.
+    await automatic(4, None)
+    row = (await seen(A))[at][2]
+    offer = next(c for c in row["candidates"] if c["start"]["hi"] == at + HOUR)
+    there = {"target": offer["target"], "expected": offer["number"]}
+    await book.do("link", targets=[target(row, "link")], to="charge", charge=there)
+    await automatic(4, 1)
+    assert (await seen(A))[at][:2] == (at + HOUR, own)
+    assert at not in await seen(B)
 
 
 async def test_digest(book: Book) -> None:
@@ -1247,8 +1588,9 @@ async def test_entries_change_the_energy(
         return found, runtime.energy.hub.unassigned.value
 
     async def items() -> dict[str, dict[str, Any]]:
-        days = (await book.ok("charge_entries", **MARCH))["days"]
-        return {r["type"]: r for d in days for r in d["rows"]}
+        days = (await book.ok("charge_entries", **MARCH, sessions=True))["days"]
+        found = {r["type"]: r for d in days for r in d["rows"]}
+        return {"session": found["charge"]["session"]} | found
 
     async def link(to: str) -> tuple[dict[str, Any], float]:
         rows = await items()
@@ -1275,8 +1617,6 @@ async def test_entries_change_the_energy(
     found, _ = await receipt(24.5)  # at most 98 % of 24.6 kWh
     assert (found["source"], found["receipt"]) == ("soc+receipt", "used")
     assert found["lo"] == plain["lo"] and round(found["hi"], 1) == 24.1
-    (day,) = (await book.ok("charges", **MARCH))["days"]
-    assert day["rows"][0]["energy"]["source"] == "soc"  # D-78
     assert await unused() == []
     found, _ = await receipt(100.0)
     assert (found["source"], found["receipt"]) == ("soc", "conflict")

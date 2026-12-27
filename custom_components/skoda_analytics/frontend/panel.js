@@ -10,7 +10,8 @@ import { charges, filters, overview, quality, trips } from "./views.js";
 const DOMAIN = "skoda_analytics";
 const BASE = "/skoda-analytics";
 const AREAS = { overview, trips, charges, vehicle, quality };
-const COMMANDS = { vehicle: "model" }; // where it is not the name of the area
+// where it is not the name of the area
+const COMMANDS = { trips: "logbook", charges: "charge_entries", vehicle: "model" };
 const TIMELESS = ["vehicle", "quality"]; // without a period and its filter
 const PAGED = ["trips", "charges"];
 // The content cannot be read now, but will be later: keep what is shown.

@@ -11,6 +11,7 @@ run can move, divide and merge the rows. Times are µs UTC.
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -101,7 +102,9 @@ class Row:
     end: tuple[int | None, int]
     origin: str = "recorded"  # split, manual
     command: int | None = None  # of the manual trip
-    splits: tuple[int, ...] = ()  # commands that made its ends
+    whole: Row | None = None  # the row that was split
+    split_lo: int | None = None  # the split that made its start
+    split_hi: int | None = None  # and its end
     driver: str | None = None
     driver_state: str = "open"  # assigned, mixed (LOG-23.3)
     wider_entry: bool = False
@@ -113,6 +116,11 @@ class Row:
     def distance(self) -> float:
         """Its distance in the unit."""
         return self.hi - self.lo
+
+    @property
+    def begin(self) -> int:
+        """Its start for days and periods; parts stay together (LOG-30.4)."""
+        return (self.whole or self).start[1]
 
     @property
     def time(self) -> tuple[int, int]:
@@ -133,6 +141,15 @@ class Row:
     def ended(self) -> bool:
         """LOG-23.5."""
         return self.state != OPEN
+
+    @property
+    def places(self) -> tuple[int, int] | None:
+        """Lowest and highest whole number for a split or manual trip (LOG-30.2)."""
+        if self.explained:
+            lo, hi = math.floor(self.lo) + 1, math.ceil(self.hi) - 1
+        else:
+            lo, hi = math.ceil(self.lo), math.floor(self.hi)
+        return (lo, hi) if hi - lo >= (0 if self.explained else 1) else None
 
     def target(self) -> Target:
         """What an entry made for this row stores (LOG-22.2)."""
@@ -345,7 +362,7 @@ class Logbook:
     commands: dict[int, Command]
     ineffective: set[int]  # undone
     removed: set[int]  # splits, manual trips and markers
-    orphaned: set[int]  # commands of which an entry belongs nowhere
+    orphaned: dict[int, set[int]]  # command: its targets that belong nowhere
     superseded: set[int]  # manual trips over distance that is recorded now
     collisions: list[tuple[str, int]]  # rule broken (code), command
     markers: list[Marker]
@@ -364,6 +381,40 @@ class Logbook:
         return {
             p for i in range(len(c.targets)) for p in self._places.get((c.no, i), ())
         }
+
+    def earliest(self, row: Row) -> int | None:
+        """The earliest start in unexplained distance (LOG-26.1), if limited."""
+        if row.start[0] is not None:
+            return row.start[0]
+        return max(  # the end of the segment before
+            (
+                r.end[1]
+                for r in self.rows
+                if r.unit == row.unit
+                and r.segment_id != row.segment_id
+                and r.start[1] <= row.start[1]
+            ),
+            default=None,
+        )
+
+    def times(self, row: Row) -> tuple[int | None, int]:
+        """The times that a split or manual trip in a row can have (LOG-30.2)."""
+        if row.explained:
+            return row.earliest, row.end[1]
+        lo, hi = self.earliest(row), row.end[1]
+        for r in self.rows:  # manual trips beside it
+            if r.segment_id != row.segment_id or r.command is None:
+                continue
+            if r.hi <= row.lo:
+                lo = max(lo or 0, r.end[1])
+            else:
+                hi = min(hi, r.start[1])
+        return lo, hi
+
+    def gone(self, no: int) -> bool:
+        """Whether no target of a command has a place (LOG-30.9)."""
+        c = self.commands[no]
+        return not any(self._places.get((no, i)) for i in range(len(c.targets)))
 
     def landed(self, name: str, role: str, item: int) -> list[int]:
         """The effective commands of a field on a charge or session."""
@@ -423,7 +474,7 @@ def build(
     """Fold the log over the published rows; `commands` in their order."""
     out = undone(commands)
     book = Logbook(
-        [], {c.no: c for c in commands}, out, set(), set(), set(), [], [], {}, {},
+        [], {c.no: c for c in commands}, out, set(), {}, set(), [], [], {}, {},
         set(), {}, {},
     )  # fmt: skip
     active = [c for c in commands if c.no not in out]
@@ -436,7 +487,7 @@ def build(
     rows = [_row(s) for s in segments]
     rows = _manual_trips(book, active, rows)
     rows = _split(book, active, rows)
-    rows.sort(key=lambda r: (r.start[1], r.lo))
+    rows.sort(key=lambda r: (r.begin, r.lo))
     book.rows = rows
     _fields(book, commands, rows)
     _markers(book, active, commands)
@@ -489,7 +540,10 @@ def _manual_trips(
             if b - a >= 1 and (best is None or b - a > best[0]):
                 best = b - a, r, a, b
         if best is None:
-            (book.superseded if near else book.orphaned).add(c.no)
+            if near:
+                book.superseded.add(c.no)
+            else:
+                book.orphaned[c.no] = {0}
             continue
         _, r, a, b = best
         taken[id(r)].append(
@@ -525,8 +579,10 @@ def _split(book: Logbook, active: Sequence[Command], rows: list[Row]) -> list[Ro
         target, at = c.targets[0], c.fields["at"]
         found = index.place(target)
         if not found:
-            book.orphaned.add(c.no)
-        if any(r.splits and at in (r.lo, r.hi) for r in found):
+            book.orphaned[c.no] = {0}
+        if any(
+            (r.split_lo and at == r.lo) or (r.split_hi and at == r.hi) for r in found
+        ):
             book.collisions.append(("outside", c.no))  # divided there already
         for r in found:
             divided = any(  # by the evaluation itself (LOG-25.5)
@@ -542,10 +598,10 @@ def _split(book: Logbook, active: Sequence[Command], rows: list[Row]) -> list[Ro
                 start: tuple[int | None, int] = (max(time, r.start[1]),) * 2
             else:
                 end = start = (r.start[0], r.end[1])
-            made_by = (*r.splits, c.no)
+            part = replace(r, origin="split", whole=r.whole or r)
             parts = [
-                replace(r, hi=at, end=end, origin="split", splits=made_by),
-                replace(r, lo=at, start=start, origin="split", splits=made_by),
+                replace(part, hi=at, end=end, split_hi=c.no),
+                replace(part, lo=at, start=start, split_lo=c.no),
             ]
             index.remove(r)
             del left[id(r)]
@@ -571,7 +627,7 @@ def _fields(book: Logbook, commands: Sequence[Command], rows: list[Row]) -> None
         "restore": lambda _: None,
     }
     found: dict[tuple[int, str], list[_Entry]] = defaultdict(list)
-    lost: dict[tuple[str, Target], int | None] = {}
+    lost: dict[tuple[str, Target], tuple[int, int] | None] = {}
     by_row = {id(r): r for r in rows}
     for r in rows:
         r.numbers = (
@@ -597,10 +653,12 @@ def _fields(book: Logbook, commands: Sequence[Command], rows: list[Row]) -> None
             if c.kind not in values or c.no in book.ineffective:
                 continue
             value = values[c.kind](c)
-            lost[name, t] = c.no if value is not None and not places else None
+            lost[name, t] = (c.no, i) if value is not None and not places else None
             for r in places:
                 found[id(r), name].append(_Entry(c.no, value, t))
-    book.orphaned |= {no for no in lost.values() if no is not None}
+    for nowhere in lost.values():
+        if nowhere is not None:
+            book.orphaned.setdefault(nowhere[0], set()).add(nowhere[1])
     for (key, name), entries in found.items():
         row = by_row[key]
         counting = _counting(row, entries)
@@ -714,7 +772,7 @@ def _items(
         here[c.no] = c
         if name == "link":
             charge_of[c.no] = ids[1] if len(ids) > 1 else None
-    book.orphaned |= {no for no in lost.values() if no is not None}
+    book.orphaned |= {no: {0} for no in lost.values() if no is not None}
     for charge, found in landed["receipt"].items():
         found = {n: c for n, c in found.items() if _says(c)}
         if len(found) == 1:
@@ -755,14 +813,14 @@ def shares(
 ) -> Shares:
     """Assigned distance per window [start, end) and trips without a driver."""
     mine = [r for r in rows if r.unit == unit]
-    begins = [r.start[1] for r in mine if r.driver_state == "assigned"]
+    begins = [r.begin for r in mine if r.driver_state == "assigned"]
     if not begins:
         return Shares((None,) * len(windows), None)
     first = min(begins)
-    mine = [r for r in mine if r.start[1] >= first]
+    mine = [r for r in mine if r.begin >= first]
     out: list[float | None] = []
     for start, end in windows:
-        inside = [r for r in mine if start <= r.start[1] < end]
+        inside = [r for r in mine if start <= r.begin < end]
         total = sum(r.distance for r in inside)
         part = sum(r.distance for r in inside if r.driver_state == "assigned")
         out.append(100 * part / total if total else None)

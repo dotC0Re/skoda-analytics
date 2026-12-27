@@ -5,20 +5,6 @@
     "granularity",
     "vehicle"
   ],
-  "trips": [
-    "cursor",
-    "date",
-    "granularity",
-    "revision",
-    "vehicle"
-  ],
-  "charges": [
-    "cursor",
-    "date",
-    "granularity",
-    "revision",
-    "vehicle"
-  ],
   "model": [
     "vehicle"
   ],
@@ -44,6 +30,7 @@
     "date",
     "granularity",
     "revision",
+    "sessions",
     "vehicle"
   ],
   "drivers": [],

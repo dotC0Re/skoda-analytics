@@ -225,13 +225,11 @@ async def client(hass: HomeAssistant, hub: Any, hass_ws_client: Any) -> Client:
 ARGS: dict[str, dict[str, Any]] = {
     "info": {},
     "overview": {"vehicle": A, "granularity": "month"},
-    "trips": {"vehicle": A, "granularity": "month"},
-    "charges": {"vehicle": A, "granularity": "month"},
     "model": {"vehicle": A},
     "quality": {"vehicle": A},
     "logbook": {"vehicle": A, "granularity": "month"},
     "corrections": {"vehicle": A},
-    "charge_entries": {"vehicle": A, "granularity": "month"},
+    "charge_entries": {"vehicle": A, "granularity": "month", "sessions": True},
     "drivers": {},
     "markers": {"vehicle": A},
     "command": {
@@ -287,9 +285,9 @@ async def test_subscription_ends_with_the_right(
 
 async def test_invalid_requests(hass: HomeAssistant, hub: Any, client: Client) -> None:
     """Fixed codes and texts; a message never repeats a checked value."""
-    for name in ("overview", "trips", "charges", "model", "quality"):
+    for name in ("overview", "logbook", "charge_entries", "model", "quality"):
         assert await client.error(name, **ARGS[name] | {"vehicle": "x"}) == "not_found"
-    base = ARGS["trips"]
+    base = ARGS["logbook"]
     for bad in (
         {"granularity": "day"},
         {"date": "SECRET"},
@@ -298,11 +296,11 @@ async def test_invalid_requests(hass: HomeAssistant, hub: Any, client: Client) -
         {"cursor": "2025-01-01"},  # without its revision
         {"cursor": "SECRET", "revision": "r"},
     ):
-        answer = await client.call("trips", **base | bad)
+        answer = await client.call("logbook", **base | bad)
         assert answer["error"]["code"] == "invalid_format"
         assert "SECRET" not in json.dumps(answer)
     for bad in ({"date": 5}, {"extra": 1}, {"date": "x" * 65}):
-        assert await client.error("trips", **base | bad) == "invalid_format"
+        assert await client.error("logbook", **base | bad) == "invalid_format"
 
     assert await hass.config_entries.async_unload(hub.entry_id)
     for name, args in ARGS.items():
@@ -363,7 +361,7 @@ async def test_days_and_quantities(hub: Any, client: Client) -> None:
     assert (view["charges"], view["charges_wallbox"]) == (2, 1)
     assert view["last_trip"]["distance"] == 4
 
-    trips = await client.ok("trips", **month)
+    trips = await client.ok("logbook", **month)
     days = {d["date"][8:]: d for d in trips["days"]}
     assert list(days) == ["31", "30", "29", "20", "15", "12", "08", "07", "03"]
     assert {d: v["distance"] for d, v in days.items()} == {
@@ -382,7 +380,7 @@ async def test_days_and_quantities(hub: Any, client: Client) -> None:
         "lo": None, "hi": us(2025, 3, 20, 7), "basis": "departure_report",
     }  # fmt: skip
 
-    listed = await client.ok("charges", **month)
+    listed = await client.ok("charge_entries", **month)
     assert [d["date"] for d in listed["days"]] == ["2025-03-15", "2025-03-07"]
     odd, normal = (d["rows"][0] for d in listed["days"])
     assert odd["marks"] == ["interrupted", "charging_conflict"]
@@ -390,7 +388,7 @@ async def test_days_and_quantities(hub: Any, client: Client) -> None:
     assert (normal["soc_gain"], normal["peak_power_kw"]) == (40, 10.5)
 
     # The trip into April belongs to March, but its strip item to both.
-    april = await client.ok("trips", **month | {"date": "2025-04-10"})
+    april = await client.ok("logbook", **month | {"date": "2025-04-10"})
     assert [(d["date"], d["distance"]) for d in april["days"]] == [
         ("2025-04-02", 4), ("2025-04-01", None),
     ]  # fmt: skip
@@ -433,7 +431,7 @@ async def test_equal_to_the_sensors(
     await until(hass, lambda: state("known_distance").state == "95.0")
     for granularity in ("week", "month", "year"):
         view = await client.ok("overview", vehicle=A, granularity=granularity)
-        listed = await client.ok("trips", vehicle=A, granularity=granularity)
+        listed = await client.ok("logbook", vehicle=A, granularity=granularity)
         for quantity in ("known_distance", "unexplained_distance", "detected_sections"):
             sensor = state(f"{quantity}_{granularity}")
             assert float(sensor.state) == view["current"][quantity]
@@ -546,12 +544,12 @@ async def test_pages_and_revisions(
     year = {"vehicle": A, "granularity": "year", "date": "2025-06-01"}
 
     async def load() -> list[dict[str, Any]]:
-        pages = [await client.ok("trips", **year)]
+        pages = [await client.ok("logbook", **year)]
         while pages[-1]["cursor"]:
             last = pages[-1]
             pages.append(
                 await client.ok(
-                    "trips", **year, revision=last["revision"], cursor=last["cursor"]
+                    "logbook", **year, revision=last["revision"], cursor=last["cursor"]
                 )
             )
         return pages
@@ -568,24 +566,24 @@ async def test_pages_and_revisions(
     # Row IDs start again with rows of the other vehicle: keys stay with a row.
     other = [trip(us(2025, 1, 1, 6), 1, vehicle_id=B, chain="s:9")]
     await publish(runtime, rows)
-    assert await client.error("trips", **year, **more) == "revision_changed"
+    assert await client.error("logbook", **year, **more) == "revision_changed"
     again = await load()
     assert again[0]["revision"] != first["revision"]
     assert [r["key"] for p in again for d in p["days"] for r in d["rows"]] == keys
     await publish(runtime, [*other, *[r | {"km": 1} for r in rows]])
-    foreign = await client.ok("trips", **year | {"vehicle": B})
+    foreign = await client.ok("logbook", **year | {"vehicle": B})
     assert foreign["days"][0]["rows"][0]["key"] not in keys
 
     # Restart (also with a restored file) and another time zone.
-    first = await client.ok("trips", **year)
+    first = await client.ok("logbook", **year)
     more = {"revision": first["revision"], "cursor": first["cursor"]}
     await hass.config.async_set_time_zone("America/New_York")
-    assert await client.error("trips", **year, **more) == "revision_changed"
+    assert await client.error("logbook", **year, **more) == "revision_changed"
     await hass.config.async_set_time_zone("Europe/Berlin")
-    await client.ok("trips", **year, **more)
+    await client.ok("logbook", **year, **more)
     assert await hass.config_entries.async_reload(hub.entry_id)
     await until(hass, lambda: hub.runtime_data.activated)
-    assert await client.error("trips", **year, **more) == "revision_changed"
+    assert await client.error("logbook", **year, **more) == "revision_changed"
 
 
 # ------------------------------------------------------------ live state (T-LOG-11)
@@ -600,7 +598,7 @@ async def test_pause_and_stopped_writer(
     assert (await client.event())["live"]["paused"] is False
     await backup.async_pre_backup(hass)
     assert (await client.event())["live"]["paused"] is True
-    assert await client.error("trips", **ARGS["trips"]) == "paused"
+    assert await client.error("logbook", **ARGS["logbook"]) == "paused"
     for name in ("info", "quality"):
         answer = await client.ok(name, **ARGS[name])
         assert answer["live"]["paused"] is True
@@ -612,7 +610,7 @@ async def test_pause_and_stopped_writer(
     await backup.async_post_backup(hass)
     assert await waiting == 5
     assert (await client.event())["live"]["paused"] is False
-    await client.ok("trips", **ARGS["trips"])
+    await client.ok("logbook", **ARGS["logbook"])
 
     runtime.writer.stop()
     await until(hass, lambda: not runtime.writer.is_alive())
@@ -628,7 +626,7 @@ async def test_writer_stops_during_a_request(hub: Any, client: Client) -> None:
     """The request ends at once, not after its timeout."""
     runtime = hub.runtime_data
     runtime.writer.query = lambda fn, done: None  # accepted, never answered
-    await client.ws.send_json_auto_id({"type": f"{DOMAIN}/trips", **ARGS["trips"]})
+    await client.ws.send_json_auto_id({"type": f"{DOMAIN}/logbook", **ARGS["logbook"]})
     await asyncio.sleep(0.1)
     runtime.writer.stop()
     async with asyncio.timeout(3):
@@ -779,7 +777,7 @@ def bounds(lo: Any = None, hi: Any = None) -> dict[str, Any]:
 
 
 async def energy_answers(client: Client) -> dict[str, Any]:
-    names = ("overview", "trips", "charges")
+    names = ("overview", "logbook", "charge_entries")
     answers = {name: await client.ok(name, **MARCH) for name in names}
     return answers | {"quality": await client.ok("quality", vehicle=A)}
 
@@ -833,8 +831,9 @@ async def test_energy_in_the_answers(
         "coverage": None, "charges_without_energy": 0,
         "reason": "charging_possible", "flags": [],
     }  # fmt: skip
-    estimate, shown = rows_of(after["trips"])
-    assert view["last_trip"] == estimate
+    estimate, shown = rows_of(after["logbook"])
+    # The same fields as in the logbook, except those of entries.
+    assert view["last_trip"].items() <= estimate.items()
     assert shown["energy"] == {
         "value": 1.235, "lo": 1.0, "hi": 1.5, "estimate": None,
         "consumption": 12.346, "method": "window", "reason": None,
@@ -845,25 +844,27 @@ async def test_energy_in_the_answers(
         "consumption": None, "method": "estimate", "reason": "below_resolution",
         "flags": [], "expected": None,
     }  # fmt: skip
-    assert not any("energy" in s for d in after["trips"]["days"] for s in d["strip"])
-    empty, full = rows_of(after["charges"])
+    assert not any("energy" in s for d in after["logbook"]["days"] for s in d["strip"])
+    empty, full = rows_of(after["charge_entries"])
     assert full["energy"] == {
         "value": 10.556, "lo": 10.0, "hi": 11.0, "source": "soc+wallbox",
         "wallbox": bounds(11.222, 11.778), "efficiency": bounds(0.9, 0.95),
+        "receipt": None,
         "reason": None, "flags": ["near_full"],
     }  # fmt: skip
     assert empty["energy"] == {
         "value": None, "lo": None, "hi": None, "source": None, "wallbox": bounds(),
         "efficiency": bounds(), "reason": "end_open", "flags": [],
+        "receipt": None,
     }  # fmt: skip
     assert after["quality"]["energy"] == {
         "conflicts": 0, "source_conflicts": 2, "assumed_share": 0.667,
         "capacity_missing": False, "energy_state": "ready",
         "unassigned": bounds(12.346), "outside": 1.235,
     }  # fmt: skip
-    assert {after[n]["energy_state"] for n in ("overview", "trips", "charges")} == {
-        "ready"
-    }
+    assert {
+        after[n]["energy_state"] for n in ("overview", "logbook", "charge_entries")
+    } == {"ready"}
 
     # ENE-30: the windows of the period and whether they have a distance (ANA-07).
     current = (us(2025, 3, 1), us(2025, 4, 1), True)
@@ -1089,12 +1090,12 @@ async def test_no_energy_without_a_result_for_the_run(
         runtime.energy, capacity[0] = result, usable
         answers = await energy_answers(client)
         view = answers["overview"]
-        rows = rows_of(answers["trips"]) + rows_of(answers["charges"])
+        rows = rows_of(answers["logbook"]) + rows_of(answers["charge_entries"])
         found = [view["current"]["energy"], view["previous"]["energy"]]
         assert [*found, *(r["energy"] for r in rows)] == [None] * 6, case
         assert view["last_trip"]["energy"] is None, case
-        assert [answers[n]["energy_state"] for n in ("overview", "trips", "charges")]\
-            == [state] * 3, case  # fmt: skip
+        names = ("overview", "logbook", "charge_entries")
+        assert [answers[n]["energy_state"] for n in names] == [state] * 3, case
         assert answers["quality"]["energy"] == NO_COUNTS | wallbox | {
             "capacity_missing": usable is None, "energy_state": state
         }, case  # fmt: skip
@@ -1142,7 +1143,7 @@ async def test_a_new_capacity(
         view = await client.ok("overview", **MARCH)
         revisions.append(view["revision"])
         assert view["current"]["energy"] is not None
-        trips = await client.ok("trips", **MARCH)
+        trips = await client.ok("logbook", **MARCH)
         # Every row found its energy; rows without evidence have no value.
         found = [r["energy"] for r in rows_of(trips)]
         assert [(e["value"], e["reason"]) for e in found] == [
@@ -1150,8 +1151,8 @@ async def test_a_new_capacity(
         ] * 2
     assert len(set(revisions)) == 3
     old = {"revision": revisions[-2], "cursor": "2025-03-04"}
-    assert await client.error("trips", **MARCH, **old) == "revision_changed"
-    await client.ok("trips", **MARCH, **old | {"revision": revisions[-1]})
+    assert await client.error("logbook", **MARCH, **old) == "revision_changed"
+    await client.ok("logbook", **MARCH, **old | {"revision": revisions[-1]})
 
     runtime.evaluator._set_view(runtime.evaluator.view)  # nothing new
     await client.silent()
@@ -1228,17 +1229,99 @@ def _shape(value: Any, path: str = "") -> set[str]:
 async def test_shapes_of_the_answers(
     hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The test page simulates exactly these answers (format.test.mjs; T-LOG-12)."""
+    """The test page simulates exactly these answers (format.test.mjs; T-LOG-12).
+
+    T-LOG-26: LOG-30.1 to 30.7, 30.9, 30.10: every field there is, in each form.
+    """
     monkeypatch.setattr(hub.runtime_data, "capacity", lambda _vehicle: 61.234)
     start = us(2031, 5, 5, 8)
     counts = {f"vehicle_1.validation.{name}": 0.9 for name in views.RATES}
+    lost = {"class": "unallocated", "start_lo": None}
+    charges = [
+        charge(start + i * DAY + 2 * HOUR, start + i * DAY + 4 * HOUR) for i in range(3)
+    ]
+    trips = [trip(start, 12), trip(start + HOUR, 8), trip(start + 5 * HOUR, 9)]
+    outage = trip(start + 9 * HOUR, 30, **lost)
+    await publish(hub.runtime_data, [*trips, outage], charges)
+
+    async def rows(name: str = "logbook") -> list[dict[str, Any]]:
+        args = MARCH | {"date": "2031-05-07"}
+        found = rows_of(await client.ok(name, **args))
+        return sorted(found, key=lambda r: r["start"]["hi"])
+
+    async def do(kind: str, row: dict[str, Any], field: str, **more: Any) -> None:
+        numbers[0] += 1
+        fields = {"targets": [{"target": row["target"], "expected": 0}]} | more
+        command_id = f"00000000-0000-4000-9000-{numbers[0]:012}"
+        fields |= {"vehicle": A, "command_id": command_id, "kind": kind}
+        assert (await client.ok("command", **fields))["stored"], field
+
+    numbers = [0]
+    drivers = []
+    for i, name in enumerate(("One", "Two")):
+        fields = {"command_id": f"00000000-0000-4000-a000-{i:012}"}
+        answer = await client.ok("command", **fields, kind="create_driver", name=name)
+        drivers.append(answer["driver"])
+    first, second, third, unexplained = await rows()
+    await do("assign", first, "driver", driver=drivers[0])
+    await do("assign", second, "driver", driver=drivers[1])
+    await do("note", third, "note", note="Note")
+    times = {"start": start + 9 * HOUR, "end": start + 9 * HOUR + MIN}
+    await do("manual_trip", unexplained, "manual", lo=1030, hi=1040, **times)
+    for row, kwh in zip(await rows("charge_entries"), (10, 20, 30), strict=True):
+        await do("receipt", row, "receipt", kwh=kwh)
+
+    # Afterwards: two trips are one, one has gone, one was recorded; two
+    # charges are one. Every list of `attention` has an entry.
+    joined = charge(charges[0]["start_hi"], charges[1]["end_hi"], evidence_key="i:1")
     run = await publish(
         hub.runtime_data,
-        [trip(start, 12)],
-        [charge(start + 2 * HOUR, start + 4 * HOUR)],
+        [
+            trip(start, 20),
+            trip(start + 9 * HOUR, 9, **lost),
+            trip(start + 9 * HOUR, 30),
+        ],
+        [joined, charges[2]],
         counts,
     )
-    fake = FakeVehicle(trips={1: TripEnergy()}, charges={1: ChargeEnergy()})
+    sessions = [
+        {
+            "run_id": run, "evidence_key": f"w:{i}", "state": "consolidated",
+            "mapping_version": 1, "start_lo": at, "start_hi": at, "end_lo": at + HOUR,
+            "end_hi": at + HOUR, "link": "none", "evidence": "{}",
+        }
+        for i, at in enumerate((joined["start_hi"], joined["start_hi"] + HOUR))
+    ]  # fmt: skip
+
+    def add(db: Any, _session: int) -> None:
+        for row in sessions:
+            _insert(db, "wallbox_session", row)
+        db.conn.execute(
+            "UPDATE charging_segment SET session_id = 1 WHERE charge_id = 1"
+        )
+
+    await hub.runtime_data.async_transaction(add)
+    hub.runtime_data.logbooks._kept.clear()
+    await do("split", (await rows())[0], "split", at=1005)
+    month = MARCH | {"date": "2031-05-07", "sessions": True}
+    listed = rows_of(await client.ok("charge_entries", **month))
+    (alone,) = (r for r in listed if r["type"] == "session")
+    await do("link", alone, "link", to="other")
+    marker = {"vehicle": A, "command_id": "00000000-0000-4000-b000-000000000000"}
+    marker |= {
+        "kind": "marker",
+        "marker": "workshop",
+        "at": us(2025, 5, 5),
+        "note": "Note",
+    }
+    marked = await client.ok("command", **marker)
+    marker["command_id"] = marker["command_id"][:-1] + "1"
+    changed = {"concerns": marked["command"], "expected": marked["command"]}
+    await client.ok("command", **marker | {"kind": "change_marker"} | changed)
+    ids = (1, 2, 3)
+    fake = FakeVehicle(
+        trips={i: TripEnergy() for i in ids}, charges={i: ChargeEnergy() for i in ids}
+    )
     young = replace(learned().changes[0], detected=now_us())
     fake.shown = replace(learned(), changes=(young,))
     hub.runtime_data.energy = EnergyResult(run, 1, {A: fake}, HubEnergy())
@@ -1260,12 +1343,18 @@ async def test_shapes_of_the_answers(
             dated = {"date": "2031-05-07"} if "granularity" in args else {}
             answer = await client.ok(name, **args, **dated)
         shapes[name] = sorted(_shape(answer))
+    limits = {"items": 500, "name": 50, "note": 500, "receipt": 300}
+    assert (await client.ok("info"))["limits"] == limits  # LOG-30.10
     path = Path(__file__).parent / "frontend" / "shapes.json"
     assert shapes == json.loads(path.read_text(encoding="utf-8"))
 
 
 def test_fields_of_the_requests() -> None:
-    """T-LOG-19: LOG-18.1: the simulated backend refuses every other field."""
+    """T-LOG-19: LOG-18.1: the simulated backend refuses every other field.
+
+    T-LOG-26: LOG-30.11: the two replaced commands are gone.
+    """
+    assert not {"trips", "charges"} & {*api.COMMANDS}
     fields = {name: sorted(map(str, c[1])) for name, c in api.COMMANDS.items()}
     path = Path(__file__).parent / "frontend" / "commands.json"
     assert fields == json.loads(path.read_text(encoding="utf-8"))

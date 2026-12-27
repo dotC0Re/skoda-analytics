@@ -198,6 +198,7 @@ export class Backend {
         version: "0.0.0-test",
         vehicles: this.options.vehicles,
         live: this.live,
+        limits: { items: 500, name: 50, note: 500, receipt: 300 },
         database: { data: head, reason: null },
       };
     }
@@ -229,7 +230,7 @@ export class Backend {
       other_unit: this.options.otherUnit ?? 0,
     };
     if (name === "overview") return this.#overview(head, period, inside);
-    const items = name === "trips" ? this.trips : this.charges;
+    const items = name === "logbook" ? this.trips : this.charges;
     return this.#list(name, head, period, inside(items), message.cursor);
   }
 
@@ -295,9 +296,9 @@ export class Backend {
       period,
       energy_state: this.energyState,
       days: shown.map(([day, rows]) => {
-        const of = name === "trips" ? tripEnergy : chargeEnergy;
+        const of = name === "logbook" ? tripEnergy : chargeEnergy;
         const listed = rows.map((row) => ({ ...row, energy: this.energy(of(row)) }));
-        if (name === "charges") return { date: day, rows: listed };
+        if (name === "charge_entries") return { date: day, rows: listed };
         const [y, m, d] = day.split("-").map(Number);
         const start = midnight(y, m - 1, d);
         const touches = (i) =>

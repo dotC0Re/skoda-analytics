@@ -231,12 +231,12 @@ def test_orphaned_and_back() -> None:
     log = Log()
     no = log.assign("A", T1, T2)
     lost = log.book(T1, gap(100, 120, 15, 30))
-    assert (drivers(lost), lost.orphaned) == (["A"], {no})
+    assert (drivers(lost), lost.orphaned) == (["A"], {no: {1}})
     assert [r.numbers for r in lost.rows if not r.explained] == [{"manual": 0}]
     again = log.book(T1, T2)
-    assert (drivers(again), again.orphaned) == (["A", "A"], set())
+    assert (drivers(again), again.orphaned) == (["A", "A"], {})
     log.assign("B", T2)
-    assert log.book(T1, gap(100, 120, 15, 30)).orphaned == {no + 1}
+    assert log.book(T1, gap(100, 120, 15, 30)).orphaned == {no + 1: {0}}
     log.assign(None, T2)
     assert not log.book(T1, gap(100, 120, 15, 30)).orphaned  # nothing to lose
 
@@ -427,7 +427,8 @@ def test_split_and_its_times() -> None:
     a, b = log.book(trip).rows
     assert (a.start, a.end) == ((h(19.9), h(20)), (h(20.5), h(20.5)))
     assert (b.start, b.end) == ((h(20.5), h(20.5)), (h(21) - MIN, h(21)))
-    assert (a.segment_id, a.splits, b.splits) == (100, (first,), (first,))
+    assert (a.segment_id, a.split_lo, a.split_hi) == (100, None, first)
+    assert (b.split_lo, b.split_hi) == (first, None)
     for time, inside in (
         (h(19.9), True), (h(19.9) - 1, False), (h(21), True), (h(21) + 1, False),
         (None, False),
@@ -497,7 +498,7 @@ def test_split_after_a_recalculation() -> None:
         no = log.add("split", T2, at=110)
         book = log.book(*rows)
         assert [r.lo for r in book.rows] == want
-        assert book.orphaned == ({no} if not book.rows[0].explained else set())
+        assert book.orphaned == ({no: {0}} if not book.rows[0].explained else {})
     # 1 km from an end: that end is no division, wherever it moves by 1 km.
     log = Log()
     log.add("split", T2, at=101)
@@ -590,10 +591,10 @@ def test_manual_trip_beside_recorded_ones() -> None:
     assert drivers(log.book(seg(100, 150, 19))) == ["A"]
     # Nothing there at all.
     book = log.book(seg(500, 510, 20))
-    assert (book.orphaned, book.superseded) == ({1, 2}, set())
+    assert (book.orphaned, book.superseded) == ({1: {0}, 2: {0}}, set())
     log = Log()
     log.add("manual_trip", empty, lo=110, hi=130, start=h(20), end=h(21))
-    assert log.book(seg(80, 110, 20)).orphaned == {1}
+    assert log.book(seg(80, 110, 20)).orphaned == {1: {0}}
 
 
 def test_entries_of_a_trip_that_is_unexplained_again() -> None:
@@ -611,10 +612,10 @@ def test_entries_of_a_trip_that_is_unexplained_again() -> None:
             (trip, *more) = [r for r in book.rows if r.explained]
             if rows[0] is a:
                 assert (trip.driver, trip.hidden, trip.notes) == ("A", False, [])
-                assert (more, book.orphaned) == ([], {2, 3, 4, 5})
+                assert (more, book.orphaned) == ([], dict.fromkeys((2, 3, 4, 5), {0}))
             else:
                 assert {r.driver for r in (trip, *more)} == {"B"}
-                assert book.orphaned == {1}
+                assert book.orphaned == {1: {0}}
     # Unexplained distance beside it, or in a part of it, takes nothing away.
     for rows in (
         [gap(99, 100, 9, 10), seg(101, 102, 10)],
@@ -717,8 +718,8 @@ def test_receipts_and_their_charges() -> None:
     assert log.book(charges=[other, C2]).receipts == {5: Receipt(no, 31.0)}
     twice = [other, Item(6, "i:6", h(9), h(10.5))]
     book = log.book(charges=twice)
-    assert (book.receipts, book.orphaned) == ({}, {no})
-    assert log.book(charges=[C2]).orphaned == {no}
+    assert (book.receipts, book.orphaned) == ({}, {no: {0}})
+    assert log.book(charges=[C2]).orphaned == {no: {0}}
     for lo, found in ((h(12), False), (h(12) - 1, True)):
         assert bool(log.book(charges=[Item(5, "i:5", lo, h(14))]).receipts) == found
     # The key decides, wherever its times are now.
@@ -746,7 +747,7 @@ def test_receipts_and_their_charges() -> None:
     log.add("receipt", item("charge", merged), kwh=None)
     book = log.book(charges=[merged])
     assert (book.receipts, book.unused) == ({}, set())
-    assert not log.book(charges=[C2]).orphaned & {new, new + 1}
+    assert not log.book(charges=[C2]).orphaned.keys() & {new, new + 1}
     log.undo(new + 1)
     assert log.book(charges=[merged]).receipts == {9: Receipt(new, 36.0)}
 
@@ -774,7 +775,7 @@ def test_links_of_the_wallbox() -> None:
     assert (book.links, book.collisions) == ({8: Link(4, 2)}, [])
     book = log.book(charges=[C1], sessions=[S1, S2])
     # The newer link has replaced "another vehicle", also without its charge.
-    assert (book.links, book.orphaned) == ({}, {4})
+    assert (book.links, book.orphaned) == ({}, {4: {0}})
 
     # An import in the place of the charge: a receipt fits it, a link never.
     log = Log()
@@ -784,7 +785,7 @@ def test_links_of_the_wallbox() -> None:
         other = Item(5, "i:5", h(11), h(14), imported=imported)
         book = log.book(charges=[other], sessions=[S1])
         assert (book.links, set(book.receipts)) == (links, {5})
-        assert book.orphaned == ({link} if imported else set())
+        assert book.orphaned == ({link: {0}} if imported else {})
 
 
 # --------------------------------------------------------------- sensors
@@ -812,3 +813,9 @@ def test_shares() -> None:
         pytest.approx(100 * 30 / 90), 100.0,
     )  # fmt: skip
     assert shares(log.book(*trips).rows, None, windows) == ((None,) * 4, None)
+    # LOG-30.4: both parts count in the period in which the whole trip begins.
+    log = Log()
+    log.assign("A", trips[4])
+    log.add("split", trips[4], at=150, time=h(50.4))
+    windows = [(h(0), h(50.3)), (h(50.3), h(60))]
+    assert shares(log.book(*trips).rows, "km", windows) == ((100.0, None), 0)

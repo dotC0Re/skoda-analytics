@@ -21,10 +21,16 @@ from typing import TYPE_CHECKING, Any, Final
 
 import voluptuous as vol
 
-from .charging import ChargingParams
 from .corrections import FIELDS, Command, Logbook, Row, Target
 from .entries import Published, fold
-from .logbook import item_target, overlapping, row_target, rows_json
+from .logbook import (
+    in_reach,
+    item_target,
+    overlapping,
+    read_items,
+    row_target,
+    rows_json,
+)
 from .views import Context, ReadError
 
 if TYPE_CHECKING:
@@ -477,21 +483,10 @@ class _Entry:
     def _manual_trip(self) -> _New:
         (row,) = self._rows("manual")
         lo, hi, start, end = (self.msg[k] for k in ("lo", "hi", "start", "end"))
-        earliest = row.start[0]
-        if earliest is None:  # LOG-26.1: the end of the segment before
-            earliest = max(
-                (
-                    r.end[1]
-                    for r in self.book.rows
-                    if r.unit == row.unit
-                    and r.segment_id != row.segment_id
-                    and r.start[1] <= row.start[1]
-                ),
-                default=0,
-            )
+        earliest = self.book.earliest(row)
         if not (row.lo <= lo and lo + 1 <= hi <= row.hi):
             raise ReadError("outside")
-        if not earliest <= start < end <= row.end[1]:
+        if not (earliest or 0) <= start < end <= row.end[1]:
             raise ReadError("outside")
         return _New(
             fields={"lo": lo, "hi": hi, "start": start, "end": end},
@@ -537,7 +532,7 @@ class _Entry:
         found = next(
             (
                 x
-                for x in _items(self.db, self.vehicle, role)
+                for x in read_items(self.db, self.vehicle, role)
                 if item_target(self.ctx, role, self.vehicle, x["key"])
                 == wanted["target"]
             ),
@@ -574,39 +569,10 @@ class _Entry:
         new.fields["to"] = self.msg["to"]
         if self.msg["to"] == "charge":
             charge = self._item("charge", self.msg["charge"], "link")
-            a, b = session["place"], charge["place"]
-            tolerance = ChargingParams().link_tolerance
-            if min(a.at_hi, b.at_hi) + tolerance < max(a.at_lo, b.at_lo):
+            if not in_reach(session, charge):
                 raise ReadError("outside")
-            new.targets.append(b)
+            new.targets.append(charge["place"])
         return new
-
-
-def _items(db: Database, vehicle: str, role: str) -> list[dict[str, Any]]:
-    """Charges of a vehicle or all wallbox sessions, with their widest times."""
-    if role == "charge":
-        rows = db.conn.execute(
-            "SELECT charge_id, evidence_key, state, kind,"
-            " coalesce(start_lo, start_hi, end_lo, end_hi),"
-            " coalesce(end_hi, end_lo, start_hi, start_lo)"
-            " FROM charging_segment WHERE vehicle_id = ?",
-            (vehicle,),
-        )
-    else:
-        rows = db.conn.execute(
-            "SELECT session_id, evidence_key, state, NULL, start_lo,"
-            " coalesce(end_hi, end_lo, start_hi) FROM wallbox_session"
-        )
-    return [
-        {
-            "id": i,
-            "key": key,
-            "state": state,
-            "kind": kind,
-            "place": Target(role, None, 0.0, 0.0, key, lo, hi),
-        }
-        for i, key, state, kind, lo, hi in rows
-    ]
 
 
 def _check_result(published: Published, book: Logbook, kind: str, new: _New) -> None:

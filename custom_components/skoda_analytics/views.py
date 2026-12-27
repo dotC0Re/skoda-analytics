@@ -246,7 +246,7 @@ def public(row: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in row.items() if k not in helpers}
 
 
-def _strip(row: dict[str, Any]) -> dict[str, Any]:
+def strip(row: dict[str, Any]) -> dict[str, Any]:
     """The part of a row that the day strip draws."""
     kept = {k: row[k] for k in ("key", "state", "start", "end")}
     if "class" in row:
@@ -362,13 +362,12 @@ def charge_energy(
     e = vehicle.charges.get(charge_id) if vehicle else None
     if e is None:
         return None
-    # `charges` does not know receipts, `charge_entries` adds them (D-78).
-    known = [s for s in (e.source or "").split("+") if s not in ("", "receipt")]
     return {
         "value": _round(e.value),
         "lo": _round(e.lo),
         "hi": _round(e.hi),
-        "source": "+".join(known) or None,
+        "source": e.source,
+        "receipt": e.receipt,
         "wallbox": _range(e.wallbox),
         "efficiency": _range(e.efficiency),
         "reason": e.reason,
@@ -528,89 +527,30 @@ def page(
     return page, page[-1][1] if len(listed) > limit else None
 
 
-def read_trips(db: Database, ctx: Context, req: Request, limit: int) -> dict[str, Any]:
-    """`trips`: whole days with their distance, rows and strip."""
-    head, run = _head(db, ctx)
-    unit = newest_unit(db, req.vehicle)
-    period = read_period(db, ctx, req, unit)
-    start, end = period["start"], period["end"]
+def read_strip(
+    db: Database, ctx: Context, vehicle: str, unit: str | None, start: int, end: int
+) -> list[dict[str, Any]]:
+    """Recorded trips and charges that reach into a period (LOG-30.1)."""
+    bounds = {"a": start, "b": end}
     trips = read_segments(
         db,
         ctx,
-        req.vehicle,
+        vehicle,
         f"unit = :unit AND start_hi < :b AND {_TRIP_END} >= :a",
         unit=unit,
-        a=start,
-        b=end,
+        **bounds,
     )
-    charges = read_charge_rows(
-        db,
-        ctx,
-        req.vehicle,
-        f"{CHARGE_BEGIN} < :b AND {_CHARGE_END} >= :a",
-        a=start,
-        b=end,
+    return trips + read_charge_rows(
+        db, ctx, vehicle, f"{CHARGE_BEGIN} < :b AND {_CHARGE_END} >= :a", **bounds
     )
-    state, energy = _vehicle_energy(ctx, run, req.vehicle)
-    days = Days(split_period("day", start, end, ctx.tz))
-    for row in trips:
-        row["energy"] = trip_energy(energy, row["id"])
-        days.add(row, True)
-    for row in charges:
-        days.add(row, False)
-    listed, cursor = page(ctx, req, head, days, limit)
-    values = _values(
-        db, req.vehicle, trips, [days.windows[i] for i, _ in listed], ctx.now
-    )
-    return {
-        **head,
-        "period": period,
-        "energy_state": state,
-        "days": [
-            {
-                "date": day,
-                "start": days.windows[i][0],
-                "end": days.windows[i][1],
-                "distance": _round(value.known_distance),
-                "rows": [public(r) for r in reversed(days.rows[i])],
-                "strip": [_strip(r) for r in days.items[i]],
-            }
-            for (i, day), value in zip(listed, values, strict=True)
-        ],
-        "cursor": cursor,
-    }
 
 
-def read_charges(
-    db: Database, ctx: Context, req: Request, limit: int
-) -> dict[str, Any]:
-    """`charges`: whole days with the charges that begin on them."""
-    head, run = _head(db, ctx)
-    state, energy = _vehicle_energy(ctx, run, req.vehicle)
-    period = read_period(db, ctx, req, newest_unit(db, req.vehicle))
-    start, end = period["start"], period["end"]
-    days = Days(split_period("day", start, end, ctx.tz))
-    for row in read_charge_rows(
-        db,
-        ctx,
-        req.vehicle,
-        f"{CHARGE_BEGIN} >= :a AND {CHARGE_BEGIN} < :b",
-        a=start,
-        b=end,
-    ):
-        row["energy"] = charge_energy(energy, row["id"])
-        days.add({**row, "until": row["begin"]}, True)
-    listed, cursor = page(ctx, req, head, days, limit)
-    return {
-        **head,
-        "period": period,
-        "energy_state": state,
-        "days": [
-            {"date": day, "rows": [public(r) for r in reversed(days.rows[i])]}
-            for i, day in listed
-        ],
-        "cursor": cursor,
-    }
+def has_evidence(
+    db: Database, ctx: Context, vehicle: str, windows: list[tuple[int, int]]
+) -> list[bool]:
+    """Whether 0 km is known in windows without a trip (LOG-05, never 0 for nothing)."""
+    values = _values(db, vehicle, [], windows, ctx.now) if windows else []
+    return [v.known_distance is not None for v in values]
 
 
 # ---------------------------------------------------- learned consumption

@@ -126,14 +126,26 @@ def read_entries(
     """The entries that change energies, of all vehicles (ENE-39 to ENE-41).
 
     A session belongs to one charge: a vehicle that names one goes before a
-    vehicle that only says it is not its own, then the later link counts.
+    vehicle that only says it is not its own, then the later link counts. That
+    it is not its own says nothing about the charge of another one (LOG-30.8).
     """
+    vehicles = list(vehicles)
+    owner = {
+        session: vehicle
+        for session, vehicle in db.conn.execute(
+            "SELECT session_id, vehicle_id FROM charging_segment"
+            " WHERE session_id IS NOT NULL"
+        )
+        if vehicle in vehicles
+    }
     entries: dict[str, VehicleEntries] = {}
     links: dict[int, tuple[bool, int, int | None]] = {}
     for vehicle in vehicles:
         book = books.get(db, vehicle)
         entries |= book.entries(vehicle).vehicles
         for session, link in book.links.items():
+            if link.charge is None and owner.get(session, vehicle) != vehicle:
+                continue
             mine = link.charge is not None, link.command, link.charge
             if session not in links or mine[:2] > links[session][:2]:
                 links[session] = mine

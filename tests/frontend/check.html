@@ -220,10 +220,10 @@
   page.backend.publish();
   await sleep(40);
   expect(all(page, ".banner").length === 1 && all(page, ".day").length === 10, "pause: refresh fails quietly");
-  calls = count(page, "trips");
+  calls = count(page, "logbook");
   page.backend.setLive({ paused: false, recording: "recording" });
   await sleep(80);
-  expect(count(page, "trips") > calls && !all(page, ".banner").length, "end of the pause: refreshed");
+  expect(count(page, "logbook") > calls && !all(page, ".banner").length, "end of the pause: refreshed");
 
   // reload of the integration
   page.backend.setLive({ loaded: false });

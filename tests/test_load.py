@@ -229,7 +229,7 @@ async def _measure_api(hass: HomeAssistant, runtime: Any, mileage: str) -> None:
 
     runtime.async_query = timed
     results = {}
-    lists = ("overview", "trips", "charges")
+    lists = ("overview", "logbook", "charge_entries")
     requests = [(n, g) for n in lists for g in ("month", "year")]
     for name, granularity in [("info", ""), ("quality", ""), *requests]:
         for value in range(20):
@@ -239,7 +239,7 @@ async def _measure_api(hass: HomeAssistant, runtime: Any, mileage: str) -> None:
             message |= {"granularity": granularity, "date": day.date().isoformat()}
         answer = await api.COMMANDS[name][0](hass, hub, message)
         results[f"{name} {granularity}".strip()] = round(jobs[-1] * 1000)
-        if name == "trips":
+        if name == "logbook":
             assert answer["days"]
     del runtime.async_query
     print(f"\nT-LOG-08: read jobs in ms {results}")  # noqa: T201

@@ -309,6 +309,12 @@ async def _info(hass: HomeAssistant, hub: Hub, _msg: dict[str, Any]) -> dict[str
         ],
         "live": hub.live(),
         "database": await hub.part(views.read_head),
+        "limits": {
+            "items": commands.COMMAND_ITEMS,
+            "name": commands.NAME_MAX,
+            "note": commands.NOTE_MAX,
+            "receipt": commands.RECEIPT_MAX,
+        },
     }
 
 
@@ -316,16 +322,6 @@ async def _overview(
     hass: HomeAssistant, hub: Hub, msg: dict[str, Any]
 ) -> dict[str, Any]:
     return await hub.read(views.read_overview, hub.request(msg))
-
-
-async def _trips(hass: HomeAssistant, hub: Hub, msg: dict[str, Any]) -> dict[str, Any]:
-    return await hub.read(views.read_trips, hub.request(msg), _limit(hub))
-
-
-async def _charges(
-    hass: HomeAssistant, hub: Hub, msg: dict[str, Any]
-) -> dict[str, Any]:
-    return await hub.read(views.read_charges, hub.request(msg), _limit(hub))
 
 
 def _limit(hub: Hub) -> int:
@@ -420,7 +416,9 @@ async def _corrections(
 async def _charge_entries(
     hass: HomeAssistant, hub: Hub, msg: dict[str, Any]
 ) -> dict[str, Any]:
-    return await hub.read(logbook.read_charge_entries, hub.request(msg), _limit(hub))
+    return await hub.read(
+        logbook.read_charge_entries, hub.request(msg), _limit(hub), msg["sessions"]
+    )
 
 
 async def _drivers(
@@ -438,8 +436,6 @@ async def _markers(
 COMMANDS: Final[dict[str, tuple[Handler, dict[Any, Any]]]] = {
     "info": (_info, {}),
     "overview": (_overview, _PERIOD),
-    "trips": (_trips, _PAGED),
-    "charges": (_charges, _PAGED),
     "model": (_model, {vol.Required("vehicle"): _TEXT}),
     "quality": (_quality, {vol.Required("vehicle"): _TEXT}),
     "logbook": (
@@ -458,7 +454,10 @@ COMMANDS: Final[dict[str, tuple[Handler, dict[Any, Any]]]] = {
             vol.Optional("cursor"): vol.All(int, vol.Range(1, 1 << 62)),
         },
     ),
-    "charge_entries": (_charge_entries, _PAGED),
+    "charge_entries": (
+        _charge_entries,
+        _PAGED | {vol.Optional("sessions", default=False): bool},
+    ),
     "drivers": (_drivers, {}),
     "markers": (_markers, {vol.Required("vehicle"): _TEXT}),
 }

@@ -2038,7 +2038,11 @@
     "energy_source": {
       "soc": "Akkustand",
       "soc_wallbox": "Akkustand und Wallbox",
-      "wallbox": "Wallbox"
+      "wallbox": "Wallbox",
+      "soc_receipt": "Akkustand und Beleg",
+      "soc_wallbox_receipt": "Akkustand, Wallbox und Beleg",
+      "wallbox_receipt": "Wallbox und Beleg",
+      "receipt": "Beleg"
     },
     "energy_reason": {
       "conflict": "Akkustände widersprechen sich",
