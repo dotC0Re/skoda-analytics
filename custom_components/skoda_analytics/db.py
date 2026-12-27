@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from .binding import Binding
 
 APPLICATION_ID: Final = 0x534B4F41  # 'SKOA'
-SCHEMA_VERSION: Final = 3
+SCHEMA_VERSION: Final = 4
 MIN_SQLITE: Final = (3, 37, 0)  # STRICT tables
 SCHEMA: Final = (Path(__file__).parent / "schema.sql").read_text(encoding="utf-8")
 # Migration n -> n + 1 by target version (HIS-04); schema.sql stays schema 1.
@@ -29,7 +29,7 @@ MIGRATIONS: Final = {
     target: (Path(__file__).parent / f"migration_{target}.sql").read_text(
         encoding="utf-8"
     )
-    for target in (2, 3)
+    for target in (2, 3, 4)
 }
 
 _OBS_COLUMNS: Final = (
@@ -505,6 +505,9 @@ class Database:
         size = self.conn.execute("PRAGMA page_size").fetchone()[0]
         return {
             "evaluation": self._evaluation_overview(),
+            "corrections": dict(  # by kind only (SEC-07.4)
+                self.conn.execute("SELECT kind, count(*) FROM correction GROUP BY kind")
+            ),
             "sessions": {
                 "count": sessions[0],
                 "stored": sessions[1] or 0,

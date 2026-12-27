@@ -36,6 +36,7 @@ from .synthetic import (
 from .synthetic_trips import to_csv, trip_rows
 
 DOC = Path(__file__).parents[1] / "docs" / "offline-deletion.md"
+DRIVER = "12345678-synthetic"
 ALL = ("activity", "location", "optional", "standard")
 TZ = ZoneInfo("Europe/Berlin")
 
@@ -98,6 +99,40 @@ async def _add_evaluation(runtime, vehicle_id: str, trip_id: int | None = None) 
             )
         db.conn.execute("UPDATE meta SET value = '4' WHERE key = 'eval_published_run'")
         db.conn.execute("UPDATE meta SET value = '' WHERE key = 'eval_invalid_from'")
+
+    await runtime.async_transaction(write)
+
+
+async def _add_corrections(runtime, vehicle_b: str) -> None:
+    """A driver, and an assignment, a note and its undo for each vehicle."""
+
+    def write(db, _session) -> None:
+        add = (
+            "INSERT INTO correction (command_id, kind, vehicle_id, driver_id,"
+            " concerns, user_id, at, digest, fields) VALUES (?,?,?,?,?,'u',1,?,?)"
+        )
+        note = '{"note": "Synthetic note"}'
+        no = 1
+        db.conn.execute(add, ("1", "create_driver", None, DRIVER, None, "d1", "{}"))
+        db.conn.execute(
+            "INSERT INTO driver VALUES (?, 'Synthetic Driver', 1, 1)", (DRIVER,)
+        )
+        for vehicle_id in ("vehicle-synthetic-a", vehicle_b):
+            for kind, driver, back, fields in (
+                ("assign", DRIVER, None, "{}"),
+                ("note", None, None, note),
+                ("undo", None, 1, "{}"),
+            ):
+                no += 1
+                about = no - back if back else None
+                row = (str(no), kind, vehicle_id, driver, about, f"d{no}", fields)
+                db.conn.execute(add, row)
+                if kind != "undo":
+                    db.conn.execute(
+                        "INSERT INTO correction_target VALUES"
+                        " (?, 0, 'row', 'km', 1, 2, NULL, 1, 2)",
+                        (no,),
+                    )
 
     await runtime.async_transaction(write)
 
@@ -179,7 +214,10 @@ def _sql_blocks(doc: str) -> dict[str, str]:
 
 
 async def test_offline_deletion_path(hass: HomeAssistant, tmp_path: Path) -> None:
-    """T-SEC-03, T-TRP-07: the documented SQL on a copy removes the target."""
+    """T-SEC-03, T-TRP-07: the documented SQL on a copy removes the target.
+
+    DBS-10.4: with the entries of the logbook, the name of a driver and notes.
+    """
     entry, _, _ = await _two_vehicles_and_context(hass)
     runtime = entry.runtime_data
     b_id = "vehicle-synthetic-b"
@@ -214,12 +252,15 @@ async def test_offline_deletion_path(hass: HomeAssistant, tmp_path: Path) -> Non
         ).fetchone()[0]
     )
     await _add_evaluation(runtime, b_id, trip_id)
+    await _add_corrections(runtime, b_id)
     await flushed(hass, entry)
     assert await hass.config_entries.async_unload(entry.entry_id)
     copy = tmp_path / "observations.db"
     shutil.copyfile(db_path(hass), copy)
     blocks = _sql_blocks(DOC.read_text(encoding="utf-8"))
-    assert set(blocks) == {"delete:vehicle", "delete:location", "check"}
+    assert set(blocks) == {
+        "delete:vehicle", "delete:location", "delete:driver", "delete:notes", "check"
+    }  # fmt: skip
 
     conn = sqlite3.connect(copy, autocommit=True)
     conn.execute("PRAGMA foreign_keys = ON")
@@ -231,6 +272,27 @@ async def test_offline_deletion_path(hass: HomeAssistant, tmp_path: Path) -> Non
     assert conn.execute(meta, ("generation",)).fetchone() == ("1",)
     conn.executescript(blocks["delete:vehicle"].replace("VEHICLE_ID", b_id))
     conn.executescript(blocks["delete:location"])
+    left = "SELECT command_no, vehicle_id, digest, fields FROM correction"
+    a_id, note = "vehicle-synthetic-a", '{"note": "Synthetic note"}'
+    assert conn.execute(left).fetchall() == [
+        (1, None, "d1", "{}"), (2, a_id, "d2", "{}"), (3, a_id, "d3", note),
+        (4, a_id, "d4", "{}"),
+    ]  # fmt: skip
+    assert conn.execute("SELECT command_no FROM correction_target").fetchall() == [
+        (2,), (3,),
+    ]  # fmt: skip
+    conn.executescript(blocks["delete:driver"].replace("DRIVER_ID", DRIVER))
+    conn.executescript(blocks["delete:notes"])
+    assert conn.execute(left).fetchall() == [
+        (1, None, "", "{}"), (2, a_id, "", "{}"), (3, a_id, "", "{}"),
+        (4, a_id, "d4", "{}"),
+    ]  # fmt: skip
+    assert conn.execute("SELECT * FROM driver").fetchall() == [
+        (DRIVER, "Deleted 12345678", 0, 1)
+    ]
+    conn.execute("VACUUM")
+    assert b"Synthetic Driver" not in copy.read_bytes()
+    assert b"Synthetic note" not in copy.read_bytes()
 
     def count(sql: str) -> int:
         return conn.execute(sql).fetchone()[0]

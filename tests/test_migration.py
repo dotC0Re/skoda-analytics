@@ -30,6 +30,7 @@ NEW_TABLES = {
         "finding",
         "segment_link",
     },
+    4: {"driver", "correction", "correction_target"},
 }
 CURRENT = dbmod.SCHEMA_VERSION
 
@@ -79,9 +80,9 @@ async def _old_data_set(hass: HomeAssistant, version: int):
     return entry, before
 
 
-@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("version", [1, 2, 3])
 async def test_migration_on_start(hass: HomeAssistant, version: int) -> None:
-    """T-HIS-04, T-TRP-05: the hub migrates an older data set; rows unchanged."""
+    """T-HIS-04, T-TRP-05, T-DBS-05: the hub migrates; rows unchanged (DBS-10.1)."""
     entry, before = await _old_data_set(hass, version)
 
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -106,7 +107,10 @@ async def test_migration_on_start(hass: HomeAssistant, version: int) -> None:
 
 
 async def test_migration_fault_and_versions(hass: HomeAssistant) -> None:
-    """T-HIS-04, T-TRP-05: a failed migration leaves the file unchanged."""
+    """T-HIS-04, T-TRP-05, T-DBS-05 (DBS-10.1): unchanged after a failure.
+
+    The new schema fails at each of its statements; an older version refuses it.
+    """
     await _old_data_set(hass, 1)
     path = db_path(hass)
     original = await hass.async_add_executor_job(path.read_bytes)
@@ -115,13 +119,15 @@ async def test_migration_fault_and_versions(hass: HomeAssistant) -> None:
         db, _ = Database.open(path, create=False, busy_timeout=1, version="test")
         db.close()
 
-    broken = {**dbmod.MIGRATIONS, CURRENT: "CREATE TABLE vehicle (x)"}
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(dbmod, "MIGRATIONS", broken)
-        with pytest.raises(DataSetError, match="migration"):
-            await hass.async_add_executor_job(open_db)
-    assert await hass.async_add_executor_job(path.read_bytes) == original
-    assert not path.with_name("observations.db-journal").exists()
+    statements = dbmod.MIGRATIONS[CURRENT].split(";")[:-1]
+    for n in range(len(statements) + 1):
+        script = ";".join([*statements[:n], "CREATE TABLE vehicle (x)"])
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(dbmod, "MIGRATIONS", {**dbmod.MIGRATIONS, CURRENT: script})
+            with pytest.raises(DataSetError, match="migration"):
+                await hass.async_add_executor_job(open_db)
+        assert await hass.async_add_executor_job(path.read_bytes) == original
+        assert not path.with_name("observations.db-journal").exists()
 
     await hass.async_add_executor_job(open_db)  # now migrates to CURRENT
     for older in range(1, CURRENT):  # 0.1.0 and 0.1.x refuse a newer schema

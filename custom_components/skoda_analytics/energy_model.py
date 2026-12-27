@@ -69,7 +69,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Final, Protocol
 
-ENERGY_VERSION: Final = 3
+ENERGY_VERSION: Final = 4
 """Version of the energy computation (ENE-31.4), apart from ALGORITHM_VERSION."""
 
 REASONS: Final = (
@@ -94,6 +94,31 @@ FLAGS: Final = (
 )
 
 Range = tuple[float | None, float | None]
+
+
+@dataclass(frozen=True, slots=True)
+class VehicleEntries:
+    """What a person has entered for the energy of one vehicle.
+
+    `tyres` are the tyre markers in time order, true from winter tyres on
+    (ENE-39.2). `receipts` are kWh delivered by a station, by `charge_id` of
+    the published run (ENE-40.1).
+    """
+
+    tyres: tuple[tuple[int, bool], ...] = ()
+    receipts: Mapping[int, float] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class EnergyEntries:
+    """All entries for the energy, placed on the rows of the published run.
+
+    `links` are the wallbox sessions that a person has linked, by `session_id`:
+    the `charge_id`, or None for "another vehicle" (ENE-41.1).
+    """
+
+    vehicles: Mapping[str, VehicleEntries] = field(default_factory=dict)
+    links: Mapping[int, int | None] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,11 +152,13 @@ class ChargeEnergy:
     value: float | None = None
     lo: float | None = None
     hi: float | None = None
-    source: str | None = None  # soc, soc+wallbox, wallbox
+    # soc, wallbox, receipt, or some of them joined by "+" in this order
+    source: str | None = None
     wallbox: Range | None = None
     efficiency: Range | None = None
     reason: str | None = None
     flags: tuple[str, ...] = ()
+    receipt: str | None = None  # used, conflict, not_counted (ENE-40.4, 40.6)
 
 
 @dataclass(frozen=True, slots=True)

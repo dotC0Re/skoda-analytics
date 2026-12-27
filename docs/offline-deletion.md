@@ -58,6 +58,10 @@ DELETE FROM trip_conflict WHERE trip_id IN
   (SELECT trip_id FROM imported_trip WHERE vehicle_id = 'VEHICLE_ID');
 DELETE FROM imported_trip WHERE vehicle_id = 'VEHICLE_ID';
 DELETE FROM import_run WHERE vehicle_id = 'VEHICLE_ID';
+-- The entries of the logbook for this vehicle.
+DELETE FROM correction_target WHERE command_no IN
+  (SELECT command_no FROM correction WHERE vehicle_id = 'VEHICLE_ID');
+DELETE FROM correction WHERE vehicle_id = 'VEHICLE_ID';
 DELETE FROM binding WHERE vehicle_id = 'VEHICLE_ID';
 DELETE FROM vehicle WHERE vehicle_id = 'VEHICLE_ID';
 COMMIT;
@@ -68,6 +72,9 @@ segments, wallbox sessions, findings, links and runs), in the order the
 foreign keys allow, and raise the restore generation. They are replaceable:
 the next start rebuilds all of them from the remaining data. The `meta` key
 `eval_published_run` stays, so run numbers keep rising.
+
+The drivers stay, because they belong to all vehicles. Their names are
+removed as described below.
 
 Remove the vehicle in Home Assistant as well (hub → vehicle → delete), or it
 is recorded again under a new identity on the next start.
@@ -105,6 +112,9 @@ UPDATE trip_conflict SET raw = json_remove(raw, '$.start', '$.end');
 COMMIT;
 ```
 
+Notes in the logbook are free text and are not searched for places: delete
+them as described below if they name any.
+
 The evaluation tables contain no coordinates. They are emptied and rebuilt
 here as well, so that no path leaves a derived result behind that does not
 match the stored data.
@@ -113,6 +123,39 @@ Revoke the location consent of the vehicle as well (hub → vehicle →
 reconfigure → label and consents), or new coordinates are recorded after the
 next start. Revoking it also revokes "Location including historical data", so
 later trip imports keep no coordinates.
+
+## Delete the name of a driver
+
+Find the driver:
+
+```sql
+SELECT driver_id, name, active FROM driver;
+```
+
+Replace `DRIVER_ID` and run. The trips stay assigned to the driver, who is now
+called `Deleted` and a part of the random ID:
+
+```sql
+-- delete: driver
+BEGIN IMMEDIATE;
+UPDATE driver SET name = 'Deleted ' || substr(driver_id, 1, 8), active = 0
+  WHERE driver_id = 'DRIVER_ID';
+UPDATE correction SET digest = '' WHERE driver_id = 'DRIVER_ID';
+COMMIT;
+```
+
+The log of the commands never contains a name. The emptied digests belonged to
+commands that had carried it.
+
+## Delete all notes
+
+```sql
+-- delete: notes
+BEGIN IMMEDIATE;
+UPDATE correction SET digest = '', fields = json_remove(fields, '$.note')
+  WHERE json_extract(fields, '$.note') IS NOT NULL;
+COMMIT;
+```
 
 ## Delete the whole data set
 
