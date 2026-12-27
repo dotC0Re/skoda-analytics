@@ -234,6 +234,12 @@ relation a(T) + b · distance fitted over the sections between two charges.
    (ENE-17).
 5. Selected coefficients as sensors (ENE-21); read API extended for stage F.
 
+### F Vehicle model views (0.3.x)
+
+Draft specification [`spec-0.3-model-views.md`](spec-0.3-model-views.md),
+reviewed twice by an independent reviewer on 2026-12-27; open: approval by the
+owner (F-53 to F-56). Planned as 0.3.3, built after the check of 0.3.2 on R.
+
 ### G Logbook and corrections, backend (0.4.0)
 
 1. Drivers with stable IDs (create, rename, deactivate).
