@@ -670,6 +670,11 @@ def test_receipts_and_their_charges() -> None:
     merged = Item(9, "i:9", h(9), h(23))
     book = log.book(charges=[merged])
     assert (book.receipts, book.unused) == ({}, {no, second})
+    log.add("link", item("session", S1), item("charge", merged), to="charge")
+    log.undo(log.add("receipt", item("charge", merged), kwh=1.0))
+    book = log.book(charges=[merged, C2], sessions=[S1])
+    assert book.landed("receipt", "charge", 9) == [1, no]
+    assert book.landed("receipt", "charge", 2) == [second]
     # A new one for it names those that it replaces.
     new = log.add(
         "receipt", item("charge", merged), kwh=36.0, replaces=[no, second]
@@ -707,6 +712,16 @@ def test_links_of_the_wallbox() -> None:
     assert (book.links, book.collisions) == ({8: Link(4, 2)}, [])
     book = log.book(charges=[C1], sessions=[S1, S2])
     assert (book.links, book.orphaned) == ({8: Link(2, None)}, {4})
+
+    # An import in the place of the charge: a receipt fits it, a link never.
+    log = Log()
+    link = log.add("link", item("session", S1), item("charge", C1), to="charge")
+    log.add("receipt", item("charge", C1), kwh=30.0)
+    for imported, links in ((False, {7: Link(link, 5)}), (True, {})):
+        other = Item(5, "i:5", h(11), h(14), imported=imported)
+        book = log.book(charges=[other], sessions=[S1])
+        assert (book.links, set(book.receipts)) == (links, {5})
+        assert book.orphaned == ({link} if imported else set())
 
 
 # --------------------------------------------------------------- sensors

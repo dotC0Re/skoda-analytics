@@ -670,7 +670,7 @@ def _items(
         if name not in landed:
             continue
         ids = [place(t) for t in first.targets]
-        if name == "link" and len(ids) > 1 and ids[1] in imported:
+        if len(ids) > 1 and ids[1] in imported:
             ids[1] = None
         for i, (t, item) in enumerate(zip(first.targets, ids, strict=True)):
             book._places[c.no, i] = () if item is None else ((t.role, item),)

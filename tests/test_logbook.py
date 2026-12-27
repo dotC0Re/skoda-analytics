@@ -776,6 +776,13 @@ async def test_corrections(hass: HomeAssistant, book: Book) -> None:
     assert await book.error("corrections", **more, revision="x") == "revision_changed"
     assert (await book.ok("corrections", vehicle=B))["commands"] == []
 
+    def forget(db: Any, _session: int) -> None:
+        db.conn.execute("UPDATE correction SET user_id = 'gone' WHERE kind = 'note'")
+
+    await book.runtime.async_transaction(forget)
+    second = await book.ok("corrections", **more, revision=first["revision"])
+    assert [c["user"] for c in second["commands"][:2]] == [user.name, ""]
+
     # Trips merged, the unexplained distance recorded, the last trip gone.
     await publish(book.runtime, [trip(START, 30), trip(START + 10 * HOUR, 30)])
     listed = (await book.ok("corrections", vehicle=A))["attention"]
