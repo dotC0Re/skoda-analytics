@@ -25,7 +25,8 @@ minor version count as tested (D-26).
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.2.1 | As 0.2.0, and T-LOG-03 to T-LOG-11 of the places P, N and B passed (B on 2026-12-26 in the browser of the Claude desktop app, Chromium); T-LOG-04 (R) open |
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.2.2 | As 0.2.1 for the places P and N; B not repeated, because the page is unchanged; T-LOG-04 (R) open |
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.3.0 | As 0.2.2 for the places P and N, and all energy tests of `spec-0.3.md` of place P passed (T-ENE, T-LOG-12, T-ANA-05, T-ANA-06), with a rule test and a fault sample without open faults (T-QAS-04); B on 2026-12-26, the page is unchanged; T-ENE-18 passed on a copy of a backup, its part on R and T-LOG-04 (R) open |
-| 2026.12.3 | 3.14.10 | 3.46.1 | 0.3.1 | As 0.3.0 for the place P, and T-LOG-13 to T-LOG-16 of the places P, N and B passed (B on 2026-12-27 in the browser of the Claude desktop app, Chromium); T-ENE-18 not repeated, because only one upper bound of the energy changed; T-ENE-18 (R) and T-LOG-04 (R) with its energy part open |
+| 2026.12.3 | 3.14.10 | 3.46.1 | 0.3.1 | As 0.3.0 for the place P, and T-LOG-13 to T-LOG-16 of the places P, N and B passed (B on 2026-12-27 in the browser of the Claude desktop app, Chromium); T-ENE-18 not repeated, because only one upper bound of the energy changed; on R on 2026-12-27: T-ENE-18 and the energy part of T-LOG-04 passed, its read part (computer and phone) open |
+| 2026.12.3 | 3.14.10 | 3.46.1 | 0.3.2 | As 0.3.1 for the places P and N, and T-ENE-23 to T-ENE-26 and T-LOG-17 passed, with a rule test and a fault sample without open faults (T-QAS-04); B not repeated, because the page is unchanged; T-ENE-27 passed on a copy of a backup, its part on R open |
 
 ## Test helpers (QAS-01, D-21)
 
