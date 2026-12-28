@@ -7,14 +7,18 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
+from typing import Any
 
 from custom_components.skoda_analytics.db import now_us
 from custom_components.skoda_analytics.energy_model import (
     ChargeEnergy,
     Coefficient,
     ConsumptionModel,
+    Doubts,
     Learned,
+    Part,
     PeriodEnergy,
+    Quantity,
     TripEnergy,
 )
 
@@ -37,6 +41,8 @@ class FakeVehicle:
     current: PeriodEnergy = field(default_factory=PeriodEnergy)
     previous: PeriodEnergy = field(default_factory=PeriodEnergy)
     periods: dict[int, PeriodEnergy] = field(default_factory=dict)
+    taken: dict[int, Part] = field(default_factory=dict)  # `used` by its start
+    unsure: Doubts = field(default_factory=Doubts)
     trips: dict[int, TripEnergy] = field(default_factory=dict)
     charges: dict[int, ChargeEnergy] = field(default_factory=dict)
     conflicts: int = 0
@@ -57,6 +63,17 @@ class FakeVehicle:
         if start in self.periods:
             return self.periods[start]
         return self.previous if end <= now_us() else self.current
+
+    def used(self, start: int, end: int) -> Part:
+        self.calls.append((None, threading.current_thread()))
+        return self.taken.get(start, Part())
+
+    def selected(self, start: int, end: int, segments: Any, seen: bool) -> Part:
+        kwh = float(len(segments))
+        return Part(Quantity(kwh, kwh, kwh)) if kwh else Part()
+
+    def doubts(self, start: int, end: int) -> Doubts:
+        return self.unsure
 
     def total(self) -> PeriodEnergy:
         return self.current

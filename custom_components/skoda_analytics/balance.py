@@ -1731,8 +1731,7 @@ class Vehicle:
         """All energy taken from the battery in [start, end) (STA-08)."""
         mine = self._moved(start, end)
         nodes = [n for n in mine if n.value is not None]
-        parks = [p for p in self._resting(start, end)
-                 if p.value is not None and p.range is not None]  # fmt: skip
+        parks = [p for p in self._resting(start, end) if p.value is not None]
         km = sum(n.km for n in nodes)
         flags = {f for x in (*nodes, *parks) for f in x.flags if f in _SUM_FLAGS}
         energy = use = Quantity()

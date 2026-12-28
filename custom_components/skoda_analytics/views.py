@@ -22,7 +22,7 @@ from . import segments
 from .balance import BalanceParams
 from .charging import ChargeFlag
 from .consumption import ConsumptionParams
-from .energy_model import FLAGS
+from .energy_model import ENERGY_VERSION, FLAGS
 from .entries import Logbooks, last_command, read_entries
 from .evaluation import config_hash
 from .evidence import mileage_evidence, read_bindings
@@ -177,6 +177,15 @@ def vehicle_energy(
 def read_head(db: Database, ctx: Context) -> dict[str, Any]:
     """The database part of `info`."""
     return _head(db, ctx)[0]
+
+
+def read_versions(db: Database, ctx: Context) -> dict[str, int | None]:
+    """With which versions the evaluation and its energy were computed."""
+    energy = _head(db, ctx)[1]["energy"]
+    return {
+        "evaluation": energy.algorithm_version if energy else None,
+        "energy": ENERGY_VERSION if energy else None,
+    }
 
 
 def newest_unit(db: Database, vehicle: str) -> str | None:

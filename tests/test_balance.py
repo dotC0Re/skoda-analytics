@@ -2737,6 +2737,47 @@ def test_energy_taken_from_the_battery() -> None:
     assert (rest.km, rest.known, rest.consumption) == (0, 0, Quantity())
 
 
+def test_ends_of_a_parking_and_of_a_period() -> None:
+    """T-STA-06: STA-08.2: whole from its first to its last instant."""
+    log = Log()
+    log.trip(0, 60, 40, 80, 70)
+    log.trip(DAY, DAY + 60, 40, 71, 60, kind="none")  # the display rises
+    v = log.vehicle()
+    park = v._parks[0]
+    assert park.range[0] < 0 < park.range[1]
+    lo, hi = (x * P for x in park.range)
+    whole = v.used(park.start, park.end).energy
+    assert (whole.lo, whole.hi) == (near(lo, 1e-9), near(hi, 1e-9))
+    # A part of it: the bounds of 34.3, and those of a whole trip beside it.
+    possible = 0.02 * (DAY - 61) / 60
+    for a, b in ((park.start + MINUTE, park.end), (park.start, park.end - MINUTE)):
+        part = v.used(a, b).energy
+        assert (part.lo, part.hi) == (near(lo, 1e-9), near(min(hi, possible), 1e-9))
+    trip = v.trips[1]
+    first = v.used(us(0), park.end - MINUTE).energy
+    assert first.lo == near(trip.lo + lo, 1e-9)
+
+
+def test_flags_of_the_parts() -> None:
+    """T-STA-06: STA-10.8 needs `assumed_uncharged` of trips and parkings."""
+    log = Log()
+    log.trip(0, 60, 40, 80, 70, park={"gaps": [gap(100, 200)]})
+    log.trip(DAY, DAY + 60, 40, 69, 60)
+    log.trip(DAY + 100, DAY + 160, 4, 60, 59)
+    v = log.vehicle()
+    flags = ("provisional", "assumed_uncharged")
+    assert set(v.used(us(0), us(50)).flags) == set(flags)
+    assert set(v.used(us(300), us(400)).flags) == set(flags)
+    assert set(v.selected(0, EVER, {1}, True).flags) == set(flags)
+    assert "implausible" not in v.used(0, EVER).flags
+    log = Log()
+    log.trip(0, 60, 10, 80, 74)  # 46 kWh/100 km
+    v = log.vehicle()
+    assert "implausible" in v.trips[1].flags
+    for part in (v.used(0, EVER), v.selected(0, EVER, {1}, True)):
+        assert "implausible" not in part.flags
+
+
 @pytest.mark.parametrize(
     ("km", "drop", "reason", "consumption"),
     [
@@ -2814,6 +2855,13 @@ def test_energy_of_chosen_trips() -> None:
     assert v.selected(us(0), us(DAY), {b, d}, True).known == 30
     rest = v.selected(0, EVER, {4}, True)
     assert (rest.energy, rest.km, rest.known) == (Quantity(), 0, 10)
+    log = Log()
+    unseen = {"gaps": [gap(0, 5, True, False, 50, 50)]}
+    log.trip(0, 30, 30, 48, 44, trip=unseen)
+    log.trip(DAY, DAY + 30, 30, 44, 40, trip=unseen, cls="unallocated")
+    v = log.vehicle()
+    assert v.selected(0, EVER, {1}, True).reason == "charging_possible"
+    assert v.selected(0, EVER, {2}, True).reason is None
     # Nobody drove: 0 with an odometer value, otherwise nothing.
     assert v.selected(0, EVER, (), True).energy == Quantity(0, 0, 0)
     assert v.selected(0, EVER, (), False) == Part()

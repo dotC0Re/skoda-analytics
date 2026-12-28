@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
 from random import Random
 from zoneinfo import ZoneInfo
@@ -20,8 +23,26 @@ from custom_components.skoda_analytics.balance import (
     async_read_rows,
     compute,
 )
-from custom_components.skoda_analytics.energy_model import Doubts, Quantity
+from custom_components.skoda_analytics.comparison import (
+    Charge,
+    Compared,
+    Entry,
+    Period,
+    Selection,
+    Source,
+    Trip,
+    groups,
+    plan,
+)
+from custom_components.skoda_analytics.energy_model import (
+    Doubts,
+    Part,
+    PeriodEnergy,
+    Quantity,
+)
 from custom_components.skoda_analytics.evaluation import ALGORITHM_VERSION
+from custom_components.skoda_analytics.periods import to_us
+from custom_components.skoda_analytics.spans import span_of
 
 from .synthetic_polls import CAR, MIN, WALLBOX, Story, data_set, store
 from .test_bounded import _run, _Runtime
@@ -39,8 +60,18 @@ class World:
     stay after 10 min. Charging and driving end at any second.
     """
 
-    def __init__(self, seed: int, days: int = 6, often: float = 0.45) -> None:
-        """`often` is how likely a charge is before the battery is low."""
+    def __init__(
+        self,
+        seed: int,
+        days: int = 6,
+        often: float = 0.45,
+        use: Callable[[int, float], float] = lambda _n, _at: 1.0,
+    ) -> None:
+        """`often` is how likely a charge is before the battery is low.
+
+        `use` is a factor for the energy of a trip, by its number and minute.
+        """
+        self.use = use
         self.r = r = Random(seed)
         self.t, self.soc, self.late, self.km = 0.0, r.uniform(60, 90), 0.0, 1000.0
         self.points = [(0.0, self.soc, 0.0, self.km)]
@@ -87,6 +118,7 @@ class World:
             self.move(-self.t % 5)
         self.show(0.0)
         start, energy = self.t, r.uniform(0.12, 0.28) * km + r.uniform(0, 0.5)
+        energy *= self.use(len(self.trips), start)
         self.late = min(r.uniform(0, 3), energy / POINT)
         self.move(km * r.uniform(0.8, 1.6), -energy / POINT, km)
         self.trips.append((start, self.t, energy, self.km - km, self.km))
@@ -185,18 +217,24 @@ def _part(vehicle, park, start: int, end: int):
     return Quantity(*(x * POINT for x in vehicle._rest(park, start, end)))
 
 
+async def evaluated(path: Path, story: Story, **params: float):
+    """The published rows and the energy of what was reported."""
+    db = data_set(path / "observations.db")
+    runtime = _Runtime(db)
+    store(db.conn, story.observations())
+    await _run(runtime)
+    rows = await async_read_rows(runtime, ALGORITHM_VERSION)
+    db.close()
+    p = BalanceParams(**params)
+    return rows, compute(rows, {CAR: CAPACITY}, ZoneInfo("Europe/Berlin"), p=p)
+
+
 @pytest.mark.parametrize("outages", [False, True])
 @pytest.mark.parametrize("seed", range(12))
 async def test_true_energy(tmp_path: Path, seed: int, outages: bool) -> None:
     """T-ENE-17: ENE-23, 24, 26.3, 28, 29 and 34 for simulated weeks."""
     world = World(seed)
-    db = data_set(tmp_path / "observations.db")
-    runtime = _Runtime(db)
-    store(db.conn, world.story(outages).observations())
-    await _run(runtime)
-    rows = await async_read_rows(runtime, ALGORITHM_VERSION)
-    db.close()
-    result = compute(rows, {CAR: CAPACITY}, ZoneInfo("Europe/Berlin"))
+    rows, result = await evaluated(tmp_path, world.story(outages))
     vehicle = result.vehicles[CAR]
     wrong, checked = [], 0
 
@@ -320,17 +358,8 @@ async def test_energy_taken_from_the_battery(
     if outages:  # driving that nobody saw for more than a day
         first = next(int(t[0]) // 5 * 5 for t in world.trips if t[0] > 30 * 1440)
         story.down(first - 20, first + 1700)
-    db = data_set(tmp_path / "observations.db")
-    runtime = _Runtime(db)
-    store(db.conn, story.observations())
-    await _run(runtime)
-    rows = await async_read_rows(runtime, ALGORITHM_VERSION)
-    db.close()
     # Values below the resolution are looked at as well.
-    result = compute(
-        rows, {CAR: CAPACITY}, ZoneInfo("Europe/Berlin"),
-        p=BalanceParams(point_min_drop=-100.0),
-    )  # fmt: skip
+    rows, result = await evaluated(tmp_path, story, point_min_drop=-100.0)
     vehicle = result.vehicles[CAR]
     r = Random(seed)
     periods = [(d * DAY, (d + 1) * DAY) for d in range(61)]
@@ -375,3 +404,138 @@ async def test_energy_taken_from_the_battery(
         assert vehicle.doubts(0, 2**62) == Doubts()
     else:
         assert vehicle.doubts(0, 2**62).assumed_km > 0
+
+
+# ------------------------------------------------ comparison of years (T-STA-02)
+
+UTC_ZONE = ZoneInfo("UTC")
+
+
+@dataclass
+class Years:
+    """Simulated vehicles as the first weeks of the years from 1970 on."""
+
+    parts: list[tuple[World, object, object]]  # world, rows, energy
+
+    def __getattr__(self, name: str):
+        """`used`, `period` and `doubts` of the year they are asked for."""
+
+        def ask(start: int, end: int, *more):
+            i, a, b = self.place(start, end)
+            if i < 0:
+                none = {"used": Part, "period": PeriodEnergy, "doubts": Doubts}
+                return none[name]()
+            return getattr(self.parts[i][2], name)(a, b, *more)
+
+        return ask
+
+    def place(self, start: int, end: int) -> tuple[int, int, int]:
+        i = datetime.fromtimestamp(start / 1e6, UTC).year - 1970
+        return i, start - self.first(i), end - self.first(i)
+
+    @staticmethod
+    def first(i: int) -> int:
+        return to_us(datetime(1970 + i, 1, 1, tzinfo=UTC))
+
+    def source(self) -> Source:
+        trips, charges = [], []
+        for i, (_, rows, _) in enumerate(self.parts):
+            at = self.first(i)
+            for r in rows.segments:
+                lo, end = (
+                    None if x is None else x + at for x in (r.start_lo, r.end_lo)
+                )
+                km = r.odo_end - r.odo_start
+                trips.append(Trip(0, r.cls, "own", km, lo, r.start_hi + at, end))
+            for c in rows.charges:
+                charges.append(Charge(c.charge_id, "elsewhere", c.start_hi + at))
+        newest = self.first(len(self.parts))
+        return Source("km", trips, [], charges, [], [], 0, newest, self)
+
+    def true(self, name: str, period: Period) -> float | None:
+        i, start, end = self.place(period.start, period.end)
+        world, rows, vehicle = self.parts[i]
+        if name == "charged":
+            return sum(c[2] for c in world.charges if start <= c[0] * MIN < end)
+        energy = _true(world, rows, vehicle, start, end)
+        if energy is None or name == "used":
+            return energy
+        return 100 * energy / period.used.km
+
+
+@pytest.mark.parametrize("outages", [False, True])
+async def test_differences_between_years(tmp_path: Path, outages: bool) -> None:
+    """T-STA-02: STA-10.7, 10.8: a certain difference is a true one.
+
+    The second and the third year are driven alike, the fourth with 40 % more.
+    """
+    parts = []
+    for i, more in enumerate((1.0, 1.0, 1.0, 1.4)):
+        world = World(20 + i, 61, 0.02, use=lambda _n, _at, more=more: more)
+        path = tmp_path / str(i)
+        path.mkdir()
+        rows, result = await evaluated(path, world.story(outages))
+        parts.append((world, rows, result.vehicles[CAR]))
+    years = Years(parts)
+    source = years.source()
+    wrong, checked, months, certain = [], 0, 0, 0
+    for year in (1971, 1972, 1973):
+        spans = [span_of("month", date(year, m, 5)) for m in (1, 2)]
+        spans += [
+            span_of("week", date.fromisocalendar(year, w, 1)) for w in range(2, 8)
+        ]
+        for span in spans:
+            of = Compared(source, plan(span, source.newest, source.newest, UTC_ZONE),
+                          Selection())  # fmt: skip
+            for name in ("used", "total_consumption", "charged"):
+                d = of[name].to_previous
+                if d is None or not d.certain:
+                    continue
+                now, before = (
+                    years.true(name, p) for p in (of.current, of.earlier[0][1])
+                )
+                if now is None or before is None:
+                    continue
+                checked += 1
+                if (now - before) * d.value <= 0:
+                    wrong.append((name, span, now, before, d))
+            if span.kind == "month" and year == 1973:
+                months += 1
+                use = of["total_consumption"].to_previous
+                certain += use is not None and use.certain and use.value > 0
+    assert not wrong and checked >= 10
+    assert outages or certain >= months / 3
+
+
+@pytest.mark.parametrize("every", ["trip", "day", "week"])
+async def test_two_drivers(tmp_path: Path, every: str) -> None:
+    """T-STA-07: STA-11.5: the true energy of each driver lies in the range."""
+
+    def who(n: int, at: float) -> int:
+        return int({"trip": n, "day": at // 1440, "week": at // 10080}[every]) % 2
+
+    world = World(31, 61, 0.02, use=lambda n, at: 1.25 if who(n, at) else 1.0)
+    rows, result = await evaluated(tmp_path, world.story(False))
+    vehicle = result.vehicles[CAR]
+    names, true, entries, trips = ("anna", "ben"), [0.0, 0.0], [], []
+    for r in rows.segments:
+        inside = [
+            (who(n, t[0]), t[2])
+            for n, t in enumerate(world.trips)
+            if t[3] < r.odo_end and t[4] > r.odo_start
+        ]
+        drivers, km = {w for w, _ in inside}, r.odo_end - r.odo_start
+        trips.append(Trip(r.segment_id, r.cls, "own", km, r.start_lo, r.start_hi,
+                          r.end_lo))  # fmt: skip
+        name = names[drivers.pop()] if len(drivers) == 1 else "open"
+        entries.append(Entry(r.segment_id, km, name, True))
+        if name != "open" and vehicle.trips[r.segment_id].value is not None:
+            true[inside[0][0]] += sum(kwh for _, kwh in inside)
+    source = Source("km", trips, entries, [], [], [], 0, 61 * DAY, vehicle)
+    found, rest = groups(Period(source, 0, 61 * DAY), "driver")
+    assert rest == 0
+    by = {g.value: g for g in found}
+    for name, energy in zip(names, true, strict=True):
+        g = by[name].driving
+        assert g.lo <= energy <= g.hi
+    assert by["ben"].consumption.value > by["anna"].consumption.value

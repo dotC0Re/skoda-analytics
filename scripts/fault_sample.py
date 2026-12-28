@@ -36,7 +36,9 @@ from queue import Queue
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = Path("custom_components", "skoda_analytics")
-PURE = ("energy", "segments", "charging", "periods", "spans", "validation")
+PURE = (
+    "energy", "segments", "charging", "periods", "spans", "comparison", "validation",
+)  # fmt: skip
 PLANNED = (
     "estimate", "consumption", "energy_evidence", "balance", "corrections",
 )  # fmt: skip
@@ -277,9 +279,17 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "Item(CHARGE, *limits, 0.0, c.wallbox, c.receipt)"
             " -> Item(CHARGE, *limits, 1.0, c.wallbox, c.receipt)": _CHARGE
         },
-        "shown = drop >= self._p.point_min_drop - EPS": {
+        "return drop >= self._p.point_min_drop - EPS": {
             "drop >= self._p.point_min_drop - EPS"
             " -> drop > self._p.point_min_drop - EPS": _EPS
+        },
+        "if km < self._p.period_min_distance - EPS:": {
+            "km < self._p.period_min_distance - EPS"
+            " -> km <= self._p.period_min_distance - EPS": _EPS
+        },
+        "assert park.value is not None and park.range is not None": {
+            "park.value is not None and park.range is not None"
+            " -> park.value is not None or park.range is not None": _ASSERT
         },
         "if both[0] <= both[1] + EPS:": {
             "both[0] <= both[1] + EPS -> both[0] < both[1] + EPS": _EPS
@@ -302,10 +312,6 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
         "or n.km < self._p.trip_min_distance - EPS": {
             "n.km < self._p.trip_min_distance - EPS"
             " -> n.km <= self._p.trip_min_distance - EPS": _EPS
-        },
-        "if drop >= self._p.point_min_drop - EPS:": {
-            "drop >= self._p.point_min_drop - EPS"
-            " -> drop > self._p.point_min_drop - EPS": _EPS
         },
         "if value is not None and km >= self._p.period_min_distance - EPS:": {
             "km >= self._p.period_min_distance - EPS"

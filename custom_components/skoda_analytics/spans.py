@@ -45,6 +45,13 @@ class Span:
     after: date
     by_week: bool = False  # a week or a day of one: compared by weekday
 
+    @property
+    def year(self) -> int:
+        """The year it is named after: ISO for weeks, the January of a season."""
+        if self.by_week:
+            return self.first.isocalendar().year
+        return self.first.year + (self.kind == "season" and self.first.month == 12)
+
     def bounds(self, tz: ZoneInfo) -> tuple[int, int]:
         """[start, end) in µs UTC."""
         return midnight(self.first, tz), midnight(self.after, tz)

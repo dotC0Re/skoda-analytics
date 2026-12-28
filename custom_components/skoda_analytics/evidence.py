@@ -270,6 +270,32 @@ def read_first_valued(db: Database, binding_id: int) -> Evidence | None:
     return min(found, key=lambda e: (e.at, e.key), default=None)
 
 
+def mileage_range(db: Database, vehicle_id: str) -> tuple[int | None, int | None]:
+    """The times of the first and the newest odometer value of a vehicle."""
+    times: list[int] = []
+    for (bid,) in db.conn.execute(
+        "SELECT binding_id FROM binding WHERE vehicle_id = ?"
+        " AND role = 'sensor.mileage'",
+        (vehicle_id,),
+    ).fetchall():
+        first = read_first_valued(db, bid)
+        if first is None:
+            continue
+        times.append(first.at)
+        for (at,) in db.conn.execute(
+            f"SELECT * FROM (SELECT {_OWN_AT} FROM observation WHERE binding_id = ?"
+            " AND value_num IS NOT NULL ORDER BY seq DESC LIMIT 1) UNION ALL"
+            " SELECT max(s.at) FROM imported_state s JOIN import_run r"
+            " ON r.run_id = s.run_id WHERE s.binding_id = ?"
+            " AND s.value_num IS NOT NULL AND r.status != 'running'"
+            " AND s.own_coverage = 0",
+            (bid, bid),
+        ):
+            if at is not None:
+                times.append(at)
+    return min(times, default=None), max(times, default=None)
+
+
 def read_own_page(
     db: Database, binding_id: int, after_seq: int, upper_seq: int, limit: int
 ) -> list[Evidence]:

@@ -222,6 +222,7 @@ async def client(hass: HomeAssistant, hub: Any, hass_ws_client: Any) -> Client:
     return Client(await hass_ws_client(hass))
 
 
+DATED = {"date": "2031-05-07"}
 ARGS: dict[str, dict[str, Any]] = {
     "info": {},
     "overview": {"vehicle": A, "granularity": "month"},
@@ -232,6 +233,14 @@ ARGS: dict[str, dict[str, Any]] = {
     "charge_entries": {"vehicle": A, "granularity": "month", "sessions": True},
     "drivers": {},
     "markers": {"vehicle": A},
+    "statistics": {"vehicle": A, "kind": "month"} | DATED,
+    "statistics_parts": {
+        "vehicle": A,
+        "kind": "month",
+        "parts": "day",
+        "figure": "distance",
+    }
+    | DATED,
     "command": {
         "command_id": "00000000-0000-4000-8000-000000000001",
         "kind": "create_driver",
@@ -285,7 +294,8 @@ async def test_subscription_ends_with_the_right(
 
 async def test_invalid_requests(hass: HomeAssistant, hub: Any, client: Client) -> None:
     """Fixed codes and texts; a message never repeats a checked value."""
-    for name in ("overview", "logbook", "charge_entries", "model", "quality"):
+    for name in ("overview", "logbook", "charge_entries", "model", "quality",
+                 "statistics", "statistics_parts"):  # fmt: skip
         assert await client.error(name, **ARGS[name] | {"vehicle": "x"}) == "not_found"
     base = ARGS["logbook"]
     for bad in (
@@ -674,14 +684,17 @@ async def test_nothing_sensitive(
     await publish(
         hub.runtime_data, [trip(at, 77.7, chain="s:4711")], [charge(at, at + HOUR)]
     )
-    month = {"vehicle": A, "granularity": "month", "date": "2025-03-14"}
+    month = {"date": "2025-03-14"}
     answers = [
-        await client.ok(name, **(month if "granularity" in args else args))
+        await client.ok(
+            name, **args | (month if "vehicle" in args and len(args) > 1 else {})
+        )
         for name, args in ARGS.items()
     ]
     text = json.dumps(answers)
     registry = er.async_get(hass)
-    private = [VIN_A, VIN_B, "s:4711", f"s:{at}", "evidence"]
+    # The names of columns, not the reason `no_evidence` (STA-07.4).
+    private = [VIN_A, VIN_B, "s:4711", f"s:{at}", '"evidence']
     for e in registry.entities.values():
         private += [e.id, e.entity_id]
         private += [e.unique_id] if e.platform != DOMAIN else []
@@ -1340,8 +1353,8 @@ async def test_shapes_of_the_answers(
             await client.ok(name)
             answer = await client.event()
         else:
-            dated = {"date": "2031-05-07"} if "granularity" in args else {}
-            answer = await client.ok(name, **args, **dated)
+            dated = DATED if "granularity" in args else {}
+            answer = await client.ok(name, **args | dated)
         shapes[name] = sorted(_shape(answer))
     limits = {"items": 500, "name": 50, "note": 500, "receipt": 300}
     assert (await client.ok("info"))["limits"] == limits  # LOG-30.10

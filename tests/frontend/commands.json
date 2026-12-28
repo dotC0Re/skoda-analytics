@@ -36,5 +36,23 @@
   "drivers": [],
   "markers": [
     "vehicle"
+  ],
+  "statistics": [
+    "date",
+    "driver",
+    "kind",
+    "length",
+    "to",
+    "vehicle"
+  ],
+  "statistics_parts": [
+    "date",
+    "driver",
+    "figure",
+    "kind",
+    "length",
+    "parts",
+    "to",
+    "vehicle"
   ]
 }

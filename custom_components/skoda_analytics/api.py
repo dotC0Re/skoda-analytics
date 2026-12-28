@@ -27,7 +27,8 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
-from . import commands, logbook, views
+from . import commands, logbook, statistics, views
+from .comparison import Selection
 from .const import CONF_LABEL, CONF_VEHICLE_ID, CONF_WALLBOX, DOMAIN
 from .db import Database, now_us
 from .evaluation import ISSUE_FAILED
@@ -72,6 +73,15 @@ _PAGED: Final = {
     **_PERIOD,
     vol.Optional("revision"): _TEXT,
     vol.Optional("cursor"): _TEXT,
+}
+
+_STATISTICS: Final = {
+    vol.Required("vehicle"): _TEXT,
+    vol.Required("kind"): _TEXT,
+    vol.Required("date"): _TEXT,
+    vol.Optional("to"): _TEXT,  # the last day of a range
+    vol.Optional("driver"): _TEXT,
+    vol.Optional("length"): _TEXT,
 }
 
 type Connection = websocket_api.ActiveConnection
@@ -186,11 +196,29 @@ class Hub:
             None if cursor is None else _day(cursor),
         )
 
-    async def read(self, fn: Callable[..., dict[str, Any]], *args: Any) -> Any:
+    def ask(self, msg: dict[str, Any]) -> statistics.Ask:
+        """The checked request for the statistics of a period (STA-12.3)."""
+        vehicle = self.vehicle(msg["vehicle"])
+        filters = [(k, msg[k]) for k in ("driver", "length") if k in msg]
+        if len(filters) > 1:
+            raise ReadError("invalid_format")
+        ask = statistics.Ask(
+            vehicle,
+            msg["kind"],
+            _day(msg["date"]),
+            _day(msg["to"]) if "to" in msg else None,
+            Selection(*filters[0]) if filters else Selection(),
+            msg.get("parts"),
+            msg.get("figure"),
+        )
+        statistics.check(ask)
+        return ask
+
+    async def read(self, fn: Callable[..., Any], *args: Any) -> Any:
         """Run one read job; a pause or a stopped writer fails at once."""
         runtime, ctx = self._context()
 
-        def job(db: Database) -> dict[str, Any]:
+        def job(db: Database) -> Any:
             return fn(db, ctx, *args)
 
         return await _answered(runtime.async_query(job, wait=READ_WAIT, patient=False))
@@ -433,6 +461,22 @@ async def _markers(
     return await hub.read(logbook.read_markers, hub.vehicle(msg["vehicle"]))
 
 
+async def _statistics(
+    hass: HomeAssistant, hub: Hub, msg: dict[str, Any]
+) -> dict[str, Any]:
+    ask = hub.ask(msg)
+    data = await hub.read(statistics.read, ask)
+    return await hass.async_add_executor_job(statistics.statistics, data, ask)
+
+
+async def _statistics_parts(
+    hass: HomeAssistant, hub: Hub, msg: dict[str, Any]
+) -> dict[str, Any]:
+    ask = hub.ask(msg)
+    data = await hub.read(statistics.read, ask)
+    return await hass.async_add_executor_job(statistics.statistics_parts, data, ask)
+
+
 COMMANDS: Final[dict[str, tuple[Handler, dict[Any, Any]]]] = {
     "info": (_info, {}),
     "overview": (_overview, _PERIOD),
@@ -460,6 +504,11 @@ COMMANDS: Final[dict[str, tuple[Handler, dict[Any, Any]]]] = {
     ),
     "drivers": (_drivers, {}),
     "markers": (_markers, {vol.Required("vehicle"): _TEXT}),
+    "statistics": (_statistics, _STATISTICS),
+    "statistics_parts": (
+        _statistics_parts,
+        _STATISTICS | {vol.Required("parts"): _TEXT, vol.Required("figure"): _TEXT},
+    ),
 }
 
 
