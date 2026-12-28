@@ -112,7 +112,7 @@ continue the LOG numbering; tests continue the T-LOG numbering.
   | English | German |
   |---|---|
   | All assigned | Alles zugeordnet |
-  | Before: {distance} | Davor: {distance} |
+  | Previous week / month / year: {distance} | Vorwoche / Vormonat / Vorjahr: {distance} |
   | Time uncertain | Zeit unsicher |
   | approx. | ca. |
   | Place unknown | Ort unbekannt |

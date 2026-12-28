@@ -49,7 +49,7 @@ decide, as in `spec-0.3.md`.
 ### LOG-12 Overview [LOG-08; ENE-30, ENE-34]
 
 1. **LOG-12.1** Below the four tiles of LOG-08, and below the note about entries in another unit, stands the heading "Energy" with four tiles: consumption, driving energy, energy into the battery, standby consumption. Each shows the value of the period and its range. Energy counts trips in every unit; the note therefore belongs to the distances only.
-2. **LOG-12.2 Consumption** also shows for which share of the distance it stands and the value of the previous period, or that it has none. If there is driving energy and a distance, but no consumption, it says "Too little distance with energy" (ENE-30.5).
+2. **LOG-12.2 Consumption** also shows for which share of the distance it stands and the value of the previous period under its name ("Previous week", "Previous month", "Previous year"), or that it has none. If there is driving energy and a distance, but no consumption, it says "Too little distance with energy" (ENE-30.5).
 3. **LOG-12.3 Driving energy** also shows for which share of the distance it stands and, if they are not 0.0 after rounding, the estimate for the other trips and the unexplained energy. Without a value it shows the reason, if the API names one, no share, and the estimate without the words "other trips", because it then covers all trips (ENE-32.4).
 4. **LOG-12.4 Energy into battery** also shows the number of charges without a value, if there are any, and as "Wallbox in total" the wallbox energy of all assigned charges, also of those without a value. If the energy of one of them is unknown, it is "at least" the others (ENE-28.5).
 5. **LOG-12.5 Standby consumption** also shows for which share of the parked time it stands, but only with a value.
@@ -61,7 +61,7 @@ decide, as in `spec-0.3.md`.
 ### LOG-13 Trips [LOG-08; ENE-27, ENE-32]
 
 1. **LOG-13.1** A row shows energy and consumption above the battery level, with one "approx." in front (F-46); without a value the estimate, without an estimate "Energy unknown".
-2. **LOG-13.2** The opened row shows the energy, or the estimate or "unknown" with the reason; the range; the consumption, if there is one; what the value is based on (`method`); and the flags as notes. For a running trip the reason is always "in progress".
+2. **LOG-13.2** The opened row shows the energy, or the estimate or "unknown" with the reason; the range, unless it only says "at least 0"; the consumption, if there is one; what the value is based on (`method`); and the flags as notes. For a running trip the reason is always "in progress".
 3. **LOG-13.3** `implausible` is also a mark on the closed row. The other flags are not, because they concern many rows (all trips from the MyŠkoda export are assumed, F-41) and would hide the marks that matter; "approx." stands for them.
 4. **LOG-13.4** A running trip can have an estimate for the distance so far; the mark "in progress" of LOG-08 belongs to it.
 5. **LOG-13.5** An `unallocated` segment is treated in the same way. It never shows an estimate or a consumption, because the API delivers none.

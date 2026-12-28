@@ -75,7 +75,7 @@ Energy (since 0.3.0):
 - Base consumption (since 0.3.2): what the vehicle uses per 100 km, without the
   extra energy each start costs. It is learned from all trips between two
   charges of the last year and has no value until it is known to 5 %, mostly
-  after some weeks. Its attributes show the energy per start, how much it grows
+  after some weeks. Its attributes show this extra per trip, how much it grows
   per °C below 15 °C, and the latest lasting change of the consumption, for
   example after a change of tyres. A very cold season can rarely look like a
   change, and a large change can be reported twice.

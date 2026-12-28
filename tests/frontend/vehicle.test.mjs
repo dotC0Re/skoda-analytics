@@ -17,7 +17,7 @@ import MODELS from "./model.json" with { type: "json" };
 
 const { learned: LEARNED } = MODELS;
 const BASE = "Base consumption";
-const START = "Energy per start";
+const START = "Extra per trip";
 const EFFICIENCY = "Charging efficiency";
 const CAPACITY = "Usable battery capacity";
 
@@ -142,23 +142,27 @@ test("base consumption", async () => {
   const c = await context();
   const base = value(18.84, 17.92, 19.7);
   const known = [
-    "18.8 kWh/100 km", "probably 17.9 to 19.7", "Without start energy",
+    "18.8 kWh/100 km", "probably 17.9 to 19.7", "plus extra per trip",
   ];
-  const open = ["–", "Not known yet", "Without start energy"];
+  const open = ["–", "Not known yet", "plus extra per trip"];
   const month = Date.parse("2031-04-30T22:00:00Z") * 1000; // 1 May in Berlin
   const lines = (state, intervals, needed = 20) =>
     tiles(c, {
       ...current({ base: { ...base, state }, intervals, month }), intervals_needed: needed,
     })[BASE];
-  const date = "As of May 1, 2031";
-  assert.deepEqual(lines("learned", 24), [...known, "24 measurements", date]);
+  assert.deepEqual(lines("learned", 24), [...known, "24 measurements"]);
   for (const [intervals, needed, text] of [
     [0, 20, "0 of 20 measurements"], [1, 20, "1 of 20 measurements"],
     [19, 20, "19 of 20 measurements"], [20, 20, "20 measurements"], [21, 20, "21 measurements"],
     [20, 21, "20 of 21 measurements"], [1, 1, "1 measurement"],
   ]) {
-    assert.deepEqual(lines("uncertain", intervals, needed), [...open, text, date]);
+    assert.deepEqual(lines("uncertain", intervals, needed), [...open, text]);
   }
+  // The date of the learned values stands once below the tiles, in none of them.
+  const dated = area(c, current({ month }));
+  assert.equal(dated.text.split("as of").length, 2);
+  assert.ok(texts(dated.all("sub")).includes("Consumption as of May 1, 2031"));
+  assert.ok(!texts(dated.all("tile")).join().includes("as of"));
   const sharp = current({ base: value(18.84, 18.81, 18.84) });
   assert.ok(!tiles(c, sharp)[BASE].join().includes("between")); // 18.8 and 18.8
 });
@@ -169,7 +173,6 @@ test("energy per start: each part is known or unknown on its own", async () => {
   const both = { start: value(0.123, 0.041, 0.2), cold: value(0.026, 0.021, 0.031) };
   const start = ["0.12 kWh", "from 15 °C", "probably 0.04 to 0.20"];
   const cold = ["+ 0.26 kWh per 10 °C colder", "probably 0.21 to 0.31"];
-  const date = "As of May 1, 2031";
   for (const missing of [false, true]) {
     const reason = missing ? "Too few trips with outdoor temperature" : "Not known yet";
     for (const [a, g, wanted] of [
@@ -180,12 +183,12 @@ test("energy per start: each part is known or unknown on its own", async () => {
     ]) {
       const m = current({ start: { ...both.start, state: a }, cold: { ...both.cold, state: g } });
       m.temperature_missing = missing;
-      assert.deepEqual(tiles(c, m)[START], [...wanted, date], `${a} ${g} ${missing}`);
+      assert.deepEqual(tiles(c, m)[START], [...wanted], `${a} ${g} ${missing}`);
     }
   }
   assert.equal(tiles(c, { ...LEARNED, cold_limit: 12 })[START][1], "from 12 °C");
   const flat = current({ cold: value(0, 0, 0.0004) }); // no influence is a result
-  assert.deepEqual(tiles(c, flat)[START].slice(3), ["+ 0.00 kWh per 10 °C colder", date]);
+  assert.deepEqual(tiles(c, flat)[START].slice(3), ["+ 0.00 kWh per 10 °C colder"]);
 });
 
 test("charging efficiency and capacity", async () => {
@@ -391,7 +394,7 @@ test("every example has all its texts in both languages", async () => {
   }
   assert.equal(globalThis.missingTexts, undefined);
   const c = await context("de");
-  const found = tiles(c, LEARNED)["Energie je Start"];
+  const found = tiles(c, LEARNED)["Zuschlag je Fahrt"];
   assert.equal(found[1], "ab 15 °C");
   // what the examples of the model must lead to
   assert.ok(shown.no_temperature.en.includes("Too few trips with outdoor temperature"));

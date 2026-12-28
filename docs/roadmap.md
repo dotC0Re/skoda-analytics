@@ -358,6 +358,25 @@ value) and five smaller points; all are corrected. Of 32 faults put into the
 page on trial its tests find 31, the last one only changes the rounding of very
 low bars.
 
+### Corrections after first use (0.5.2)
+
+Feedback of the owner on 2026-12-28 on the running page, checked read-only on a
+copy of a backup:
+
+| Finding | Change |
+|---|---|
+| The range of a trip began below 0 kWh | A trip never gains energy: ENE-24.1, PAR-54 dropped. On the copy no value changes and no conflict arises, only ranges get narrower |
+| Charging efficiency above 100 % | Upper bound 100 % (ENE-28.7, ENE-38.2) |
+| Wallbox charges "without a vehicle" that were none: the wallbox reported charging once more with far less than a charge needs | They count as connected (TRP-12, PAR-114). The final energy of the wallbox then also reaches the charge before, whose range it narrows |
+| "Recording gap" on a charge because of a short restart | Only if longer than between two polls (TRP-11) |
+| "Before" did not say which period | "Previous week", "Previous month" and so on, also in the sensors |
+| "As of" in several tiles, "energy per start" not understood | Once below the tiles; "Extra per trip" (LOG-18.3, 18.4) |
+| "Battery almost full" also at a charge limit of 80 % | "Full or at charge limit" |
+
+Accepted: a trip whose display rises by two points or more, on a very long
+descent, has no value but a conflict. The versions of the evaluation (6) and of
+the energy (5) rise, so the first start evaluates everything again.
+
 ## First installation on R
 
 Release 0.1.0 was installed on R on 2026-12-12 through the built-in

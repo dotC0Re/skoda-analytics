@@ -73,8 +73,8 @@ Decided by the owner on 2026-12-27, each as recommended.
 
 1. **LOG-18.1** The page has a fifth area `vehicle` between `charges` and `quality`. It asks the command `model` for the vehicle alone, without a period, and shows no filter. On a narrow screen the row of areas scrolls; the current one is visible after every rendering.
 2. **LOG-18.2** The area shows, in this order: tiles for base consumption, energy per start, charging efficiency and battery capacity; changed consumption; usual consumption; base consumption over time. Unless the state of the energy is `ready`, one card takes the place of all this and names it, as in LOG-12.7.
-3. **LOG-18.3 Base consumption** shows value and range in kWh/100 km, "Without the energy per start", the number of measurements (`intervals`) and "As of" the first day of the current month in the time zone of Home Assistant. If it is `uncertain`, it shows a dash and "Not known yet" in place of value and range, and with fewer than `intervals_needed` measurements "{count} of {needed} measurements" instead of the number alone.
-4. **LOG-18.4 Energy per start** shows value and range in kWh at `cold_limit` or warmer, as further lines what is added per 10 °C colder, with its range, and "As of" as in LOG-18.3. The page multiplies value and bounds of `cold` by 10; this is its only conversion. Each of the two is replaced on its own if it is `uncertain`, the increase with "Below" the limit before the reason: by "Too few trips with outdoor temperature" with `temperature_missing`, otherwise by "Not known yet". If both are `uncertain`, the reason stands once.
+3. **LOG-18.3 Base consumption** shows value and range in kWh/100 km, "plus extra per trip" and the number of measurements (`intervals`). Once below the tiles stands "Consumption as of" the first day of the current month in the time zone of Home Assistant. If it is `uncertain`, it shows a dash and "Not known yet" in place of value and range, and with fewer than `intervals_needed` measurements "{count} of {needed} measurements" instead of the number alone.
+4. **LOG-18.4 Extra per trip** (the energy per start) shows value and range in kWh at `cold_limit` or warmer, as further lines what is added per 10 °C colder, with its range. The page multiplies value and bounds of `cold` by 10; this is its only conversion. Each of the two is replaced on its own if it is `uncertain`, the increase with "Below" the limit before the reason: by "Too few trips with outdoor temperature" with `temperature_missing`, otherwise by "Not known yet". If both are `uncertain`, the reason stands once.
 5. **LOG-18.5 Charging efficiency** shows value and range in percent, the capacity it was computed with, the number of charges and the wallbox energy for 100 %. With too few charges it shows only a dash and "{count} of {needed} charges". With `capacity_doubtful` it says "Check battery capacity" as a warning. Its range is written as in LOG-11.4, because it consists of limits (ENE-38.2). Without a wallbox role the tile is missing. **Battery capacity** shows the entered value and where it is entered.
 6. **LOG-18.6 Changed consumption:** a card with all changes, the newest first: "Higher consumption" or "Lower consumption" with "since" the day of the begin; the size as a signed whole percentage with its range; and "Detected on" the day of detection. If the size is unknown, it says "Size not known yet". A size or bound that rounds to 0 has no sign; a range that contains 0 is shown as it is. Dates include the year. The card names no cause (ENE-36.6). It also says whether changes are looked for: with `examined` "No change found" or, after a known one, "No further change found"; without it "Currently not checked", and with `temperature_missing` also "Too few trips with outdoor temperature".
 7. **LOG-18.7 Usual consumption:** a card with a line chart, temperature on the horizontal axis, one line per distance, and a table instead on request. Each line is named at its cold end; names that would overlap are moved apart in the order of the distances, and the lines also differ by their dashes. With `curve` null it says "Not known yet", or "Too few trips with outdoor temperature" with `temperature_missing`.
@@ -97,13 +97,13 @@ F-36 applies. The distances of the curve are always in km and temperatures in
 |---|---|
 | Vehicle | Fahrzeug |
 | Base consumption | Grundverbrauch |
-| Without the energy per start | Ohne Energie je Start |
-| Energy per start | Energie je Start |
+| plus extra per trip | zuzüglich Zuschlag je Fahrt |
+| Extra per trip | Zuschlag je Fahrt |
 | at {limit} or warmer | bei {limit} oder wärmer |
 | + {value} per 10 °C colder | + {value} je 10 °C kälter |
 | probably between {lo} and {hi} | wahrscheinlich zwischen {lo} und {hi} |
 | Below {limit}: {text} | Unter {limit}: {text} |
-| As of {date} | Stand {date} |
+| Consumption as of {date} | Verbrauch: Stand {date} |
 | Not known yet | Noch nicht bekannt |
 | {count} measurements | {count} Messungen |
 | {count} of {needed} measurements | {count} von {needed} Messungen |

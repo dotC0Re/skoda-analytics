@@ -275,7 +275,7 @@
             "name": "Zeitzone"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vortag"
           },
           "uncertain_distance": {
             "name": "Davon unsicher"
@@ -310,7 +310,7 @@
             "name": "Zeitzone"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vorwoche"
           },
           "uncertain_distance": {
             "name": "Davon unsicher"
@@ -345,7 +345,7 @@
             "name": "Zeitzone"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vormonat"
           },
           "uncertain_distance": {
             "name": "Davon unsicher"
@@ -380,7 +380,7 @@
             "name": "Zeitzone"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vorjahr"
           },
           "uncertain_distance": {
             "name": "Davon unsicher"
@@ -429,7 +429,7 @@
             "name": "Zeitzone"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vortag"
           },
           "uncertain_distance": {
             "name": "Davon unsicher"
@@ -464,7 +464,7 @@
             "name": "Zeitzone"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vorwoche"
           },
           "uncertain_distance": {
             "name": "Davon unsicher"
@@ -499,7 +499,7 @@
             "name": "Zeitzone"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vormonat"
           },
           "uncertain_distance": {
             "name": "Davon unsicher"
@@ -534,7 +534,7 @@
             "name": "Zeitzone"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vorjahr"
           },
           "uncertain_distance": {
             "name": "Davon unsicher"
@@ -583,7 +583,7 @@
             "name": "Zeitzone"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vortag"
           },
           "uncertain_distance": {
             "name": "Davon unsicher"
@@ -618,7 +618,7 @@
             "name": "Zeitzone"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vorwoche"
           },
           "uncertain_distance": {
             "name": "Davon unsicher"
@@ -653,7 +653,7 @@
             "name": "Zeitzone"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vormonat"
           },
           "uncertain_distance": {
             "name": "Davon unsicher"
@@ -688,7 +688,7 @@
             "name": "Zeitzone"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vorjahr"
           },
           "uncertain_distance": {
             "name": "Davon unsicher"
@@ -792,7 +792,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vortag"
           },
           "energy_coverage": {
             "name": "Anteil der Strecke"
@@ -844,7 +844,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vorwoche"
           },
           "energy_coverage": {
             "name": "Anteil der Strecke"
@@ -896,7 +896,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vormonat"
           },
           "energy_coverage": {
             "name": "Anteil der Strecke"
@@ -948,7 +948,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vorjahr"
           },
           "energy_coverage": {
             "name": "Anteil der Strecke"
@@ -1038,7 +1038,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vortag"
           },
           "wallbox_lower_bound": {
             "name": "Wallbox mindestens"
@@ -1079,7 +1079,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vorwoche"
           },
           "wallbox_lower_bound": {
             "name": "Wallbox mindestens"
@@ -1120,7 +1120,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vormonat"
           },
           "wallbox_lower_bound": {
             "name": "Wallbox mindestens"
@@ -1161,7 +1161,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vorjahr"
           },
           "wallbox_lower_bound": {
             "name": "Wallbox mindestens"
@@ -1234,7 +1234,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vortag"
           },
           "energy_coverage": {
             "name": "Anteil der Strecke"
@@ -1269,7 +1269,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vorwoche"
           },
           "energy_coverage": {
             "name": "Anteil der Strecke"
@@ -1304,7 +1304,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vormonat"
           },
           "energy_coverage": {
             "name": "Anteil der Strecke"
@@ -1339,7 +1339,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vorjahr"
           },
           "energy_coverage": {
             "name": "Anteil der Strecke"
@@ -1406,7 +1406,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vortag"
           },
           "time_coverage": {
             "name": "Anteil der Zeit"
@@ -1441,7 +1441,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vorwoche"
           },
           "time_coverage": {
             "name": "Anteil der Zeit"
@@ -1476,7 +1476,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vormonat"
           },
           "time_coverage": {
             "name": "Anteil der Zeit"
@@ -1511,7 +1511,7 @@
             "name": "Vorläufig"
           },
           "previous": {
-            "name": "Davor"
+            "name": "Vorjahr"
           },
           "time_coverage": {
             "name": "Anteil der Zeit"
@@ -1560,13 +1560,13 @@
             "name": "Messungen"
           },
           "start_energy": {
-            "name": "Energie je Start (kWh)"
+            "name": "Zuschlag je Fahrt (kWh)"
           },
           "start_energy_uncertainty": {
-            "name": "Energie je Start ±"
+            "name": "Zuschlag je Fahrt ±"
           },
           "start_energy_state": {
-            "name": "Energie je Start: Stand",
+            "name": "Zuschlag je Fahrt: Stand",
             "state": {
               "learned": "Gelernt",
               "uncertain": "Unsicher"
@@ -1829,10 +1829,16 @@
       "before": "vor {time}",
       "unknown": "Unbekannt"
     },
+    "previous": {
+      "day": "Vortag",
+      "week": "Vorwoche",
+      "month": "Vormonat",
+      "year": "Vorjahr"
+    },
     "tile": {
       "known": "Strecke",
-      "before": "Davor: {distance}",
-      "before_none": "Davor: keine Daten",
+      "before": "{period}: {value}",
+      "before_none": "{period}: keine Daten",
       "unexplained": "Ungeklärt",
       "unassigned": "In keiner Fahrt",
       "all_assigned": "Alles zugeordnet",
@@ -2007,7 +2013,6 @@
       "driving": "Fahrenergie",
       "charging": "In den Akku",
       "standby": "Standverbrauch",
-      "before": "Davor: {value}",
       "of_distance": "für {share} der Strecke",
       "of_parking": "für {share} der Standzeit",
       "plus_estimated": "+ ca. {value} geschätzt",
@@ -2061,7 +2066,7 @@
       "assumed_uncharged": "Annahme: nicht geladen",
       "charge_bridged": "Enthält eine Ladung",
       "start_unsettled": "Akkustand am Anfang unsicher",
-      "near_full": "Akku fast voll",
+      "near_full": "Voll oder am Ladelimit",
       "implausible": "Verbrauch unplausibel",
       "wallbox_candidate": "Evtl. an der Wallbox",
       "source_conflict": "Akku widerspricht Wallbox",
@@ -2070,13 +2075,13 @@
     },
     "model": {
       "base": "Grundverbrauch",
-      "without_start": "Ohne Energie je Start",
-      "start": "Energie je Start",
+      "without_start": "zuzüglich Zuschlag je Fahrt",
+      "start": "Zuschlag je Fahrt",
       "at_limit": "ab {limit}",
       "below": "Unter {limit}: {text}",
       "colder": "+ {value} je 10 °C kälter",
       "probably": "wahrscheinlich {lo} bis {hi}",
-      "as_of": "Stand {date}",
+      "as_of": "Verbrauch: Stand {date}",
       "not_known": "Noch unbekannt",
       "measurements": {
         "one": "{count} Messung",

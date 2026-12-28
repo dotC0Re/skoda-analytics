@@ -79,7 +79,10 @@ const TILES = ["Consumption", "Driving energy", "Into battery", "Standby consump
 /** Title, value and lines of the four tiles, and the marks below them. */
 function tiles(c, current, previous = null) {
   const found = root(
-    energyTiles(c, { current: { energy: current }, previous: { energy: previous }, energy_state: "ready" }),
+    energyTiles(
+      { ...c, period: { granularity: "month" } },
+      { current: { energy: current }, previous: { energy: previous }, energy_state: "ready" },
+    ),
   );
   assert.deepEqual(texts(found.all("l")), TILES);
   return [
@@ -93,20 +96,20 @@ test("the tiles of a period: these lines, in this order, and no others", async (
   const c = await context();
   const { month, estimated, parked, short, steady, nothing } = ENERGY.periods;
   assert.deepEqual(tiles(c, month, estimated), [
-    ["17.1 kWh/100 km", "13.6 to 21.9", "for 93% of the distance", "Before: 20.5"],
+    ["17.1 kWh/100 km", "13.6 to 21.9", "for 93% of the distance", "Previous month: 20.5"],
     ["26.5 kWh", "21.1 to 33.9 kWh", "for 93% of the distance", "+ 1.9 kWh unexplained"],
     ["10.8 kWh", "10.0 to 11.6 kWh", "1 charge without value", "Wallbox in total: 12.4 kWh"],
     ["0.1 kWh", "0.0 to 0.5 kWh", "for 84% of the parked time"],
     ["Energy provisional"],
   ]);
   assert.deepEqual(tiles(c, estimated, nothing).slice(0, 3), [
-    ["20.5 kWh/100 km", "19.7 to 22.2", "for 95% of the distance", "Before: no data"],
+    ["20.5 kWh/100 km", "19.7 to 22.2", "for 95% of the distance", "Previous month: no data"],
     ["37.0 kWh", "35.4 to 40.0 kWh", "for 95% of the distance", "+ approx. 2.3 kWh estimated"],
     ["–", "1 charge without value"],
   ]);
   // no trips: 0 is a value, and the distance is not "too short"
   assert.deepEqual(tiles(c, parked), [
-    ["–", "Before: no data"], ["0.0 kWh"], ["0.0 kWh"], ["–", "No data"], [],
+    ["–", "Previous month: no data"], ["0.0 kWh"], ["0.0 kWh"], ["–", "No data"], [],
   ]);
   // one of two sessions with an unknown energy; more than one charge
   const partly = { ...ENERGY.periods.partly, charging: nothing.charging, charges_without_energy: 2 };
@@ -115,12 +118,12 @@ test("the tiles of a period: these lines, in this order, and no others", async (
   ]);
   // values, but less than 20 km
   assert.deepEqual(tiles(c, short).slice(0, 2), [
-    ["–", "Too little distance", "Before: no data"],
+    ["–", "Too little distance", "Previous month: no data"],
     ["2.3 kWh", "1.5 to 4.6 kWh", "for 100% of the distance"],
   ]);
   // no sum: reason, no share; the estimate then covers all trips
   assert.deepEqual(tiles(c, { ...steady, estimated: 1.21 }).slice(0, 2), [
-    ["–", "Before: no data"],
+    ["–", "Previous month: no data"],
     ["–", "0.0 to 3.1 kWh", "Battery level hardly changed", "approx. 1.2 kWh estimated"],
   ]);
   // without a value the bounds, the unexplained energy and the marks stay
@@ -133,7 +136,7 @@ test("the tiles of a period: these lines, in this order, and no others", async (
     "–", "0.0 to 3.1 kWh", "Battery level contradictory",
   ]);
   assert.deepEqual(tiles(c, nothing), [
-    ["–", "Before: no data"], ["–", "No data"], ["–", "No data"], ["–", "No data"], [],
+    ["–", "Previous month: no data"], ["–", "No data"], ["–", "No data"], ["–", "No data"], [],
   ]);
   // sums that would read 0.0 have no line; every flag of a period is a mark
   const flags = ["provisional", "assumed_uncharged", "start_unsettled"];
@@ -168,14 +171,14 @@ test("every kind of trip", async () => {
       "0.0 to 1.5 kWh", NONE, "From other trips", NONE],
     ["replaced", {}, "approx. 2.3 kWh estimated",
       "approx. 2.3 kWh estimated · Charge not separable",
-      "at least -1.0 kWh", NONE, "From other trips", "Includes a charge"],
+      NONE, NONE, "From other trips", "Includes a charge"],
     ["conflict", {}, "Energy unknown", "Unknown · Battery level contradictory",
       NONE, NONE, NONE, "Energy provisional"],
     ["possible", {}, "Energy unknown", "Unknown · Maybe charged in between",
       "at least 0.7 kWh", NONE, NONE, NONE],
     // still running: that is the reason, with and without an estimate
     ["nothing", { state: "open" }, "Energy unknown", "Unknown · in progress",
-      "-2.0 to 15.0 kWh", NONE, NONE, "Energy provisional"],
+      "0.0 to 15.0 kWh", NONE, NONE, "Energy provisional"],
     ["estimate", { state: "open" }, "approx. 1.1 kWh estimated",
       "approx. 1.1 kWh estimated · in progress",
       "0.0 to 1.5 kWh", NONE, "From other trips", NONE],
@@ -184,7 +187,7 @@ test("every kind of trip", async () => {
       "Includes a charge, Battery level at start uncertain"],
     ["after_full", {}, "approx. 3.1 kWh · 15.4 kWh/100 km", "approx. 3.1 kWh",
       "2.3 to 5.0 kWh", "15.4 kWh/100 km", "Battery level before and after",
-      "Energy provisional, Battery almost full"],
+      "Energy provisional, Full or at charge limit"],
     ["unexplained", { class: "unallocated" }, "approx. 3.1 kWh", "approx. 3.1 kWh",
       "2.3 to 3.9 kWh", NONE, "Share of several trips", "Energy provisional"],
   ]) {
@@ -240,7 +243,7 @@ test("every kind of charge", async () => {
       "9.9 to 12.3 kWh", "Wallbox", "12.4 to 12.6 kWh", NONE,
       "Wallbox counters contradictory"],
     ["full", {}, "approx. 10.8 kWh", "approx. 10.8 kWh", "10.0 to 11.2 kWh",
-      "Battery level", NONE, NONE, "Battery almost full"],
+      "Battery level", NONE, NONE, "Full or at charge limit"],
     ["open_end", {}, "Energy unknown", "Unknown · End of charge uncertain",
       "9.2 to 10.9 kWh", "Battery level", NONE, NONE, NONE],
     ["open_end", { state: "open" }, "Energy unknown", "Unknown · in progress",
@@ -292,6 +295,29 @@ test("without energy every area names the state and keeps the rest", async () =>
   page.period.other_unit = 2;
   const noted = plain(root(overview({ ...c, pages: [page], period: page.period })).text);
   assert.ok(noted.indexOf("another unit") < noted.indexOf("Driving energy"));
+});
+
+test("a value of the period before names this period", async () => {
+  // LOG-12.2
+  for (const [language, names, none] of [
+    ["en", ["Previous week", "Previous month", "Previous year"], "no data"],
+    ["de", ["Vorwoche", "Vormonat", "Vorjahr"], "keine Daten"],
+  ]) {
+    const c = await context(language);
+    for (const [n, granularity] of ["week", "month", "year"].entries()) {
+      const page = await new Backend().call({ type: "x/overview", granularity });
+      const lines = (known, energy) => {
+        page.previous = { ...page.previous, known_distance: known, energy };
+        const at = { ...c, pages: [page], period: page.period };
+        return texts(root(overview(at)).all("d")).filter((t) => t.includes(": "));
+      };
+      const some = lines(120, { consumption: { value: 17.1 } });
+      assert.equal(some[0], `${names[n]}: 120 km`);
+      assert.ok(some.some((t) => t.startsWith(`${names[n]}: 17`)));
+      const empty = lines(null, null).filter((t) => t === `${names[n]}: ${none}`);
+      assert.equal(empty.length, 2);
+    }
+  }
 });
 
 test("the card of the data quality", async () => {

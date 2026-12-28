@@ -75,6 +75,7 @@ export function overview(c) {
   const found = current.detected_sections;
   const driven = current.known_distance - current.unexplained_distance;
   const date = last ? c.f.iso(last.start.hi) : null;
+  const before = c.tv("previous", c.period.granularity);
   return [
     changeCard(c, data.change),
     h(
@@ -86,8 +87,8 @@ export function overview(c) {
         "",
         [
           previous.known_distance === null
-            ? c.t("tile.before_none")
-            : c.t("tile.before", { distance: km(previous.known_distance) }),
+            ? c.t("tile.before_none", { period: before })
+            : c.t("tile.before", { period: before, value: km(previous.known_distance) }),
         ],
       ),
       tile(

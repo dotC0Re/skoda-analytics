@@ -29,7 +29,7 @@ const unknown = (c, m) =>
 // -------------------------------------------------------------------- tiles
 
 function baseTile(c, m) {
-  const { base, intervals, month } = m.current;
+  const { base, intervals } = m.current;
   const known = learned(base);
   const few = !known && intervals < m.intervals_needed;
   return tile(
@@ -45,13 +45,12 @@ function baseTile(c, m) {
             needed: c.f.number(m.intervals_needed),
           })
         : c.tn("model.measurements", intervals),
-      c.t("model.as_of", { date: date(c, month) }),
     ],
   );
 }
 
 function startTile(c, m) {
-  const { start, cold, month } = m.current;
+  const { start, cold } = m.current;
   const limit = c.f.temperature(m.cold_limit);
   const kwh = (value) => `${c.f.hundredth(value)} kWh`;
   const known = learned(start);
@@ -73,7 +72,7 @@ function startTile(c, m) {
     c.t("model.start"),
     known ? c.f.hundredth(start.value) : "–",
     known ? "kWh" : "",
-    [...lines, c.t("model.as_of", { date: date(c, month) })],
+    lines,
   );
 }
 
@@ -314,6 +313,7 @@ export function vehicle(c) {
       efficiencyTile(c, m),
       tile(c.t("model.capacity"), c.f.tenth(m.capacity), "kWh", [c.t("energy.where")]),
     ),
+    h("p", { class: "sub" }, c.t("model.as_of", { date: date(c, m.current.month) })),
     changesCard(c, m),
     eventsCard(c),
     usualCard(c, m),

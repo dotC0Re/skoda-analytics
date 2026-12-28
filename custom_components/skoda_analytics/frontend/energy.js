@@ -86,8 +86,11 @@ export function energyTiles(c, data) {
           ? c.t("energy.too_short")
           : "",
         before === null
-          ? c.t("tile.before_none")
-          : c.t("energy.before", { value: c.f.tenth(before) }),
+          ? c.t("tile.before_none", { period: c.tv("previous", c.period.granularity) })
+          : c.t("tile.before", {
+              period: c.tv("previous", c.period.granularity),
+              value: c.f.tenth(before),
+            }),
       ]),
       amountTile(c, "energy.driving", driving, "kWh", [
         range(c, driving),
@@ -157,9 +160,11 @@ export function tripEnergy(c, trip) {
   const e = trip.energy;
   if (!e) return [];
   const reason = trip.state === "open" ? c.tv("state", "open") : why(c, e.reason);
+  // "at least 0.0" would say nothing.
+  const open = e.hi === null && c.f.tenth(e.lo ?? 0) === c.f.tenth(0);
   return [
     [c.t("energy.title"), amount(c, e, reason)],
-    [c.t("energy.possible"), range(c, e)],
+    [c.t("energy.possible"), open ? "" : range(c, e)],
     // Only with a value and from the distance of ENE-27.5 on (LOG-19.1).
     [
       c.t("energy.usual"),

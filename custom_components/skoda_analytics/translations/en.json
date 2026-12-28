@@ -275,7 +275,7 @@
             "name": "Time zone"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous day"
           },
           "uncertain_distance": {
             "name": "Of this uncertain"
@@ -310,7 +310,7 @@
             "name": "Time zone"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous week"
           },
           "uncertain_distance": {
             "name": "Of this uncertain"
@@ -345,7 +345,7 @@
             "name": "Time zone"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous month"
           },
           "uncertain_distance": {
             "name": "Of this uncertain"
@@ -380,7 +380,7 @@
             "name": "Time zone"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous year"
           },
           "uncertain_distance": {
             "name": "Of this uncertain"
@@ -429,7 +429,7 @@
             "name": "Time zone"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous day"
           },
           "uncertain_distance": {
             "name": "Of this uncertain"
@@ -464,7 +464,7 @@
             "name": "Time zone"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous week"
           },
           "uncertain_distance": {
             "name": "Of this uncertain"
@@ -499,7 +499,7 @@
             "name": "Time zone"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous month"
           },
           "uncertain_distance": {
             "name": "Of this uncertain"
@@ -534,7 +534,7 @@
             "name": "Time zone"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous year"
           },
           "uncertain_distance": {
             "name": "Of this uncertain"
@@ -583,7 +583,7 @@
             "name": "Time zone"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous day"
           },
           "uncertain_distance": {
             "name": "Of this uncertain"
@@ -618,7 +618,7 @@
             "name": "Time zone"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous week"
           },
           "uncertain_distance": {
             "name": "Of this uncertain"
@@ -653,7 +653,7 @@
             "name": "Time zone"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous month"
           },
           "uncertain_distance": {
             "name": "Of this uncertain"
@@ -688,7 +688,7 @@
             "name": "Time zone"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous year"
           },
           "uncertain_distance": {
             "name": "Of this uncertain"
@@ -792,7 +792,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous day"
           },
           "energy_coverage": {
             "name": "Share of the distance"
@@ -844,7 +844,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous week"
           },
           "energy_coverage": {
             "name": "Share of the distance"
@@ -896,7 +896,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous month"
           },
           "energy_coverage": {
             "name": "Share of the distance"
@@ -948,7 +948,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous year"
           },
           "energy_coverage": {
             "name": "Share of the distance"
@@ -1038,7 +1038,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous day"
           },
           "wallbox_lower_bound": {
             "name": "Wallbox at least"
@@ -1079,7 +1079,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous week"
           },
           "wallbox_lower_bound": {
             "name": "Wallbox at least"
@@ -1120,7 +1120,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous month"
           },
           "wallbox_lower_bound": {
             "name": "Wallbox at least"
@@ -1161,7 +1161,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous year"
           },
           "wallbox_lower_bound": {
             "name": "Wallbox at least"
@@ -1234,7 +1234,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous day"
           },
           "energy_coverage": {
             "name": "Share of the distance"
@@ -1269,7 +1269,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous week"
           },
           "energy_coverage": {
             "name": "Share of the distance"
@@ -1304,7 +1304,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous month"
           },
           "energy_coverage": {
             "name": "Share of the distance"
@@ -1339,7 +1339,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous year"
           },
           "energy_coverage": {
             "name": "Share of the distance"
@@ -1406,7 +1406,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous day"
           },
           "time_coverage": {
             "name": "Share of the time"
@@ -1441,7 +1441,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous week"
           },
           "time_coverage": {
             "name": "Share of the time"
@@ -1476,7 +1476,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous month"
           },
           "time_coverage": {
             "name": "Share of the time"
@@ -1511,7 +1511,7 @@
             "name": "Provisional"
           },
           "previous": {
-            "name": "Before"
+            "name": "Previous year"
           },
           "time_coverage": {
             "name": "Share of the time"
@@ -1560,13 +1560,13 @@
             "name": "Measurements"
           },
           "start_energy": {
-            "name": "Energy per start (kWh)"
+            "name": "Extra per trip (kWh)"
           },
           "start_energy_uncertainty": {
-            "name": "Energy per start ±"
+            "name": "Extra per trip ±"
           },
           "start_energy_state": {
-            "name": "Energy per start: state",
+            "name": "Extra per trip: state",
             "state": {
               "learned": "Learned",
               "uncertain": "Uncertain"
@@ -1829,10 +1829,16 @@
       "before": "before {time}",
       "unknown": "Unknown"
     },
+    "previous": {
+      "day": "Previous day",
+      "week": "Previous week",
+      "month": "Previous month",
+      "year": "Previous year"
+    },
     "tile": {
       "known": "Distance",
-      "before": "Before: {distance}",
-      "before_none": "Before: no data",
+      "before": "{period}: {value}",
+      "before_none": "{period}: no data",
       "unexplained": "Unexplained",
       "unassigned": "In no trip",
       "all_assigned": "All assigned",
@@ -2007,7 +2013,6 @@
       "driving": "Driving energy",
       "charging": "Into battery",
       "standby": "Standby consumption",
-      "before": "Before: {value}",
       "of_distance": "for {share} of the distance",
       "of_parking": "for {share} of the parked time",
       "plus_estimated": "+ approx. {value} estimated",
@@ -2061,7 +2066,7 @@
       "assumed_uncharged": "Assumed: not charged",
       "charge_bridged": "Includes a charge",
       "start_unsettled": "Battery level at start uncertain",
-      "near_full": "Battery almost full",
+      "near_full": "Full or at charge limit",
       "implausible": "Consumption implausible",
       "wallbox_candidate": "Maybe at the wallbox",
       "source_conflict": "Battery contradicts wallbox",
@@ -2070,13 +2075,13 @@
     },
     "model": {
       "base": "Base consumption",
-      "without_start": "Without start energy",
-      "start": "Energy per start",
+      "without_start": "plus extra per trip",
+      "start": "Extra per trip",
       "at_limit": "from {limit}",
       "below": "Below {limit}: {text}",
       "colder": "+ {value} per 10 °C colder",
       "probably": "probably {lo} to {hi}",
-      "as_of": "As of {date}",
+      "as_of": "Consumption as of {date}",
       "not_known": "Not known yet",
       "measurements": {
         "one": "{count} measurement",
