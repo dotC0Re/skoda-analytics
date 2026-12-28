@@ -1,6 +1,6 @@
 """Load tests T-TRP-08, T-LOG-08 and T-ANA-06 on a synthetic year.
 
-ANA-05, ANA-08.8, QAS-03, LOG-05.
+ANA-05, ANA-08.8, QAS-03, LOG-05; T-STA-05 on ten years.
 
 Not part of the default run (marker `load`); run it with
 `scripts/check.ps1 -m load -s` before a release.
@@ -13,6 +13,7 @@ import functools
 import resource
 import threading
 import time
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -30,6 +31,7 @@ from custom_components.skoda_analytics.const import (
 )
 from custom_components.skoda_analytics.runtime import db_path
 
+from . import test_balance
 from .conftest import flushed, rows, setup_hub, until, vehicle
 from .synthetic import (
     VIN_B,
@@ -38,6 +40,8 @@ from .synthetic import (
     add_temperature_sensor,
 )
 from .synthetic_year import DAY_US, YEAR_START_US, fill_year
+from .test_api import A, Client, charge, client, hub, publish, trip  # noqa: F401 - fixtures
+from .test_logbook import Book, target
 
 pytestmark = pytest.mark.load
 
@@ -210,7 +214,7 @@ async def test_rebuild_of_a_year(
 
 async def _measure_api(hass: HomeAssistant, runtime: Any, mileage: str) -> None:
     """T-LOG-08, T-ANA-06: every read job, also with energy, within PAR-51."""
-    hub = hass.data[api._HUB]
+    reader = hass.data[api._HUB]
     (newest,) = await runtime.async_query(
         lambda db: db.conn.execute("SELECT max(start_hi) FROM segment").fetchone()
     )
@@ -237,7 +241,7 @@ async def _measure_api(hass: HomeAssistant, runtime: Any, mileage: str) -> None:
         message = {"vehicle": "vehicle-synthetic-a"}
         if granularity:
             message |= {"granularity": granularity, "date": day.date().isoformat()}
-        answer = await api.COMMANDS[name][0](hass, hub, message)
+        answer = await api.COMMANDS[name][0](hass, reader, message)
         results[f"{name} {granularity}".strip()] = round(jobs[-1] * 1000)
         if name == "logbook":
             assert answer["days"]
@@ -245,3 +249,116 @@ async def _measure_api(hass: HomeAssistant, runtime: Any, mileage: str) -> None:
     print(f"\nT-LOG-08: read jobs in ms {results}")  # noqa: T201
     assert max(jobs) <= 0.25, results  # PAR-51
     assert runtime.writer.status.lost == 0 and runtime.monitor.error_reason is None
+
+
+async def test_statistics_of_ten_years(
+    hass: HomeAssistant, hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:  # fmt: skip
+    """T-STA-05: STA-12.5: three trips a day; the job below PAR-51, 1 s for an answer.
+
+    In half of the years the vehicle stood in May, so that every single day
+    needs its odometer values.
+    """
+    runtime = hub.runtime_data
+    monkeypatch.setattr(runtime, "capacity", lambda _vehicle: test_balance.C)
+    log, soc = test_balance.Log(), 80.0
+    for day in range(-3650, 90):
+        date = datetime(2026, 3, 1, tzinfo=UTC) + timedelta(days=day)
+        if date.month == 5 and date.year % 2:
+            continue
+        for hour in (7, 12, 17):
+            at = day * 1440 + hour * 60 + day % 50
+            log.trip(at, at + 25, 15 + day % 9, soc, soc - 5)
+            soc -= 5
+        if soc < 30:
+            at = day * 1440 + 20 * 60
+            log.charge(at, at + 200, soc, soc + 1, 80, gain=int(80 - soc))
+            soc = 80.0
+    run = await publish(
+        runtime,
+        [
+            trip(r.start_hi, r.odo_end - r.odo_start, start_lo=r.start_lo,
+                 end_lo=r.end_lo, end_hi=r.end_hi)
+            for r in log.rows.segments
+        ],
+        [
+            charge(r.start_hi, r.end_hi, site="elsewhere")
+            for r in log.rows.charges
+        ],
+    )  # fmt: skip
+    begin = time.monotonic()
+    result = await hass.async_add_executor_job(log.result)
+    computed = time.monotonic() - begin
+    runtime.energy = replace(result, run_id=run, vehicles={A: result.vehicles["v"]})
+
+    def observe(db: Any, session: int) -> None:
+        """An odometer value every 20 minutes."""
+        (binding,) = db.conn.execute(
+            "SELECT binding_id FROM binding WHERE vehicle_id = ?"
+            " AND role = 'sensor.mileage'", (A,),
+        ).fetchone()  # fmt: skip
+        first = log.rows.segments[0].start_hi
+        db.conn.executemany(
+            "INSERT INTO observation (session_no, ordinal, binding_id, kind, state,"
+            " value_num, event_at, ha_last_changed_at, ha_last_updated_at,"
+            " ha_last_reported_at, captured_at, captured_mono)"
+            f" VALUES ({session}, ?, {binding}, 'reported', '9', 9, ?2, ?2, ?2, ?2,"
+            " ?2, ?2)",
+            ((10**6 + i, first + i * 1_200_000_000) for i in range(268_000)),
+        )
+
+    await runtime.async_transaction(observe)
+    book = Book(client.ws, runtime)
+    who = await book.driver("Synthetic")
+    for year in range(2017, 2026):
+        found = await book.rows(granularity="year", date=f"{year}-05-01", hidden=True)
+        for i in range(0, len(found), 500):
+            targets = [target(r, "driver") for r in found[i : i + 500 : 2]]
+            await book.do("assign", targets=targets, driver=who)
+
+    jobs: list[float] = []
+    query = runtime.async_query
+
+    async def timed(fn: Any, *args: Any, **kwargs: Any) -> Any:
+        def job(db: Any) -> Any:
+            begin = time.monotonic()
+            result = fn(db)
+            if fn.__qualname__.startswith("Hub.read"):
+                jobs.append(time.monotonic() - begin)
+            return result
+
+        return await query(job, *args, **kwargs)
+
+    monkeypatch.setattr(runtime, "async_query", timed)
+    runtime.logbooks._kept.clear()  # the first answer builds the logbook
+    may = {"vehicle": A, "date": "2026-05-14"}
+    asked = [
+        ("statistics", may | {"kind": kind})
+        for kind in ("month", "month", "year", "all", "week")
+    ]
+    asked += [("statistics", may | {"kind": "year", "driver": who})]
+    asked += [
+        ("statistics_parts", may | {"kind": kind, "parts": parts, "figure": figure})
+        for kind, parts, figure in (
+            ("month", "day", "distance"),
+            ("month", "day", "charged"),
+            ("month", "day", "total_consumption"),
+            ("year", "month", "total_consumption"),
+            ("all", "year", "driving_consumption"),
+        )
+    ]
+    slow, results = [], []
+    for name, args in asked:
+        begin = time.monotonic()
+        answer = await client.ok(name, **args)
+        whole = time.monotonic() - begin
+        what = " ".join(args.get(k, "") for k in ("kind", "parts", "figure"))
+        results.append((what.strip(), round(jobs[-1] * 1000), round(whole * 1000)))
+        slow += [whole] if whole >= 1 else []
+        assert answer["energy_state"] == "ready"
+    print(  # noqa: T201
+        f"\nT-STA-05: {len(log.rows.segments)} trips, energy {computed:.2f} s,"
+        f" read job and answer in ms {results}"
+    )
+    assert max(jobs) <= 0.25, results  # PAR-51
+    assert not slow

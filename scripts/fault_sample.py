@@ -256,6 +256,50 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             " -> round(part / whole, 3) if whole else 1.0": "no caller passes 0"
         },
     },
+    "comparison": {
+        "EPS: Final = 1e-9": {"EPS: Final = 1e-09 -> EPS: Final = 2e-09": _EPS},
+        "while i < len(self.trips) and self._later[i] < end:": {
+            "self._later[i] < end -> self._later[i] <= end": _SPEED
+        },
+        "km: float = 0.0": {
+            "km: float = 0.0 -> km: float = 1.0": (
+                "it is read only for a consumption, which has its distance"
+            )
+        },
+        "return LENGTHS[sum(km >= limit - EPS for limit in LENGTH_LIMITS)]": {
+            "km >= limit - EPS -> km > limit - EPS": _EPS
+        },
+        "assert distance.lo is not None and distance.hi is not None": {
+            "distance.lo is not None and distance.hi is not None"
+            " -> distance.lo is not None or distance.hi is not None": _ASSERT
+        },
+        "if off > BOUNDARY_SHARE * distance.value + EPS:": {
+            "off > BOUNDARY_SHARE * distance.value + EPS"
+            " -> off >= BOUNDARY_SHARE * distance.value + EPS": _EPS
+        },
+        "if rest > BOUNDARY_SHARE * period.total() + EPS:": {
+            "rest > BOUNDARY_SHARE * period.total() + EPS"
+            " -> rest >= BOUNDARY_SHARE * period.total() + EPS": _EPS
+        },
+        "if least and figure.share is not None and figure.share < least - EPS:": {
+            "figure.share < least - EPS -> figure.share <= least - EPS": _EPS
+        },
+        "all(x <= BOUNDARY_SHARE + EPS for x in shares)": {
+            "x <= BOUNDARY_SHARE + EPS -> x < BOUNDARY_SHARE + EPS": _EPS
+        },
+        "or all(x >= 1 - BOUNDARY_SHARE - EPS for x in shares)": {
+            "x >= 1 - BOUNDARY_SHARE - EPS -> x > 1 - BOUNDARY_SHARE - EPS": _EPS
+        },
+        "if until is not None and until < own[1]:": {
+            "until < own[1] -> until <= own[1]": (
+                "the last instant of a period belongs to that of its counterpart"
+            )
+        },
+        "assert current.value is not None and earlier.value is not None": {
+            "current.value is not None and earlier.value is not None"
+            " -> current.value is not None or earlier.value is not None": _ASSERT
+        },
+    },
     "balance": {
         "if meter < lo - p.meter_tolerance - EPS:": {
             "meter < lo - p.meter_tolerance - EPS"

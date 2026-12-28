@@ -185,6 +185,16 @@ def test_distance_and_its_range() -> None:
     assert period["distance"] == Figure(90, 70, 210)
     assert period["unexplained_distance"] == Figure(40)
     assert (period["trips"], period["combined"]) == (Figure(1), Figure(1))
+    april = Period(source(*trips), at("2026-04-01"), start)
+    assert april["distance"] == Figure(10, 10, 30)
+    # Several around both ends: only those that may lie on the other side.
+    lows = (start, end - 1, end - 1, end, end - 1)
+    begins = ("05-01", "06-02", "06-03", "06-04", "06-05")
+    several = [
+        trip(i, f"2026-{day}", 2**i, lo=lo)
+        for i, (day, lo) in enumerate(zip(begins, lows, strict=True))
+    ]
+    assert Period(source(*several), start, end)["distance"] == Figure(1, 1, 23)
     # At the boundary itself nothing is uncertain.
     exact = [t._replace(lo=t.begin) for t in trips[:-1]]
     assert Period(source(*exact), start, end)["distance"] == Figure(90, 90, 90)
@@ -231,6 +241,12 @@ def test_energies_and_the_reasons_for_none() -> None:
     assert period["charged"] == Figure(30, 29, 31, without=1)
     assert period["wallbox"] == Figure(33, 33, None, without=1)
     assert (period.imported(), period.assumed()) == (near(0.2), near(0.25))
+    miles = replace(period.source, unit="mi")
+    period = Period(miles, start, end)
+    km = 100 * 1.609344
+    assert period.assumed() == near(25 / km)
+    assert period["driving"].km == near(0.8 * km)
+    assert period.chosen(Selection("length", "long"))[2].known == near(0.8 * km)
     # Each reason.
     low = Quantity(None, 1, 2)
     for name, change, reason in (
@@ -251,6 +267,8 @@ def test_energies_and_the_reasons_for_none() -> None:
         stub = Energy({start: change}, {start: change})
         p = Period(source(*days, energy=stub, charges=charges), start, end)
         assert (p[name].value, p[name].reason) == (None, reason), name
+        if name.startswith("driving"):  # without a coverage: none of it
+            assert p[name].share == 0
     none = Period(source(energy=Energy(unsure={start: Doubts(possible=True)})),
                   start, end)  # fmt: skip
     assert none["charged"].reason == "charging_possible"
@@ -489,7 +507,9 @@ def test_only_the_same_part_of_a_running_period() -> None:
     """T-STA-03: STA-10.2: also the current figure ends with the last value."""
     trips = [trip(1, "2025-05-05", 10), trip(2, "2025-05-10T11:59", 20),
              trip(3, "2025-05-10T12:06", 40), trip(4, "2026-05-05", 80)]  # fmt: skip
-    s = source(*trips, newest=at("2026-05-10T12:00"))
+    later = [Charge(1, "wallbox", at("2026-05-15"))]
+    s = source(*trips, newest=at("2026-05-10T12:00"), energy=Energy(), charges=later)
+    assert compared(s, "wallbox", now=at("2026-05-20")).current.reason == "no_charge"
     c = compared(s, "distance", now=at("2026-05-20"))
     assert (c.current.value, c.previous.figure.value) == (80, 30)
     assert c.to_previous.value == 50 and c.to_previous.relative == near(50 / 30)
