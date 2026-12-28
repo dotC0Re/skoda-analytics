@@ -122,7 +122,7 @@ each new Home Assistant minor version T-SRC-08 runs first (R-10).
 | G Logbook and corrections, backend | 0.4.0 | See G1–G5 | C (E optional) | T-LOG-01, T-LOG-02, SEC tests |
 | H Logbook views | 0.4.x | Logbook with assignment, bulk assignment, undo, note, manual trip, split/merge, hide/restore, conflict preview; drivers; event markers; manual charging entry | B, G | T-LOG-04 |
 | I Statistics, backend | 0.5.0 | See I1–I4 | C, G | T-STA-01 to T-STA-03, T-ANA-03 |
-| J Statistics views | 0.5.x | Filters, periods, metrics with coverage, the two views of STA-03, previous-year and long-term comparison as bars and line, data table | H, I | T-STA-04 |
+| J Statistics views | 0.5.x | Filters, periods, metrics with coverage, the two views of STA-03, previous-year and long-term comparison as bars and line, data table. Specification: [`spec-0.5.x.md`](spec-0.5.x.md), draft of 2026-12-28, F-83 to F-89 open | H, I | T-STA-04 |
 | K Driver assignment, backend and views (optional) | later | Rule- and frequency-based suggestions (DRV-01, DRV-02), then suggestions in the logbook; Ollama only with proven added value (DRV-03) | G, H | T-DRV-01, T-DRV-02 |
 | L Release 1.0 | 1.0 | Unattended own operation with representative use; restore of the database copy and correction path verified; specification merged | all required stages | T-GRD-01 |
 
