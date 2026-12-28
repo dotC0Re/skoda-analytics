@@ -28,7 +28,7 @@
 |---|---|---|---|
 | Requirement | `ARE-NN` | `WRT-03` | One area code (three letters) per chapter, numbered with two digits |
 | Test | `T-ARE-NN` | `T-WRT-03` | Code of the area mainly tested; numbers independent of requirement numbers |
-| Parameter | `PAR-NN` + name | `PAR-09 backup_pause_max` | All values of released functions in chapter 11. A Part B chapter may name provisional values in its text; the implementation specification of its release turns them into parameters, and they move into chapter 11 with the merge after the release |
+| Parameter | `PAR-NN` + name | `PAR-09 backup_pause_max` | All values of released functions in chapter 11. A Part B chapter may name provisional values in its text; the implementation specification of its release turns them into parameters, and they move into chapter 11 after the release |
 | Owner decision | `F-NN` | `F-01` | Confirmed by the owner (22.1); marked [F-NN] in the text |
 | Developer decision | `D-NN` | `D-04` | Made, justified, revisable; marked [D-NN] |
 | Risk | `R-NN` | `R-01` | Known risk with its handling (23.3) |
@@ -49,7 +49,7 @@
 **Obligation**
 
 - Requirements are binding (MUST) for their functional area unless marked *SHOULD*, *MAY* or *optional*. Optional functions are not a release condition and are only tested if implemented.
-- Part A is the binding implementation specification for Recorder 0.1. Part B is binding for the respective function but not a precondition for the recorder; technical details are decided on real data, without speculative components or tables. Before a Part B release is implemented, its requirements are refined into an implementation specification of their own; once the release is done, that content is merged into this specification. For 0.1.1 this is done completely (chapter 13). For 0.2 to 0.5 the decisions (chapter 22), the parameters (chapter 11) and everything that changes a requirement here are merged; the numbered rules, schemas and test cases still stand in the implementation specifications, which stay binding for them until they are merged as well.
+- Part A is the binding implementation specification for Recorder 0.1. Part B is binding for the respective function but not a precondition for the recorder; technical details are decided on real data, without speculative components or tables. Before a Part B release is implemented, its requirements are refined into an implementation specification of their own; once the release is done, its decisions (chapter 22), its parameters (chapter 11) and everything that changes a requirement are taken over into this specification. The numbered rules, schemas and test cases stay in the implementation specification, which remains binding for them [F-90]. Only 0.1.1 is merged completely (chapter 13).
 - **As released:** a note with these words below a requirement states what the released functions do instead of, or in addition to, its text. The note wins over the text. Where the note is silent, the text applies.
 - **Order of validity** between the documents: a rule of a later implementation specification over one of an earlier one, both over the general text of a requirement here; for a parameter chapter 11, for a text of the interface the translation files.
 - Content marked *informative* (e.g. schema draft, package layout) is a proposal; the corresponding requirements are binding.
@@ -1537,7 +1537,7 @@ The implementation specifications restate the tests T-TRP, T-ANA, T-ENE, T-LOG a
 
 ### 22.1 Owner decisions
 
-F-01 to F-09 confirmed on 2026-12-11, F-10 to F-25 on 2026-12-12, F-26 to F-30 on 2026-12-13, F-31 on 2026-12-19, F-32 to F-47 on 2026-12-26, F-48 to F-74 on 2026-12-27, F-75 to F-89 on 2026-12-28. The alternatives that were offered stand in the implementation specifications.
+F-01 to F-09 confirmed on 2026-12-11, F-10 to F-25 on 2026-12-12, F-26 to F-30 on 2026-12-13, F-31 on 2026-12-19, F-32 to F-47 on 2026-12-26, F-48 to F-74 on 2026-12-27, F-75 to F-90 on 2026-12-28. The alternatives that were offered stand in the implementation specifications.
 
 | ID | Question | Decision | Affects |
 |---|---|---|---|
@@ -1630,6 +1630,7 @@ F-01 to F-09 confirmed on 2026-12-11, F-10 to F-25 on 2026-12-12, F-26 to F-30 o
 | F-87 | How is a difference shown that is not certain? | **With its value and the word "uncertain"**, in the same colour. No difference is coloured green or red: more distance is neither good nor bad. **Consequence:** most differences of the consumption say "uncertain". | LOG-39.3 |
 | F-88 | What does the chart show if one side cannot be compared? | **Only the bar of the period itself**, without the year before and without the mean; the table and the short text at the bar name the reason. **Consequence:** the chart has gaps although values are known. | LOG-40.4 |
 | F-89 | Is a mean of earlier years shown for single days? | **No**, only from months on; days are set against the same day of the last year. **Consequence:** the mean of a week or month stands in the tiles only. | LOG-40.5 |
+| F-90 | Do the numbered rules, schemas and test cases of the releases move into this document? | **No**, they stay in the implementation specifications. **Consequence:** this document stays readable; for the details of a function the implementation specification named in its chapter has to be read as well. | Chapter 0 |
 
 ### 22.2 Open questions
 
@@ -1776,7 +1777,6 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 ### 23.2 Open work
 
 - `docs/roadmap.md` tracks the state of the releases, of the installation on R and of the open R parts of the tests.
-- Merging the numbered rules, schemas and test cases of the implementation specifications 0.2 to 0.5 into this document, or keeping them as parts of it (chapter 0).
 - Not observed yet: a DC charge in the own recording, a wallbox outage, a second vehicle.
 - To examine after a recorded winter: further coefficients of the consumption [F-49], energy of standing and of climate control while parked [F-50].
 - Optional: suggestions for drivers (chapter 19). They need confirmed entries, which exist only after 0.4 has been in use on R.
@@ -1854,10 +1854,10 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 
 **3.4 (2026-12-28)** – The releases 0.2 to 0.5 taken over; no released function changes.
 
-- Chapter 0: notes "As released", order of validity between the documents.
+- Chapter 0: notes "As released", order of validity between the documents; the numbered rules stay in the implementation specifications [F-90].
 - Chapters 2, 7, 9, 10, 12 and 14 to 18: notes "As released" with what the released functions do differently, from the lists of differences of the implementation specifications, and where the detailed rules stand.
 - Chapter 11.1: parameters PAR-30 to PAR-114 and PAR-116. Chapter 12: T-QAS-04.
-- Chapters 20 and 21.2: tests of the releases. Chapter 22: owner decisions F-19 to F-89, developer decisions D-33 to D-101; D-15 and D-17 to D-19 replaced; no open question.
+- Chapters 20 and 21.2: tests of the releases. Chapter 22: owner decisions F-19 to F-90, developer decisions D-33 to D-101; D-15 and D-17 to D-19 replaced; no open question.
 - Chapter 23: open work; R-09 closed. Chapter 24: restore generation; half-life removed.
 
 **3.3, maintenance (2026-12-13)** – Editorial corrections after an independent review; no requirement of a released function changes.

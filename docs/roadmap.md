@@ -124,7 +124,7 @@ each new Home Assistant minor version T-SRC-08 runs first (R-10).
 | I Statistics, backend | 0.5.0 | See I1–I4 | C, G | T-STA-01 to T-STA-03, T-ANA-03 |
 | J Statistics views | 0.5.x | Filters, periods, metrics with coverage, the two views of STA-03, previous-year and long-term comparison as bars and line, data table. Specification: [`spec-0.5.x.md`](spec-0.5.x.md), approved on 2026-12-28 (F-83 to F-89) | H, I | T-STA-04 |
 | K Driver assignment, backend and views (optional) | later | Rule- and frequency-based suggestions (DRV-01, DRV-02), then suggestions in the logbook; Ollama only with proven added value (DRV-03) | G, H | T-DRV-01, T-DRV-02 |
-| L Release 1.0 | 1.0 | Unattended own operation with representative use; restore of the database copy and correction path verified; specification merged | all required stages | T-GRD-01 |
+| L Release 1.0 | 1.0 | Unattended own operation with representative use; restore of the database copy and correction path verified; decisions, parameters and differences of all releases in the specification | all required stages | T-GRD-01 |
 
 ### B Frontend foundation and trips/charging views (after 0.2.0)
 
@@ -465,7 +465,7 @@ What T-GRD-01 asks for, and where it stands on 2026-12-28:
 | Missing driver, AI or cloud does not stop capture | Outages of the source are covered by T-OPS and seen in own operation; no driver and no AI is needed anywhere |
 | No personal data in the repository | Checked before every commit and in CI (T-SEC-04) |
 | Unattended own operation with representative use | Open: runs since 2026-12-12, with the current functions only after the update. Open R parts: T-LOG-04, T-LOG-25, T-STA-08, T-STA-09 |
-| Specification merged | Version 3.4 contains decisions, parameters and all differences. The numbered rules, schemas and test cases still stand in `spec-0.*.md`; whether they move as well is the owner's decision |
+| Specification up to date | Done with version 3.4: decisions, parameters and differences. The numbered rules, schemas and test cases stay in `spec-0.*.md` (F-90) |
 
 The harness of the check on the copy stays outside the repository (real data).
 
