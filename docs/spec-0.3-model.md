@@ -109,7 +109,7 @@ max(0, PAR-81 − T).
 ### ENE-38 Charging efficiency [ENE-17]
 
 1. **ENE-38.1** Counted are the charges that ended at most PAR-90 `efficiency_window` ago, with an assigned session, a known lower and upper bound of the wallbox energy, their own anchors at both ends and a gain of at least PAR-91 `efficiency_min_gain`. Left out are charges with `meter_conflict` or `start_unsettled`, with an uncertain end (23.6), and those that share their interval with a trip or another charge. `source_conflict` and `power_conflict` exclude nothing, because a wrong capacity causes them.
-2. **ENE-38.2** From PAR-92 `efficiency_min_charges` charges on, the efficiency is the sum of the energies by the displayed SoC divided by the sum of the middle values of the wallbox energy. Its range is the sum of the lower bounds from the SoC alone divided by the sum of the upper bounds of the wallbox, and the reverse.
+2. **ENE-38.2** From PAR-92 `efficiency_min_charges` charges on, the efficiency is the sum of the energies by the displayed SoC divided by the sum of the middle values of the wallbox energy. Its range is the sum of the lower bounds from the SoC alone divided by the sum of the upper bounds of the wallbox, and the reverse. Value and bounds are at most 100 %.
 3. **ENE-38.3** The energy from the wallbox for 100 points is the sum of the middle values divided by the sum of the gains in points, times 100. It does not depend on the capacity.
 4. **ENE-38.4** If the whole range of 38.2 lies outside PAR-64 `eta_ac`, `capacity_doubtful` is set. It changes no value. An error of the capacity of 10 to 15 % can stay unseen.
 5. **ENE-38.5** The efficiency does not replace the limits of PAR-64 in the balance.

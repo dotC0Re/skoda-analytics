@@ -209,12 +209,26 @@ def test_interruption_merge_rule():
     # A disconnected observation in between keeps them apart.
     unplugged = ["charging", "connect_cable", "charging"]
     assert len(run([vehicle(states=unplugged)]).segments) == 2
-    # A failed poll in between is bridged, flagged as coverage gap.
-    failed = ["charging", "unavailable", "charging"]
-    (seg,) = run([vehicle(states=failed)]).segments
-    assert (
-        seg.flags & ChargeFlag.COVERAGE_GAP and not seg.flags & ChargeFlag.INTERRUPTED
+    # A failed poll or a restart in between is bridged. It is a coverage gap
+    # only if nothing was observed for longer than between two polls.
+    usual = 1_200 * SEC
+    for apart, gap in ((usual - 1, 0), (usual, 0), (usual + 1, 16)):
+        polls = ((0, "charging"), (usual // 2, None), (apart, "charging"))
+        states = points(*polls)
+        restart = points(polls[0]) + points((apart, "charging"), session=2)
+        for observed in (states, restart):
+            (seg,) = run([VehicleInput("a", observed)]).segments
+            assert seg.flags == gap
+    # Silence after the last charging poll is none between the two.
+    late = points((0, "charging"), (600 * SEC, None), (900 * SEC, "charging"))
+    late += points((3 * usual, "connect_cable"))
+    assert [s.flags for s in run([VehicleInput("a", late)]).segments] == [0]
+    # Silence of the wallbox within one session is none, a restart before or not.
+    status = points((0, "charging")) + points(
+        (60 * SEC, "awaiting_start"), (usual + 120 * SEC, "charging"), session=2
     )
+    (sess,) = run([], WallboxInput(status)).sessions
+    assert sess.flags & ~ChargeFlag.UNBOUNDED_START == ChargeFlag.INTERRUPTED
 
 
 def test_boundaries_open_across_gaps_and_ongoing_segment():
@@ -303,6 +317,44 @@ def test_idle_power_report_is_no_plug_in():
     status = series(["disconnected", "awaiting_start", None, "charging"])
     wb = WallboxInput(status, power=series([0, None, 0, 11], num=True))
     assert run([], wb).sessions[0].connected_at == at(1)
+
+
+@pytest.mark.parametrize(
+    ("kw", "states", "sessions"),
+    [
+        (0.99, None, 1),  # the car sleeps: still the plug-in of the charge
+        (1.0, None, 2),
+        (None, None, 2),  # without power nothing says that it is idle
+        (0.99, "charging", 2),  # the vehicle itself says that it charges
+    ],
+)
+def test_idle_after_a_charge_is_no_session(kw, states, sessions):
+    """TRP-12, PAR-114: `charging` once more with less than a charge needs."""
+    status = ["awaiting_start", "charging", "completed", *["completed"] * 8]
+    wb = WallboxInput(
+        status=series([*status, "charging", "completed", "disconnected"]),
+        power=series([0, 11, 0, *[None] * 8, kw, 0 if kw else None], num=True),
+    )
+    quiet = ["ready_for_charging"] * 9
+    car = vehicle(states=["ready_for_charging", "charging", *quiet, states or quiet[0]])
+    found = run([car], wb).sessions
+    assert len(found) == sessions
+    assert found[0].link == "linked" and found[0].end_hi == at(2)
+    # Only as one session does the charge know when it was unplugged.
+    assert found[0].disconnected_at == (at(13) if sessions == 1 else None)
+
+
+def test_idle_ends_where_a_charge_begins():
+    """TRP-12, PAR-114: the highest power counts, and only of its own interval."""
+    status = series(["awaiting_start", "charging", "charging", "completed"])
+    slow = WallboxInput(status, power=series([0, 0.3, 11, 0], num=True))
+    (sess,) = run([], slow).sessions
+    assert (sess.start_hi, sess.end_lo) == (at(1), at(2))
+    # A restart and 40 minutes later the charge itself.
+    status = series(["charging"]) + series(["charging"] * 2, start=8, session=2)
+    power = series([0.3], num=True) + series([11, 11], num=True, start=8, session=2)
+    (sess,) = run([], WallboxInput(status, power=power)).sessions
+    assert (sess.start_hi, sess.end_lo) == (at(8), at(9))
 
 
 def test_session_energy_reset_marks_plug_in():
@@ -477,6 +529,7 @@ def test_parameters_and_stored_flags():
         "hidden_charge_min_rise": 2,
         "soc_lag": 600 * SEC,
         "charge_merge_gap": 1_800 * SEC,
+        "idle_power_max": 1.0,
         "link_tolerance": 600 * SEC,
         "boundary_lag": 600 * SEC,
         "outage_lag": 1_200 * SEC,
@@ -571,8 +624,8 @@ def test_merging_of_two_runs():
         states += points((apart, "charging"))
         assert len(run([VehicleInput("a", states)]).segments) == n
     # A missing observation next to imported history is no gap of the recording.
-    own = points((0, "charging"), (gap // 2 + 600 * SEC, "charging"))
-    history = points((gap // 2, "charging"), imported=True)
+    own = points((0, "charging"), (gap - 60 * SEC + 600 * SEC, "charging"))
+    history = points((gap - 60 * SEC, "charging"), imported=True)
     (seg,) = run([VehicleInput("a", own + history)]).segments
     assert seg.flags == ChargeFlag.RECONSTRUCTED
     # The wallbox is silent while nothing changes: charging goes on, but only

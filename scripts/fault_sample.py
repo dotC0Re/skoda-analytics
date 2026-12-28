@@ -64,7 +64,6 @@ _DIGITS = "less than any sensor resolves"
 _VERSION = "raised on purpose, together with the mapping"
 _GIVEN = "every caller whose result depends on it passes it"
 _JUMP = "without a change to both sides the size of the jump decides"
-_END = "both say that a known poll follows"
 _PASSED = "every column is passed (evidence.read_trips_page)"
 _ZERO = "exactly 0 gives the same result either way"
 _SPARE = "one column more, which is never read"
@@ -464,12 +463,6 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
         "d1 * d2 < 0": {
             "d1 * d2 < 0 -> d1 * d2 <= 0": _JUMP,
             "d1 * d2 < 0 -> d1 * d2 < 1": _JUMP,
-        },
-        "valid, elo, polls[q].t_end if ehi is not None and q < len(polls) else None": {
-            "ehi is not None and q < len(polls) -> ehi is not None or q < len(polls)": (
-                _END
-            ),
-            "q < len(polls) -> q <= len(polls)": _END,
         },
         "key=lambda s: (s.vehicle_id, s.start_hi or s.start_lo or 0, s.evidence_key)": {
             "s.start_hi or s.start_lo or 0 -> s.start_hi or s.start_lo or 1": (

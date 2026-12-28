@@ -118,7 +118,6 @@ class BalanceParams:
 
     soc_settle: float = 2.0  # PAR-52
     soc_full: float = 98.0  # PAR-53
-    trip_recovery_max: float = 0.1  # PAR-54, kWh/km
     trip_energy_max: float = 0.6  # PAR-55, kWh/km
     trip_start_max: float = 3.0  # PAR-56, kWh
     standby_max: float = 0.020  # PAR-57, kW
@@ -637,7 +636,7 @@ class _Builder:
             hi += self.standing(row.start_lo, row.end_hi, e.get("trip"))
         node = _Node(kind, row, row.start_lo, row.start_hi, row.end_lo, row.end_hi, km)
         node.park = row.energy.get("park")
-        node.limits = (-p.trip_recovery_max * km / self.point, hi)
+        node.limits = (0.0, hi)  # a trip never charges the battery
         departure = e.get("departure") or {}
         if (soc := departure.get("soc")) is not None:
             at, q = soc
@@ -1480,16 +1479,16 @@ class Vehicle:
         return "used" if RECEIPT in n.used else "conflict"
 
     def _efficiency(self, n: _Node, wallbox: Range | None) -> Range | None:
-        """ENE-28.7, from the SoC range alone."""
+        """ENE-28.7, from the SoC range alone, but never above 1."""
         lo, hi = self._soc_range(n)
         gain = n.row.soc_gain
         if wallbox is None or None in (lo, hi, gain) or gain < self._p.eta_min_gain:
             return None
         w_lo, w_hi = wallbox
-        return (
-            self._point * lo / w_hi if w_hi else None,
-            self._point * hi / w_lo if w_lo else None,
-        )
+        low = self._point * lo / w_hi if w_hi else None
+        if low is not None and low > 1:
+            return None  # a contradiction, which `source_conflict` names
+        return low, min(self._point * hi / w_lo, 1.0) if w_lo else None
 
     def _public_charge(self, n: _Node, counts: bool) -> ChargeEnergy:
         """ENE-25.5: a stop inside an app trip has the reported gain, or a receipt."""
@@ -1550,12 +1549,13 @@ class Vehicle:
         middle = (wall_lo + wall_hi) / 2
         if count < p.efficiency_min_charges or not middle:
             return ChargingEfficiency(count)
-        low = gain_lo * self._point / wall_hi
-        high = gain_hi * self._point / wall_lo if wall_lo else None
+        # Never above 1: then the capacity is wrong, not the wallbox (38.4).
+        low = min(gain_lo * self._point / wall_hi, 1.0)
+        high = min(gain_hi * self._point / wall_lo, 1.0) if wall_lo else None
         eta_lo, eta_hi = p.eta_ac
         return ChargingEfficiency(
             count,
-            Quantity(gain * self._point / middle, low, high),
+            Quantity(min(gain * self._point / middle, 1.0), low, high),
             100 * middle / gain,
             low > eta_hi + EPS or (high is not None and high < eta_lo - EPS),
         )

@@ -102,7 +102,7 @@
     },
     "replaced": {
       "value": null,
-      "lo": -1.0,
+      "lo": 0.0,
       "hi": null,
       "estimate": 2.262,
       "consumption": null,
@@ -129,7 +129,7 @@
     },
     "nothing": {
       "value": null,
-      "lo": -2.0,
+      "lo": 0.0,
       "hi": 15.0,
       "estimate": null,
       "consumption": null,

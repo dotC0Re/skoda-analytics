@@ -385,8 +385,8 @@ def test_missing_outer_anchors() -> None:
     log.trip(100, 120, 60, 5, None)
     first, last = log.vehicle().trips.values()
     assert (first.reason, last.reason) == ("no_anchor", "no_anchor")
-    assert rng(first) == (-6.0, near(12.5 * P, 0.01))
-    assert rng(last) == (-6.0, near(5.5 * P, 0.01))
+    assert rng(first) == (0, near(12.5 * P, 0.01))
+    assert rng(last) == (0, near(5.5 * P, 0.01))
     assert first.value is None and last.value is None
 
 
@@ -404,9 +404,9 @@ def test_limits() -> None:
     nodes = [builder.segment(s) for s in log.rows.segments]
     limits = [tuple(round(x * P, 3) for x in n.limits) for n in nodes]
     assert limits[:4] == [
-        (-1.0, 9.0), (-1.0, 9.72), (-1.0, 9.0), (-1.609, 12.656)
+        (0, 9.0), (0, 9.72), (0, 9.0), (0, 12.656)
     ]  # fmt: skip
-    assert limits[4] == (-1.0, float("inf"))
+    assert limits[4] == (0, float("inf"))
     assert nodes[2].kind == "unexplained"
 
     def park(begin: float, end: float, watch: dict | None, rise: float = 0) -> tuple:
@@ -541,7 +541,7 @@ def test_across_a_charge() -> None:
     assert v.total().wallbox == (12.4, None)
 
     v = _ene_10(None, None, wallbox=False).vehicle()
-    assert rng(v.trips[1]) == (-2.0, None) and v.trips[1].value is None
+    assert rng(v.trips[1]) == (0, None) and v.trips[1].value is None
     assert (rng(v.charges[1]), v.charges[1].source) == ((None, None), None)
     assert v.charges[1].reason == "no_anchor"
     assert rng(v.trips[2]) == (3.85, 5.39)
@@ -757,21 +757,23 @@ def test_example_with_parkings() -> None:
 
 
 def test_series_of_trips() -> None:
-    """T-ENE-02: ENE-26.4, 30.1, 30.3 with a downhill trip and a boundary."""
+    """T-ENE-02: ENE-24.1, 26.4, 30.1, 30.3 with a downhill trip and a boundary."""
     log = Log()
     log.trip(0, 20, 12, 80, 77)
-    log.trip(60, 80, 15, 77, 79)  # downhill
-    log.trip(100, 120, 5, 79, 78, cls="unallocated")
+    log.trip(60, 80, 15, 77, 78)  # downhill
+    log.trip(100, 120, 5, 78, 78, cls="unallocated")
     log.trip(DAY + 60, DAY + 80, 20, 78, 73)
     log.trip(DAY + 100, DAY + 120, 8, 73, 71)
     v = log.vehicle()
-    assert v.trips[2].value < 0 < v.trips[1].value and v.trips[2].value >= -1.5
+    # A display that rises never makes the energy of a trip negative.
+    assert v.trips[2].value >= 0 == v.trips[2].lo and v.trips[1].value > 0
     first = v.period(us(0), us(DAY), True)
     second = v.period(us(DAY), us(2 * DAY), True)
     total = v.total()
     assert first.driving.value + second.driving.value == near(total.driving.value, 1e-9)
-    # From 78 ± 0.5 to 71 - 2.5 or + 0.5; the parking takes up to 7 Wh.
-    assert rng(second.driving, 3) == (near(6 * P - 0.007, 1e-3), near(10 * P, 1e-3))
+    # From 77.5, as nothing was charged since, to 71 - 2.5 or + 0.5; the parking
+    # takes up to 7 Wh.
+    assert rng(second.driving, 3) == (near(6 * P - 0.007, 1e-3), near(9 * P, 1e-3))
     # The unexplained distance lies between: its limits widen the total.
     assert total.driving.hi - total.driving.lo > 4 * P
     assert first.coverage == near(27 / 32, 1e-9)
@@ -791,10 +793,10 @@ def test_range_of_a_series() -> None:
     v = log.vehicle()
     standing = 0.02 * (DAY - 20) / 60  # between the first two trips
     # From 80 ± 0.5 to 70 ± 0.5, as the next trip starts at 70; the other trip
-    # takes -1 to 9 kWh.
+    # takes 0 to 9 kWh.
     day = v.period(us(0), us(DAY), True)
     assert rng(day.driving) == (
-        near(max(-2, 9 * P - 9 - standing), 0.01), near(11 * P + 1, 0.01)
+        near(max(0, 9 * P - 9 - standing), 0.01), near(11 * P, 0.01)
     )  # fmt: skip
     # The bounds of a period: from its first to before its last instant.
     for start, end, km in ((0, 1, 20), (1, DAY, 0), (-1, 0, 0), (1, DAY + 0.1, 10)):
@@ -1437,7 +1439,11 @@ def test_efficiency_and_meter_conflict() -> None:
         assert "meter_conflict" in c.flags
         w = (near(0.92 * gain), near(0.92 * gain + 0.2))
         assert c.wallbox == w
-        expected = ((gain - 1) * P / (0.92 * gain + 0.2), (gain + 1) * P / 0.92 / gain)
+        # Never more than 1, although 11 points of SoC would fit 0.92 kWh.
+        expected = (
+            (gain - 1) * P / (0.92 * gain + 0.2),
+            min((gain + 1) * P / 0.92 / gain, 1),
+        )
         assert c.efficiency == (
             None if gain < 10 else tuple(near(x, 1e-6) for x in expected)
         )
@@ -2167,7 +2173,8 @@ def test_wrong_capacity(real: float, doubtful: bool) -> None:
     got = v.learned(NOW).charging
     assert got.charges == 6  # although every one can have a conflict
     assert ("source_conflict" in v.charges[1].flags) is not (C / 1.1 < real <= C)
-    assert got.efficiency.value == near(0.9 * C / real, 0.005)
+    assert got.efficiency.value == near(min(0.9 * C / real, 1), 0.005)
+    assert got.efficiency.hi <= 1
     assert got.wallbox_full == near(real / 0.9, 0.4)
     assert got.capacity_doubtful is doubtful
     # 38.4: the whole range outside, its limits included in PAR-64.

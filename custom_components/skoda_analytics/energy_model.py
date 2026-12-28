@@ -69,7 +69,7 @@ from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
 from typing import Final, Protocol
 
-ENERGY_VERSION: Final = 4
+ENERGY_VERSION: Final = 5
 """Version of the energy computation (ENE-31.4), apart from ALGORITHM_VERSION."""
 
 REASONS: Final = (

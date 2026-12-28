@@ -35,7 +35,7 @@ is small and comes from one vehicle.
 | Derived | The efficiency of each AC session is known only as a range and only for an assumed capacity (77 kWh, `specification.md` ENE-02). All ranges share the values from about 0.93 to 0.98 | PAR-64 |
 | Observed | With the rules of draft 0.3 all anchors of the own recording are compatible, all values lie inside their limits, and the sum of trips, parkings and charges equals the SoC difference exactly | T-ENE-18 |
 | Observed | The implementation on a copy of a backup (2026-12-26): no conflict, every value inside its range. The export counts 0.77 kWh per point itself. Where recorded trips can be compared with it, the end SoC is the same and the sum of the energies differs by less than 1 %. Every recorded trip has an outdoor temperature | T-ENE-18 |
-| Assumed | Limits of energy per trip and parking (PAR-54 to PAR-58), rounding to whole percent without hysteresis, equal capacity over the whole data set | Section 5 |
+| Assumed | Limits of energy per trip and parking (PAR-55 to PAR-58), rounding to whole percent without hysteresis, equal capacity over the whole data set | Section 5 |
 | Not observed | A DC charge in the own recording; a charge to 98 % or more; a wallbox outage during a charge; the total counter at a session (the copy is older than the role `wallbox_online`); two vehicles; a second vehicle model (all checked again on 2026-12-26) | T-ENE-18 |
 
 ## 2 Owner decisions
@@ -57,7 +57,7 @@ is small and comes from one vehicle.
 |---|---|---|
 | D-51 | R-09 is decided: closed-form arithmetic in pure Python; no solver, no `numpy` | The anchors of a vehicle form a chain in time, and the items between two neighbouring anchors only add up. On such a chain the ranges of ENE-13 follow exactly from one forward and one backward pass (ENE-26); two independent enumerations of random chains agree |
 | D-52 | The point value is the exact minimum of Σ u²/w under all bands and all item limits (ENE-27). The same method gives B3 of stage E: only the weights change | Each item has the value clip(w · k, lower limit, upper limit) with a common factor k that changes only where a band holds. Tried on thousands of random chains: no feasible exchange improves the result; B1 and B3 of ENE-14 are reproduced. The shortest path through the bands of draft 0.1 ignored the item limits and put impossible energy into parkings |
-| D-53 | Computation in SoC percentage points; kWh limits (PAR-54 to PAR-58, P · Δt, wallbox) are converted to points with the capacity | The displayed SoC is the measurement (D-18). Ranges depend on the capacity through these limits, so a new capacity recomputes everything |
+| D-53 | Computation in SoC percentage points; kWh limits (PAR-55 to PAR-58, P · Δt, wallbox) are converted to points with the capacity | The displayed SoC is the measurement (D-18). Ranges depend on the capacity through these limits, so a new capacity recomputes everything |
 | D-54 | Energy values are not stored. They are a pure function of the published evaluation rows and the capacity, computed with each publication and at the start, and kept in memory | A later charge can change an earlier value, far beyond the scope of a bounded run. 3,000 trips with regular charges took about 0.1 s; the time grows with the square of the trips between two charges (1,500 without any charge: 4 s), hence the executor. No second publication, no stale rows |
 | D-55 | The additional evidence is stored in the existing JSON column `evidence` of `segment`, `charging_segment` and `wallbox_session`. The schema stays at 3 | A changed algorithm version already rebuilds everything (ANA-05), and going back to 0.2.x does the same. Stage E brings schema 4 with the parameter revisions |
 | D-56 | Energy conflicts are part of the computed result, not rows of `finding` | The CHECK of `finding.kind` would need a schema change; a conflict follows from the same rows |
@@ -92,7 +92,7 @@ The basic band of a displayed SoC q is [q − 0.5, q + 0.5], cut to [0, 100].
 
 ### ENE-24 Items and their limits [ENE-03, ENE-13]
 
-1. **ENE-24.1 Trip** of distance d: [−PAR-54 · d, PAR-55 · d + PAR-56]. A `combined_segment` additionally has the upper limit of a parking of its whole duration.
+1. **ENE-24.1 Trip** of distance d: [0, PAR-55 · d + PAR-56]. A `combined_segment` additionally has the upper limit of a parking of its whole duration.
 2. **ENE-24.2 Parking:** lower limit 0, or −r points if the displayed SoC rises by r ≤ 2 points over the parking without a charge (TRP-10 ignores such a rise); upper limit PAR-57 `standby_max` · duration + climate allowance. The duration runs from the lower bound of the end before to the upper bound of the start after it. If climate control ran between the departure report and the first mileage increase, the parking lasts until that increase.
 3. **ENE-24.3 Climate allowance:** PAR-58 `climate_max` · the time in which `climate.air_conditioning` can have been on, i.e. from the last observation `off` before to the first `off` after every state that is neither `off` nor unavailable. If a part of the parking longer than PAR-59 is not observed, PAR-71 `climate_unseen_max` is added once. An imported parking is not observed. After a trip that contains a charge, the evidence is that of the parking after the later of the two.
 4. **ENE-24.4 Charge:** withdrawal between −L_hi and −L_lo of ENE-28. Consumption on the cable is contained in L and has no item of its own.
@@ -140,7 +140,7 @@ The basic band of a displayed SoC q is [q − 0.5, q + 0.5], cut to [0, 100].
 4. **ENE-28.4 Total counter:** its difference is the value valid PAR-65 `meter_lag` after the upper bound of the end minus the value valid at the lower bound of the start. Silence is an unchanged value (TRP-07). It exists only if the wallbox was observed at both times, the session before ended at least `meter_lag` before the start and the next one does not start before `meter_lag` after the end. A difference outside [W_lo − PAR-70, W_hi + PAR-70 `meter_tolerance`] extends the range to it and sets `meter_conflict`. Without the session energy role the difference itself is W, otherwise W is unknown.
 5. **ENE-28.5 Assignment:** W belongs to a vehicle only if the session is `linked` (TRP-12). An `ambiguous` or unlinked session is wallbox energy without a vehicle and is never split. If it overlaps a hidden charge, that charge carries `wallbox_candidate`; no value changes. If such a session has unknown energy, the sum without a vehicle has no upper bound; the same applies to the sum of the assigned sessions of a period; if none has a known one, the sum is unknown, not 0.
 6. **ENE-28.6** Energy outside of sessions is the increase of the total counter from `meter_lag` after the end of a session to the start of the next one, added over all pairs in which both values exist. A decrease counts as 0.
-7. **ENE-28.7 Implied efficiency** L / W is a range for charges with a gain of at least PAR-66 `eta_min_gain`, from the SoC range alone. It changes no parameter.
+7. **ENE-28.7 Implied efficiency** L / W is a range for charges with a gain of at least PAR-66 `eta_min_gain`, from the SoC range alone. Its upper bound is at most 100 %; if its lower bound is higher, there is none, because the two sources contradict each other. It changes no parameter.
 8. **ENE-28.8** W and L are never added and never stand in for each other. A charge elsewhere has no W.
 9. **ENE-28.9** If L_lo from the SoC, divided by the longest possible duration of the charge, exceeds the highest reported power by more than PAR-67 `power_tolerance`, the charge carries `power_conflict`. The flag changes no value.
 
@@ -275,7 +275,7 @@ Names, for periods with the same endings as the distance sensors:
 |---|---|---|---|
 | PAR-52 | `soc_settle` | 2 points | Observed: highest decrease between parking and departure |
 | PAR-53 | `soc_full` | 98 % | ENE-08: anchors near 100 % |
-| PAR-54 | `trip_recovery_max` | 0.1 kWh/km | Assumed: long descent |
+| PAR-54 | – | – | Dropped in 0.5.2 (0.1 kWh/km recovered on a descent): the energy of a trip is never negative |
 | PAR-55 | `trip_energy_max` | 0.6 kWh/km | Assumed: far above the plausible band |
 | PAR-56 | `trip_start_max` | 3 kWh | Assumed: heating a cold vehicle on a short trip |
 | PAR-57 | `standby_max` | 20 W | Assumed: about ten times the expected value |

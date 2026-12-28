@@ -31,6 +31,7 @@ from bisect import bisect_right
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from enum import IntEnum, IntFlag
+from itertools import pairwise
 from typing import Any, Final
 
 MINUTE_US: Final = 60_000_000
@@ -115,6 +116,7 @@ class ChargingParams:
     soc_lag: int = 10 * MINUTE_US  # PAR-40
     hidden_charge_min_rise: int = 2  # PAR-41
     charge_merge_gap: int = 30 * MINUTE_US  # PAR-42
+    idle_power_max: float = 1.0  # PAR-114, kW: less than any car can charge with
     link_tolerance: int = 10 * MINUTE_US  # PAR-43
     boundary_lag: int = 10 * MINUTE_US  # PAR-36: mileage reported after parking
     outage_lag: int = 20 * MINUTE_US  # PAR-49: a wallbox outage is reported late
@@ -364,7 +366,8 @@ def _groups(polls: list[_Poll], p: ChargingParams) -> list[tuple[int, int, int]]
     their charging polls are less than `charge_merge_gap` apart; anything else
     (disconnected, idle, a longer gap) keeps them apart (TRP-11). Unobserved
     time between the runs is no evidence of disconnecting, so it is bridged
-    like a connected observation (flag COVERAGE_GAP, not INTERRUPTED); this
+    like a connected observation (flag COVERAGE_GAP, not INTERRUPTED, if it is
+    longer than the usual silence between two polls: a short restart is not); this
     keeps a failed poll from splitting a session and its wallbox link
     (interpretation of TRP-11).
     """
@@ -381,16 +384,26 @@ def _groups(polls: list[_Poll], p: ChargingParams) -> list[tuple[int, int, int]]
             ):
                 if any(b.act == Activity.CONNECTED for b in between):
                     groups[-1][2] |= ChargeFlag.INTERRUPTED
-                if any(
-                    not continuous(polls[k], polls[k + 1], p)
-                    and not (polls[k].imported or polls[k + 1].imported)
-                    for k in range(j, i)
-                ):
+                if _unobserved(polls[j : i + 1], p):
                     groups[-1][2] |= ChargeFlag.COVERAGE_GAP
                 groups[-1][1] = i
                 continue
         groups.append([i, i, 0])
     return [(a, b, f) for a, b, f in groups]
+
+
+def _unobserved(polls: Sequence[_Poll], p: ChargingParams) -> bool:
+    """Whether nothing was observed for longer than between two usual polls.
+
+    A failed poll or a restart in less than that hides no charging (TRP-11).
+    """
+    known = [k for k, x in enumerate(polls) if x.act != Activity.UNKNOWN]
+    return any(
+        polls[b].t - polls[a].t_end > p.obs_max_interval
+        and not (polls[a].imported or polls[b].imported)
+        and any(not continuous(polls[k], polls[k + 1], p) for k in range(a, b))
+        for a, b in pairwise(known)
+    )
 
 
 def _bounds(
@@ -813,8 +826,42 @@ def _disconnected_at(
     return None
 
 
+def _without_idle(
+    polls: list[_Poll],
+    w: WallboxInput,
+    segments: Sequence[ChargingSegment],
+    p: ChargingParams,
+) -> list[_Poll]:
+    """A plugged-in car that draws less than any charge is only connected.
+
+    Seen on R: the wallbox reports `charging` once more after the end of a
+    charge, or a few watts while the cable is pulled (TRP-12). The energy then
+    belongs to the charge before, whose final value comes with the unplugging.
+    Not if a vehicle itself says that it charges.
+    """
+    result = list(polls)
+    for i0, i1, _ in _groups(polls, p):
+        lo, hi = polls[i0].t, polls[i1].t_end
+        power = [s.num for s in w.power if lo <= s.t <= hi and s.num]
+        if (
+            power
+            and max(power) < p.idle_power_max
+            and not any(
+                s.kind == "reported" and s.start_hi <= hi and lo <= s.end_lo
+                for s in segments
+            )
+        ):
+            for i in range(i0, i1 + 1):
+                if result[i].act == Activity.CHARGING:
+                    result[i] = replace(result[i], act=Activity.CONNECTED)
+    return result
+
+
 def _wallbox_sessions(
-    w: WallboxInput, as_of: int, p: ChargingParams
+    w: WallboxInput,
+    segments: Sequence[ChargingSegment],
+    as_of: int,
+    p: ChargingParams,
 ) -> list[WallboxSession]:
     """Wallbox sessions (TRP-12).
 
@@ -822,7 +869,7 @@ def _wallbox_sessions(
     an interruption stay one-to-one (interpretation of TRP-12: "maximal
     interval").
     """
-    polls = _wallbox_polls(w, p)
+    polls = _without_idle(_wallbox_polls(w, p), w, segments, p)
     sessions = []
     for i0, i1, flags in _groups(polls, p):
         slo, shi, _, elo, ehi, _ = _bounds(polls, i0, i1, p)
@@ -881,7 +928,7 @@ def evaluate_charging(
         segments += segs
         findings += found
         soc[v.vehicle_id] = valid
-    sessions = _wallbox_sessions(wallbox, as_of, p) if wallbox else []
+    sessions = _wallbox_sessions(wallbox, segments, as_of, p) if wallbox else []
     observed = _observed(wallbox, vehicles, p) if wallbox else []
 
     def overlaps(seg: ChargingSegment, sess: WallboxSession) -> bool:
