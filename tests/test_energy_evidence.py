@@ -280,6 +280,12 @@ def test_charge_anchors() -> None:
     for early, q0, value in ((SEC, 60, 63), (SEC + 1, 63, 62)):
         found = of(c=replace(c, start_hi=q1 + early))
         assert (found["q0"][1], found["q1"][1]) == (q0, value), early
+    # The wallbox starts just after a poll that did not see the charge yet: its
+    # value is the last one before, however close the start is.
+    for early in (0, 1, SEC, SEC + 1):
+        box = replace(c, start_hi=q1 + early, vehicle_bounds=(1, us(110), 3, None))
+        found = of(c=box)
+        assert (found["q0"], found["q1"]) == ([q1, 63], [us(110), 62]), early
     hidden = of(c=replace(c, kind="hidden", end_hi=us(136)))
     assert hidden["q0"] == [us(95), 60] and hidden["limit"] == 100
     assert (hidden["q1"], hidden["q2"], hidden["last"]) == (None, None, None)

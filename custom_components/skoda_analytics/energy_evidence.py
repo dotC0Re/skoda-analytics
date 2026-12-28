@@ -193,8 +193,11 @@ def _charge(
     end = c.end_hi if c.kind == "hidden" and c.end_hi is not None else hi
     limit = _last(limits, end + POLL_CLUSTER_US)
     bounds = c.vehicle_bounds or (c.start_lo, c.start_hi, c.end_lo, c.end_hi)
+    # The wallbox can begin just after a poll of the vehicle: what that poll said
+    # is from before the charge. The first poll that saw the charge counts.
+    seen = max(lo, bounds[1] or lo)
     result: dict[str, Any] = {
-        "q0": _soc(_last(valid, lo - POLL_CLUSTER_US - 1)),
+        "q0": _soc(_last(valid, min(lo, seen - POLL_CLUSTER_US - 1))),
         "q1": None,
         "q2": None,
         "last": None,
@@ -205,7 +208,7 @@ def _charge(
     }
     if c.kind != "reported":
         return result
-    a = bisect_left(valid, lo - POLL_CLUSTER_US, key=lambda s: s.t)
+    a = bisect_left(valid, seen - POLL_CLUSTER_US, key=lambda s: s.t)
     b = bisect_right(valid, hi + POLL_CLUSTER_US, key=lambda s: s.t)
     during = valid[a:b]
     if during:
