@@ -36,7 +36,7 @@ from queue import Queue
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = Path("custom_components", "skoda_analytics")
-PURE = ("energy", "segments", "charging", "periods", "validation")
+PURE = ("energy", "segments", "charging", "periods", "spans", "validation")
 PLANNED = (
     "estimate", "consumption", "energy_evidence", "balance", "corrections",
 )  # fmt: skip

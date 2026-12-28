@@ -99,7 +99,7 @@ class PeriodResult:
 def period_bounds(granularity: str, at_us: int, tz: ZoneInfo) -> tuple[int, int]:
     """Return [start, end) in µs UTC of the period containing ``at_us``."""
     return _bounds(
-        granularity, _first_day(granularity, _local_date(at_us, tz)), tz, at_us
+        granularity, _first_day(granularity, local_date(at_us, tz)), tz, at_us
     )
 
 
@@ -225,7 +225,7 @@ def _windows(
     granularity: str, now_us: int, tz: ZoneInfo
 ) -> tuple[tuple[int, int], tuple[int, int]]:
     """Return (previous, current) bounds; the previous ends where the current starts."""
-    first = _first_day(granularity, _local_date(now_us, tz))
+    first = _first_day(granularity, local_date(now_us, tz))
     cur = _bounds(granularity, first, tz, now_us)
     prev = _bounds(
         granularity, _first_day(granularity, first - timedelta(days=1)), tz, cur[0] - 1
@@ -240,8 +240,8 @@ def _bounds(granularity: str, first: date, tz: ZoneInfo, at_us: int) -> tuple[in
     """
     for _ in range(4):
         start, end = (
-            _midnight(first, tz),
-            _midnight(_next_first(granularity, first), tz),
+            midnight(first, tz),
+            midnight(_next_first(granularity, first), tz),
         )
         if at_us < start:
             first = _first_day(granularity, first - timedelta(days=1))
@@ -274,7 +274,7 @@ def _next_first(granularity: str, first: date) -> date:
     return first.replace(year=first.year + 1)
 
 
-def _midnight(day: date, tz: ZoneInfo) -> int:
+def midnight(day: date, tz: ZoneInfo) -> int:
     """Local midnight of ``day`` in µs UTC.
 
     ``fold = 0`` gives the earlier instant if midnight is ambiguous and, for a
@@ -282,10 +282,15 @@ def _midnight(day: date, tz: ZoneInfo) -> int:
     offset before the switch applies), as ANA-07 and HIS-06 require.
     """
     local = datetime(day.year, day.month, day.day, tzinfo=tz)
-    return (local - _EPOCH) // timedelta(microseconds=1)
+    return to_us(local)
 
 
-def _local_date(at_us: int, tz: ZoneInfo) -> date:
+def to_us(at: datetime) -> int:
+    """An aware time in µs UTC."""
+    return (at - _EPOCH) // timedelta(microseconds=1)
+
+
+def local_date(at_us: int, tz: ZoneInfo) -> date:
     return _utc(at_us).astimezone(tz).date()
 
 
