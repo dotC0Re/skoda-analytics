@@ -119,10 +119,10 @@ The evaluation tables contain no coordinates. They are emptied and rebuilt
 here as well, so that no path leaves a derived result behind that does not
 match the stored data.
 
-Revoke the location consent of the vehicle as well (hub → vehicle →
-reconfigure → label and consents), or new coordinates are recorded after the
-next start. Revoking it also revokes "Location including historical data", so
-later trip imports keep no coordinates.
+Revoke the location consent of the vehicle as well (vehicle → Reconfigure →
+"Name, battery, recording"), or new coordinates are recorded after the
+next start. Revoking it also revokes "Also coordinates of imported
+trips", so later trip imports keep no coordinates.
 
 ## Delete the name of a driver
 

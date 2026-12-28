@@ -39,6 +39,28 @@ SOURCE_STATES = ["ok", "stale", "unavailable", "unbound"]
 CORE_ROLES = sorted(spec.role for spec in VEHICLE_ROLES.values() if spec.core)
 _ALLOWED_BY_ROLE = {spec.role: spec.attributes for spec in VEHICLE_ROLES.values()}
 CAPACITY_ISSUE = "capacity_missing"  # ENE-31.2
+# Issues that report something without anything to do about it: no
+# `action_needed`, which would silence the notification for real faults.
+NOTICES = (
+    CAPACITY_ISSUE,
+    "untested_version",
+    "unknown_roles",
+    "unknown_attributes",
+    "odometer_decrease",
+    "counter_reset",
+)
+# Texts per group of errors that stop the recording; others: damaged (OPS-03).
+_REASONS = {
+    "missing": "writer_error_missing",
+    "replaced": "writer_error_replaced",
+    "foreign": "writer_error_replaced",
+    "schema": "writer_error_version",
+    "sqlite_version": "writer_error_version",
+    "unreadable": "writer_error_unreadable",
+    "hanging": "writer_error_stopped",
+    "stopped": "writer_error_stopped",
+    "internal": "writer_error_stopped",
+}
 
 
 def signal_status(entry_id: str) -> str:
@@ -89,6 +111,7 @@ class Monitor:
         self._seen_dropped = 0
         self._seen_overruns = 0
         self._last_values: dict[int, float] = {}
+        self._events: dict[tuple[str, str | None], float] = {}  # when seen last
         self._vanished: dict[str, set[str]] = {}
         self._unknown_attributes: dict[str, set[str]] = {}
         self._unsub: Any = None
@@ -147,6 +170,7 @@ class Monitor:
         active: bool,
         vehicle: str | None = None,
         placeholders: dict[str, str] | None = None,
+        text: str | None = None,
     ) -> None:
         issue_id = f"{key}_{vehicle}" if vehicle else key
         if not active:
@@ -154,7 +178,7 @@ class Monitor:
                 ir.async_delete_issue(self.hass, DOMAIN, issue_id)
             return
         values = dict(placeholders or {})
-        signature = tuple(sorted(values.items()))
+        signature = (text, *sorted(values.items()))
         if self._issues.get(issue_id) == signature:
             return
         self._issues[issue_id] = signature
@@ -167,7 +191,7 @@ class Monitor:
             severity=ir.IssueSeverity.ERROR
             if key in ("writer_error", "storage_low")
             else ir.IssueSeverity.WARNING,
-            translation_key=key,
+            translation_key=text or key,
             translation_placeholders=values,
         )
 
@@ -184,8 +208,8 @@ class Monitor:
 
     @property
     def action_needed(self) -> bool:
-        """Whether something is wrong; a missing setting is no fault."""
-        return any(not i.startswith(CAPACITY_ISSUE) for i in self._issues)
+        """Whether something is wrong; a mere notice is no fault."""
+        return any(not i.startswith(NOTICES) for i in self._issues)
 
     # -- inputs ------------------------------------------------------------
     @callback
@@ -252,13 +276,25 @@ class Monitor:
             and previous is not None
             and value < previous
         ):
-            self._issue("odometer_decrease", True, vehicle, {"vehicle": label})
+            self._events["odometer_decrease", vehicle] = time.monotonic()
         elif (
             binding.role == "wallbox_energy_total"
             and previous is not None
             and value < previous
         ):
-            self._issue("counter_reset", True)
+            self._events["counter_reset", None] = time.monotonic()
+        else:
+            return
+        self._update_events(time.monotonic())
+
+    def _update_events(self, now: float) -> None:
+        """A single event is reported for a while, then the issue goes."""
+        for (key, vehicle), seen in list(self._events.items()):
+            active = now - seen < self.params.event_hold
+            if not active:
+                del self._events[key, vehicle]
+            label = {"vehicle": self._label(vehicle)} if vehicle else None
+            self._issue(key, active, vehicle, label)
 
     def _label(self, vehicle_id: str | None) -> str:
         for subentry in self.runtime.vehicle_subentries():
@@ -302,8 +338,9 @@ class Monitor:
         self._issue(
             "writer_error",
             self.error_reason is not None,
-            placeholders={"reason": self.error_reason or ""},
+            text=_REASONS.get(self.error_reason or ""),
         )
+        self._update_events(now)
 
         paused = writer is not None and writer.paused.is_set()
         oldest = rt.queue.oldest_mono()

@@ -57,6 +57,7 @@ class Params:
     silence_regular: float = 1800.0  # PAR-15
     disk_min_free: int = 1024**3  # PAR-16
     loss_hold: float = 3600.0  # PAR-17
+    event_hold: float = 604_800.0  # PAR-115
     startup_snapshot_max_wait: float = 120.0  # PAR-18
     queue_warn: float = 0.8  # PAR-19
     status_min_interval: float = 30.0  # PAR-21

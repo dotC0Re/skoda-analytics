@@ -145,6 +145,19 @@ async def test_wallbox_and_values(
     await hass.async_block_till_done()
     assert _has(issue_registry, "implausible_soc", VID)
     assert _has(issue_registry, "odometer_decrease", VID)
+    # Notices ask for no action, and a single event is not reported for ever.
+    monitor = entry.runtime_data.monitor
+    assert monitor.action_needed  # the implausible SoC
+    hass.states.async_set(soc, "80", hass.states.get(soc).attributes)
+    await hass.async_block_till_done()
+    assert set(monitor.issues) >= {"counter_reset", f"odometer_decrease_{VID}"}
+    assert not monitor.action_needed
+    hold = monitor.params.event_hold
+    for age, there in ((hold - 5, True), (hold, False)):
+        monitor._events = {key: time.monotonic() - age for key in monitor._events}
+        monitor.async_update()
+        assert _has(issue_registry, "counter_reset") is there, age
+        assert _has(issue_registry, "odometer_decrease", VID) is there, age
     raw = await rows(
         hass, entry, "SELECT value_num FROM observation WHERE state IN ('120', '12000')"
     )

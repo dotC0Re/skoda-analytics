@@ -108,7 +108,7 @@ def _note(value: Any) -> str:
 
 def _driver_name(value: Any) -> str:
     _is(bool(value) and _clean(value, NAME_MAX).strip() == value)
-    return str(value)
+    return unicodedata.normalize("NFC", value)  # one name, however it was typed
 
 
 _TARGET: Final = {vol.Required("target"): _name, vol.Required("expected"): _integer}

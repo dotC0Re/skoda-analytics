@@ -133,9 +133,13 @@ def _local(text: str, tz: ZoneInfo, ambiguous: int, nonexistent: int) -> tuple:
     return int(local.timestamp()) * 1_000_000, flags
 
 
+_DIGITS: Final = 9
+
+
 def _int(text: str, name: str, low: int = 0, high: int | None = None) -> int:
     text = text.strip()
-    if not text.isdigit():
+    # `isdigit` alone takes other digits too, and `int` would name the text.
+    if not (text.isascii() and text.isdigit() and len(text) <= _DIGITS):
         raise ValueError(name)
     value = int(text)
     if value < low or (high is not None and value > high):

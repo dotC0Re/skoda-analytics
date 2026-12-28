@@ -55,6 +55,13 @@ def test_parse_format() -> None:
     assert flags == [0, START_NONEXISTENT, END_AMBIGUOUS]
     assert all(t.energy_kwh > 0 and t.inconsistent == 0 for t in parsed.trips)
 
+    # Other digits and endless numbers are no odometer, nor do they show up.
+    known = rows_[0][9]
+    for text in ("²", "٣", "9" * 30):
+        rows_[0][9] = text
+        assert _parse(to_csv(rows_)).rejected == {"soc": 1, "time": 1, "odometer": 1}
+    rows_[0][9] = known
+
     same = _parse(to_csv(list(reversed(rows_))))
     moved = [r[:3] + ["2 Other Road", "", "1.0,1.0", ""] + r[7:] for r in rows_]
     assert same.file_hash == parsed.file_hash == _parse(to_csv(moved)).file_hash

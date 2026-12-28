@@ -377,6 +377,24 @@ Accepted: a trip whose display rises by two points or more, on a very long
 descent, has no value but a conflict. The versions of the evaluation (6) and of
 the energy (5) rise, so the first start evaluates everything again.
 
+### Corrections after the code review (0.5.3)
+
+Two independent reviews of 0.5.2 (reliability, security, stability, usability,
+structure) found 30 faults, one of them serious, and none that speaks against
+an update. All are corrected except the memory need of a full rebuild, which
+comes with the restructuring in 0.5.4.
+
+| Area | Corrected |
+|---|---|
+| History import | Closing the dialog or stopping Home Assistant left the run open, and the evaluation never read what it had stored. A continued run was not read either. Matching with own recording read all observations for each value |
+| Start | A full or locked disk at the start ended the recording until the next restart; a failed attempt could leave a transaction open, which blocked the next one. An error of a later setup step left the writer running |
+| Clock | A clock that was wrong for a while could cost trips of the days after in bounded runs, or settle rows too early (ANA-05) |
+| Context sources | A temperature or wallbox entity that was disabled and enabled again stayed unbound until a restart |
+| Notices | Issues that only inform set `action_needed` and kept the notification blueprint silent for real faults; two of them never went away (OPS-02, OPS-07) |
+| Dialogs | Optional wallbox values could not be cleared; the default import period was invalid a month after the installation; "Start over" renamed the data set before the last step; an entity could be chosen twice; codes instead of texts |
+| Page | An open list closed with every update; no second try for the texts; 12-hour times with a leading zero, split at the end of a line; "yesterday" wrong on the day of a clock change; light form elements in the dark theme |
+| Other | Digits of other scripts in an export, names typed in another Unicode form, diagnostics as a whole missing after one error, place of an error in the log |
+
 ## First installation on R
 
 Release 0.1.0 was installed on R on 2026-12-12 through the built-in

@@ -629,7 +629,7 @@ class _Builder:
     def segment(self, row: SegmentRow) -> _Node:
         """A trip or an unexplained distance with its anchors (23.1 to 23.3)."""
         p, e = self.p, row.energy
-        km = (row.odo_end - row.odo_start) * _KM[row.unit]
+        km = (row.odo_end - row.odo_start) * _KM.get(row.unit, 1.0)
         kind = UNEXPLAINED if row.cls == _UNALLOCATED else TRIP
         hi = (p.trip_energy_max * km + p.trip_start_max) / self.point
         if row.cls == COMBINED_SEGMENT:
@@ -934,7 +934,7 @@ def _order(segments: Iterable[SegmentRow]) -> list[SegmentRow]:
     times = [s.first_increase_at for s in own]
 
     def key(s: SegmentRow, epoch: int) -> tuple:
-        return epoch, s.odo_start * _KM[s.unit], s.first_increase_at
+        return epoch, s.odo_start * _KM.get(s.unit, 1.0), s.first_increase_at
 
     keyed = [(key(s, epoch), s) for s, epoch in zip(own, epochs, strict=True)]
     for s in segments:

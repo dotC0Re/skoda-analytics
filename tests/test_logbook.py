@@ -141,7 +141,9 @@ async def book(hub: Any, client: Client) -> Book:  # noqa: F811
 async def test_drivers(book: Book) -> None:
     """T-LOG-22: LOG-21.1 to 21.4, 23.1, 28.6; no name in the log (D-77)."""
     one = await book.driver("Änne")
-    assert await book.refused("create_driver", name="ÄNNE") == "name_taken"
+    # the same letters, also typed as a letter and an accent
+    for same in ("ÄNNE", "A\u0308nne"):
+        assert await book.refused("create_driver", name=same) == "name_taken"
     assert await book.driver("x" * 50)
     for bad in ("", "x" * 51, " a", "a ", "a\nb", None, 5):
         assert await book.refused("create_driver", name=bad) == "invalid_format"

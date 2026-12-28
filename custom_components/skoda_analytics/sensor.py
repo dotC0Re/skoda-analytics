@@ -241,13 +241,18 @@ class VehicleView:
 
     async def _async_refresh(self) -> None:
         self._again = True
+        retry = True
         while self._again:
             self._again = False
             try:
                 await self._async_load()
             except Exception:  # noqa: BLE001 - keep the last values (OPS-05)
                 _LOGGER.debug("Reading the published rows failed", exc_info=True)
-                return
+                if not retry:
+                    return
+                # Once more: the next publication may be hours away.
+                retry, self._again = False, True
+                await asyncio.sleep(self.runtime.params.retry_backoff_min)
         for sensor in self.sensors:
             if sensor.hass is not None and sensor.entity_id:
                 sensor.async_write_ha_state()

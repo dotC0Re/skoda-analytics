@@ -1,13 +1,12 @@
 blueprint:
   name: Škoda Analytics status notification
   description: >-
-    Notifies once when Škoda Analytics needs attention (OPS-07): the hub
-    status is `degraded`, `error`, unknown or missing, a repair issue is open
-    (`action_needed`, for example after a backup pause that overran), or a
-    vehicle status is not `ok`. A normal backup pause alone raises no alarm.
-    The notification follows after the waiting time, also after a Home
-    Assistant start, and again only after a recovery. The condition is
-    rechecked every minute.
+    Notifies when Škoda Analytics needs attention (OPS-07): the recording is
+    limited, stopped or unknown, a repair issue asks for an action, or a
+    vehicle has no working connection. Each of the three is reported on its
+    own, once, and again only after a recovery. A normal backup pause and mere
+    notices raise no alarm. The notification follows after the waiting time,
+    also after a Home Assistant start.
   domain: automation
   source_url: https://github.com/dotC0Re/skoda-analytics/blob/main/blueprints/automation/skoda_analytics/status_notify.yaml
   homeassistant:
@@ -38,6 +37,17 @@ blueprint:
         minutes: 30
       selector:
         duration: {}
+    language:
+      name: Language
+      description: Language of the notification.
+      default: en
+      selector:
+        select:
+          options:
+            - label: English
+              value: en
+            - label: Deutsch
+              value: de
     notify:
       name: Notification
       description: >-
@@ -47,17 +57,27 @@ blueprint:
         action: {}
 
 mode: parallel
-max: 3
+max: 6
 
 trigger_variables:
   recording: !input recording_status
   sources: !input source_statuses
 
 triggers:
-  # A fault that begins while Home Assistant runs; fires once per episode.
+  # A fault that begins while Home Assistant runs; each fires once per episode,
+  # so that a lasting one does not hide another. `now()` rechecks every minute.
   - trigger: template
-    id: fault
-    value_template: "{% set _tick = now() %}{% set r = states(recording) %}{{ r not in ['recording', 'backup_paused'] or state_attr(recording, 'action_needed') == true or sources | map('states') | reject('eq', 'ok') | list | count > 0 }}"
+    id: recording
+    value_template: "{% set _tick = now() %}{{ states(recording) not in ['recording', 'backup_paused'] }}"
+    for: !input wait
+  - trigger: template
+    id: vehicle
+    value_template: "{% set _tick = now() %}{{ sources | map('states') | reject('eq', 'ok') | list | count > 0 }}"
+    for: !input wait
+  # Only what the other two do not report already.
+  - trigger: template
+    id: issue
+    value_template: "{% set _tick = now() %}{{ state_attr(recording, 'action_needed') == true and states(recording) in ['recording', 'backup_paused'] and sources | map('states') | reject('eq', 'ok') | list | count == 0 }}"
     for: !input wait
   # A fault that is already there at a start or reload does not fire the
   # template trigger; these paths notify if it lasts the waiting time.
@@ -95,18 +115,19 @@ actions:
         then:
           - stop: Recovered within the waiting time.
   - variables:
-      title: Škoda Analytics needs attention
+      language: !input language
+      title: "{{ 'Škoda Analytics braucht Aufmerksamkeit' if language == 'de' else 'Škoda Analytics needs attention' }}"
       message: >-
+        {% set de = language == 'de' %}
         {% set ns = namespace(items=[]) %}
-        {% set r = states(recording) %}
-        {% if r not in ['recording', 'backup_paused'] %}
-        {% set ns.items = ns.items + ['recording status: ' ~ r] %}
-        {% endif %}
-        {% if state_attr(recording, 'action_needed') == true %}
-        {% set ns.items = ns.items + ['a repair issue is open'] %}
+        {% if states(recording) not in ['recording', 'backup_paused'] %}
+        {% set ns.items = ns.items + [('Aufzeichnung' if de else 'Recording') ~ ': ' ~ state_translated(recording)] %}
         {% endif %}
         {% for s in sources if states(s) != 'ok' %}
-        {% set ns.items = ns.items + [(state_attr(s, 'friendly_name') or s) ~ ': ' ~ states(s)] %}
+        {% set ns.items = ns.items + [(state_attr(s, 'friendly_name') or s) ~ ': ' ~ state_translated(s)] %}
         {% endfor %}
+        {% if state_attr(recording, 'action_needed') == true %}
+        {% set ns.items = ns.items + ['siehe Einstellungen → Reparaturen' if de else 'see Settings → Repairs'] %}
+        {% endif %}
         {{ ns.items | join('; ') }}
   - sequence: !input notify

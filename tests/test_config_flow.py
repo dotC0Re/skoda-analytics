@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.util import dt as dt_util
 
 from custom_components.skoda_analytics.const import (
     CONF_CONSENTS,
@@ -103,13 +105,19 @@ async def test_existing_data_set_menu(hass: HomeAssistant) -> None:
     assert result["step_id"] == "start_over"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["step_id"] == "context"
-    names = sorted(
-        p.name
-        for p in await hass.async_add_executor_job(lambda: list(path.parent.iterdir()))
-    )
-    assert len(names) == 2
-    assert all(n.startswith("observations.") and ".retired.db" in n for n in names)
-    hass.config_entries.flow.async_abort(result["flow_id"])
+
+    def names() -> set[str]:
+        return {p.name for p in path.parent.iterdir()}
+
+    before = {"observations.db", "observations.db-journal"}
+    # Only the last step renames: the dialog can still be closed.
+    assert await hass.async_add_executor_job(names) == before
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await until(hass, lambda: result["result"].runtime_data.activated)
+    retired = await hass.async_add_executor_job(names) - before
+    assert len(retired) == 2
+    assert all(n.startswith("observations.") and ".retired.db" in n for n in retired)
 
 
 async def test_wallbox_proposal_and_options(hass: HomeAssistant) -> None:
@@ -121,16 +129,25 @@ async def test_wallbox_proposal_and_options(hass: HomeAssistant) -> None:
     assert result["step_id"] == "wallbox"
     schema = {str(k): k for k in result["data_schema"].schema}
     energy = charger.entity_ids[("sensor", "lifetime_energy")]
-    assert schema["wallbox_energy_total"].default() == energy
+    proposed = {k: m.description["suggested_value"] for k, m in schema.items()}
+    assert proposed["wallbox_energy_total"] == energy
 
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {"wallbox_energy_total": charger.entity_ids[("sensor", "power")]},
     )
     assert result["errors"] == {"wallbox_energy_total": "unsuitable"}
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"wallbox_energy_total": energy}
-    )
+    # The input stays after an error; one entity cannot be two values.
+    twice = {"wallbox_energy_total": energy, "wallbox_session_energy": energy}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], twice)
+    assert result["errors"] == {"wallbox_session_energy": "used_twice"}
+    shown = {
+        str(k): k.description["suggested_value"]
+        for k in result["data_schema"].schema
+        if k.description
+    }
+    assert shown == twice
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], proposed)
     entry = result["result"]
     roles = {"wallbox_energy_total", "wallbox_session_energy", "wallbox_power"}
     roles |= {"wallbox_status", "wallbox_online"}
@@ -145,6 +162,20 @@ async def test_wallbox_proposal_and_options(hass: HomeAssistant) -> None:
     )
     assert result["step_id"] == "context"
     result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"include_wallbox": True}
+    )
+    del proposed["wallbox_power"]  # a cleared field is not sent
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], proposed
+    )
+    await hass.async_block_till_done()
+    assert set(entry.options[CONF_WALLBOX]) == roles - {"wallbox_power"}
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "context"}
+    )
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"include_wallbox": False}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -152,6 +183,39 @@ async def test_wallbox_proposal_and_options(hass: HomeAssistant) -> None:
     assert entry.options == {CONF_TEMPERATURE: [], CONF_WALLBOX: {}}
     await until(hass, lambda: entry.runtime_data.activated)
     assert not entry.runtime_data.bindings
+
+
+async def test_import_period(hass: HomeAssistant) -> None:
+    """HIS-05: the 30 days before the recording, however long ago it began;
+    the input stays after an error."""
+    entry = await setup_hub(hass)
+    began = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+    await entry.runtime_data.async_transaction(
+        lambda db, _s: db.conn.execute(
+            "UPDATE session SET activated_at = ?", (int(began.timestamp()) * 10**6,)
+        )
+    )
+    options = hass.config_entries.options
+    result = await options.async_init(entry.entry_id)
+    result = await options.async_configure(
+        result["flow_id"], {"next_step_id": "import_history"}
+    )
+
+    def shown() -> dict[str, str]:
+        return {str(k): k.default() for k in result["data_schema"].schema}
+
+    first = shown()
+    start, end = (
+        dt_util.parse_datetime(first[k]).replace(tzinfo=dt_util.get_default_time_zone())
+        for k in ("start", "end")
+    )
+    assert end == began and end - start == timedelta(days=30)
+    swapped = {"start": first["end"], "end": first["start"]}
+    result = await options.async_configure(result["flow_id"], swapped)
+    assert result["errors"] == {"base": "invalid_period"}
+    assert shown() == swapped
+    result = await options.async_configure(result["flow_id"], first)
+    assert result["step_id"] == "import_history_preview"
 
 
 async def _vehicle_flow(hass: HomeAssistant, entry, device_id: str, label: str):

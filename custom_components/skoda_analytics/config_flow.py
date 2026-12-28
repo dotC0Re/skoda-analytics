@@ -46,7 +46,7 @@ from .const import (
     SUBENTRY_VEHICLE,
     TITLE,
 )
-from .history import HistoryImportError, Plan, async_import, plan
+from .history import SKIPPED, HistoryImportError, Plan, async_import, plan
 from .roles import TEMPERATURE_ROLE, WALLBOX_ROLES, Consent
 from .runtime import db_path
 from .trips import Analysis, ParsedFile, TripFileError, analyse, parse, store
@@ -89,6 +89,11 @@ def _reg_id(hass: HomeAssistant, entity_id: str) -> str | None:
     return entry.id if entry else None
 
 
+def _suggest(value: Any) -> dict[str, Any]:
+    """A value to start from that can be cleared; a default would come back."""
+    return {"suggested_value": value} if value else {}
+
+
 def _entity_id(hass: HomeAssistant, reg_id: str) -> str | None:
     entry = er.async_get(hass).async_get(reg_id)
     return entry.entity_id if entry else None
@@ -114,7 +119,12 @@ class _ContextSteps:
         """Outdoor temperature and wallbox (SRC-04, SRC-10)."""
         errors: dict[str, str] = {}
         defaults = self._context_defaults()
+        known = {
+            CONF_TEMPERATURE: defaults.get(CONF_TEMPERATURE, []),
+            _INCLUDE_WALLBOX: bool(defaults.get(CONF_WALLBOX)),
+        }
         if user_input is not None:
+            known = user_input  # stays after an error
             temperature = []
             for entity_id in user_input.get(CONF_TEMPERATURE, []):
                 reg_id = _reg_id(self.hass, entity_id)
@@ -134,16 +144,19 @@ class _ContextSteps:
         schema = vol.Schema(
             {
                 vol.Optional(
-                    CONF_TEMPERATURE, default=defaults.get(CONF_TEMPERATURE, [])
+                    CONF_TEMPERATURE,
+                    description=_suggest(known.get(CONF_TEMPERATURE)),
                 ): selector.EntitySelector(
                     selector.EntitySelectorConfig(
                         domain="sensor", device_class="temperature", multiple=True
                     )
                 ),
                 vol.Optional(
-                    _INCLUDE_WALLBOX, default=bool(defaults.get(CONF_WALLBOX))
+                    _INCLUDE_WALLBOX, default=bool(known.get(_INCLUDE_WALLBOX))
                 ): selector.BooleanSelector(),
-                vol.Optional(_WALLBOX_DEVICE): selector.DeviceSelector(
+                vol.Optional(
+                    _WALLBOX_DEVICE, description=_suggest(known.get(_WALLBOX_DEVICE))
+                ): selector.DeviceSelector(
                     selector.DeviceSelectorConfig(integration="easee")
                 ),
             }
@@ -162,6 +175,8 @@ class _ContextSteps:
                 reg_id = _reg_id(self.hass, entity_id)
                 if reg_id is None or not context_entity_ok(self.hass, spec, entity_id):
                     errors[role] = "unsuitable"
+                elif reg_id in selection.values():
+                    errors[role] = "used_twice"
                 else:
                     selection[role] = reg_id
             if "wallbox_energy_total" not in selection and not errors:
@@ -178,11 +193,12 @@ class _ContextSteps:
             },
             **self._proposal,
         }
+        if user_input is not None:
+            defaults = user_input  # stays after an error
         fields: dict[Any, Any] = {}
         for role, spec in WALLBOX_ROLES.items():
             marker = vol.Required if spec.required else vol.Optional
-            default = defaults.get(role)
-            key = marker(role, default=default) if default else marker(role)
+            key = marker(role, description=_suggest(defaults.get(role)))
             # no filter if the role also accepts entities without a device class
             device_classes = (
                 [] if None in spec.device_classes else sorted(spec.device_classes)
@@ -206,6 +222,7 @@ class SkodaAnalyticsConfigFlow(_ContextSteps, ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         self._context: dict[str, Any] = {}
         self._proposal: dict[str, str] = {}
+        self._start_over = False
 
     @staticmethod
     @callback
@@ -252,13 +269,18 @@ class SkodaAnalyticsConfigFlow(_ContextSteps, ConfigFlow, domain=DOMAIN):
     async def async_step_start_over(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Rename the existing data set after confirmation (BAK-07)."""
+        """Rename the existing data set after confirmation (BAK-07).
+
+        Not before the last step: a closed dialog changes nothing.
+        """
         if user_input is not None:
-            await self.hass.async_add_executor_job(_retire, db_path(self.hass))
+            self._start_over = True
             return await self.async_step_context()
         return self.async_show_form(step_id="start_over")
 
     async def _async_done(self) -> ConfigFlowResult:
+        if self._start_over:
+            await self.hass.async_add_executor_job(_retire, db_path(self.hass))
         return self.async_create_entry(
             title=TITLE, data={CONF_HUB_UUID: str(uuid.uuid4())}, options=self._context
         )
@@ -321,7 +343,7 @@ class HubOptionsFlow(_ContextSteps, OptionsFlow):
     async def async_step_import_history(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Choose the period; default: 30 days back to own recording (HIS-05)."""
+        """Choose the period; default: the 30 days before own recording (HIS-05)."""
         runtime = self._runtime()
         if runtime is None:
             return self.async_abort(reason="hub_not_ready")
@@ -348,23 +370,23 @@ class HubOptionsFlow(_ContextSteps, OptionsFlow):
                         round(end.timestamp() * 1_000_000),
                     )
                     return await self.async_step_import_history_preview()
-        first = await runtime.async_query(
-            lambda db: db.conn.execute(
-                "SELECT min(activated_at) FROM session"
-            ).fetchone()[0]
-        )
-        end = min(datetime.fromtimestamp(first / 1e6, UTC), latest) if first else latest
-        local = dt_util.as_local
-        start = local(dt_util.utcnow() - timedelta(days=30))
-        fmt = "%Y-%m-%d %H:%M:%S"
+        if user_input is None:
+            first = await runtime.async_query(
+                lambda db: db.conn.execute(
+                    "SELECT min(activated_at) FROM session"
+                ).fetchone()[0]
+            )
+            until = latest
+            if first:
+                until = min(datetime.fromtimestamp(first / 1e6, UTC), latest)
+            user_input = {
+                key: dt_util.as_local(at).strftime("%Y-%m-%d %H:%M:%S")
+                for key, at in ((_START, until - timedelta(days=30)), (_END, until))
+            }
         schema = vol.Schema(
             {
-                vol.Required(_START, default=start.strftime(fmt)): (
-                    selector.DateTimeSelector()
-                ),
-                vol.Required(_END, default=local(end).strftime(fmt)): (
-                    selector.DateTimeSelector()
-                ),
+                vol.Required(key, default=user_input[key]): selector.DateTimeSelector()
+                for key in (_START, _END)
             }
         )
         return self.async_show_form(
@@ -379,14 +401,14 @@ class HubOptionsFlow(_ContextSteps, OptionsFlow):
         if user_input is not None:
             return await self.async_step_import_history_run()
         groups = self._plan.groups()
-        skipped = ", ".join(f"{k}: {v}" for k, v in sorted(self._plan.skipped.items()))
         return self.async_show_form(
             step_id="import_history_preview",
             data_schema=vol.Schema({}),
             description_placeholders={
                 "vehicle": str(groups["vehicle"]),
                 "context": str(groups["installation"]),
-                "skipped": skipped or _NO,
+                "skipped": str(sum(self._plan.skipped.values()) or _NO),
+                **{k: str(self._plan.skipped[k]) for k in SKIPPED},
                 "start": _day_time(self._plan.start_us),
                 "end": _day_time(self._plan.end_us),
             },

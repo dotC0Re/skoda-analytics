@@ -34,7 +34,7 @@ def no_service_calls():
     return
 
 
-async def _automation(hass: HomeAssistant) -> list:
+async def _automation(hass: HomeAssistant, **inputs) -> list:
     target = Path(hass.config.path("blueprints/automation/skoda_analytics"))
     await hass.async_add_executor_job(
         lambda: (target.mkdir(parents=True), shutil.copy(BLUEPRINT, target))
@@ -56,6 +56,7 @@ async def _automation(hass: HomeAssistant) -> list:
                                 "data": {"message": "{{ message }}"},
                             }
                         ],
+                        **inputs,
                     },
                 }
             }
@@ -95,7 +96,7 @@ async def test_notifies_once_after_the_waiting_time(hass: HomeAssistant) -> None
     await _later(hass, 29)
     assert calls == []
     await _later(hass, 31)
-    assert [c.data["message"] for c in calls] == ["recording status: error"]
+    assert [c.data["message"] for c in calls] == ["Recording: error"]
     await _later(hass, 180)
     assert len(calls) == 1  # once per episode
 
@@ -103,7 +104,29 @@ async def test_notifies_once_after_the_waiting_time(hass: HomeAssistant) -> None
     _set(hass, "recording", "stale", action_needed=True)  # issue and vehicle
     await _later(hass, 31)
     assert len(calls) == 2
-    assert calls[1].data["message"] == (f"a repair issue is open; {SOURCE}: stale")
+    assert calls[1].data["message"] == f"{SOURCE}: stale; see Settings → Repairs"
+
+
+async def test_a_lasting_fault_hides_no_other(hass: HomeAssistant) -> None:
+    """T-OPS-04: an open issue, then a vehicle, then the recording: each once."""
+    _set(hass, "recording")
+    calls = await _automation(hass, language="de")
+    expected = []
+    repairs = "siehe Einstellungen → Reparaturen"
+    for states, text in (
+        (("recording", "ok"), repairs),
+        (("recording", "unavailable"), f"{SOURCE}: unavailable; {repairs}"),
+        (
+            ("error", "unavailable"),
+            f"Aufzeichnung: error; {SOURCE}: unavailable; {repairs}",
+        ),
+    ):
+        _set(hass, *states, action_needed=True)
+        await _later(hass, 31)
+        expected.append(text)
+        assert [c.data["message"] for c in calls] == expected
+        await _later(hass, 90)
+        assert len(calls) == len(expected)
 
 
 async def test_fault_present_at_start(hass: HomeAssistant) -> None:

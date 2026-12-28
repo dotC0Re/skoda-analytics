@@ -361,11 +361,13 @@ A regular retry needs no separate payload comparison and no acknowledgement cont
 | Class | Examples | Reaction |
 |---|---|---|
 | Transient | `SQLITE_BUSY`, `SQLITE_LOCKED` | Retry with backoff `PAR-07`; the queue buffers |
-| Resource | `SQLITE_FULL`, disk full | Retry with backoff; storage repair issue; after queue overflow, losses as in WRT-01 |
+| Resource | `SQLITE_FULL`, disk full | Retry with backoff; storage repair issue; after queue overflow, losses as in WRT-01. Queries are answered meanwhile |
 | Unclear commit | Exception at `COMMIT` | Reconciliation as in WRT-03 |
 | Single observation | Repeated failure of a batch without a data set error | Write the batch one by one; document an unwritable observation as a loss; continue [D-08] |
 | Integrity | Different content with the same ID, FK violation | Stop writing, `error`, repair issue |
 | Data set | `SQLITE_CORRUPT`, `SQLITE_NOTADB`, repeated `SQLITE_IOERR`, unknown schema | Stop writing, `error`, repair issue; no automatic repair or re-initialization |
+
+The opening of the data set follows the same classes: what may pass (transient, resource, a first `SQLITE_IOERR`) is repeated with the same backoff, and a failed attempt leaves no open connection behind.
 
 A successful commit is a local confirmation, not a guarantee against hardware defects.
 
@@ -591,17 +593,17 @@ Value representation as DBS-04; `value_num` is set like in `observation`. `PRAGM
 | Core role missing, `unavailable`/`unknown` (without `restored`), or Škoda entry not `loaded` | > `PAR-13 source_grace` | Source repair issue; other roles continue |
 | No Home Assistant message for a core role | > `PAR-14 silence_default`; > `PAR-15 silence_regular` only with demonstrated regular reports | Repair issue on silence – no proven vehicle or recorder failure |
 | Unclear binding, new or vanished source or attributes, changed unit | On detection | Repair issue as in SRC-03/SRC-08 |
-| Conspicuous value (e.g. SoC outside 0–100, negative odometer jump) | On detection | Repair issue; store the raw value unchanged, never invent a value |
+| Conspicuous value (e.g. SoC outside 0–100, negative odometer jump) | On detection | Repair issue, for a negative odometer jump up to `PAR-115 event_hold`; store the raw value unchanged, never invent a value |
 | Storage low | < `PAR-16 disk_min_free` | Repair issue with action needed |
 | Untested Home Assistant minor version | At start | Single repair issue (SRC-09) |
 | Wallbox counter missing or `unavailable`/`unknown`, or `wallbox_online` bound and not `on` | > `source_grace` | Source repair issue for the installation; vehicle roles unaffected |
-| Wallbox counter falls | On detection | Repair issue "Counter reset"; raw value stored |
+| Wallbox counter falls | On detection | Repair issue "Counter reset" up to `event_hold`; raw value stored |
 
 No warning only because a value is constant. The prototype confirmed that the Škoda integration writes every vehicle entity on every 5-minute poll (23.1), so `silence_regular` applies to the core roles; `silence_default` remains the deadline for core roles without demonstrated regular reports. Wallbox roles are not monitored for silence: they are legitimately silent for days while idle. A consented 24-hour report profile in the parked state calibrates the deadlines but does not block the release.
 
 **OPS-03 Repair issues:** Home Assistant repair issues (issue registry) with a stable `issue_id` per condition and affected vehicle; on recovery the issue is removed, historical gaps remain. Backup success and age are managed by Home Assistant (BAK-08).
 
-**OPS-04 Status entities [F-01]:** `recording_status` at the hub device, `source_status` per vehicle device. Attributes of `recording_status`: last commit, action needed; of `source_status`: report age per core role. Updated at most every `PAR-21 status_min_interval`, except on a state change. Stable `unique_id`s based on the hub or vehicle UUID. Context sources are monitored through repair issues and diagnostics, without a status entity of their own. Further entities only with an implemented function (ANA-04).
+**OPS-04 Status entities [F-01]:** `recording_status` at the hub device, `source_status` per vehicle device. Attributes of `recording_status`: last commit, action needed (a repair issue is open that is more than a notice; notices are: untested version, new roles or attributes, odometer or counter gone back, missing capacity); of `source_status`: report age per core role. Updated at most every `PAR-21 status_min_interval`, except on a state change. Stable `unique_id`s based on the hub or vehicle UUID. Context sources are monitored through repair issues and diagnostics, without a status entity of their own. Further entities only with an implemented function (ANA-04).
 
 **OPS-05 Status derivation [D-10]:** The first matching row applies.
 
@@ -628,7 +630,7 @@ No warning only because a value is constant. The prototype confirmed that the Š
 - Home Assistant automation blueprint, imported once by the user through its URL from the public repository; runs independently of the recorder; uses a freely chosen existing notification action; no companion app required.
 - Monitors both status entities including a missing state and `unknown`/`unavailable` after a start or reload grace period.
 - Normal `backup_paused` phases alone raise no alarm; real faults and the repair issues from BAK-03/04 do.
-- Notifies once after `PAR-20 blueprint_wait`, also after a Home Assistant start and through a periodic check; resets on recovery. Implemented as a template trigger with `for` (fires once per fault episode, rechecked every minute); a fault already present at a start or an automation reload, which a template trigger does not fire for, is notified when it lasts the waiting time. Faults: hub status other than `recording` and `backup_paused` (including unknown or missing), `action_needed`, or a vehicle status other than `ok`.
+- Notifies once after `PAR-20 blueprint_wait`, also after a Home Assistant start and through a periodic check; resets on recovery. Implemented as template triggers with `for` (each fires once per fault episode, rechecked every minute), one each for the recording, the vehicles and, if neither of them reports a fault, an issue with `action_needed`: a lasting fault does not hide another one. The text is English or German by an input; a fault already present at a start or an automation reload, which a template trigger does not fire for, is notified when it lasts the waiting time. Faults: hub status other than `recording` and `backup_paused` (including unknown or missing), `action_needed`, or a vehicle status other than `ok`.
 - Home Assistant backup sensors are monitored separately through a native automation if needed. Without an active automation, repair issues stay passive. No warning on a complete Home Assistant failure.
 
 ## 10 Privacy and security
@@ -676,6 +678,7 @@ All values are initial values, calibrated in tests or operation; changes are doc
 | PAR-18 | `startup_snapshot_max_wait` | 2 min | CAP-04 |
 | PAR-19 | `queue_warn` | 80 % of `queue_max` or `queue_bytes_max` | OPS-05 |
 | PAR-20 | `blueprint_wait` | 30 min | OPS-07 |
+| PAR-115 | `event_hold` | 7 days | OPS-02 |
 | PAR-21 | `status_min_interval` | 30 s | OPS-04 |
 | PAR-22 | `pilot_observation` | 14 days | QAS-04, T-QAS-02 |
 | PAR-23 | `report_heartbeat` | 5 min [F-08] | SRC-12 |
@@ -790,8 +793,7 @@ Released in 0.1.1 (D-32). The import is optional (HIS-01): recording runs indepe
 
 - **Trigger:** the hub options are a menu: "Context sources" (as before) and "Import Home Assistant history". The import needs a loaded hub with an activated recording session; otherwise the flow ends with a notice.
 - **Input:** start and end as date and time in the Home Assistant time zone.
-  - The default start is 30 days ago; Home Assistant simply returns nothing for purged days.
-  - The default end is the activation of the first recording session (start of own recording).
+  - The default end is the activation of the first recording session (start of own recording), the default start 30 days before it; Home Assistant simply returns nothing for purged days. After an error the input stays.
   - The end is at most now minus `PAR-26 import_lag`; the start must lie before the end.
 - **Roles:** every binding of the hub that is active at the start of the import. Bindings exist only within the consents: vehicle roles within the vehicle's current consents, context roles as selected at the hub. The tracker is imported as a state only; coordinates are never imported from the history, and no coordinates are derived from `home`, `not_home` or a zone (HIS-01).
 - **Epoch (D-30):**
@@ -806,7 +808,7 @@ Released in 0.1.1 (D-32). The import is optional (HIS-01): recording runs indepe
   - Each returned interval becomes an `imported_state` with `kind = 'changed'`, `at` = `start`.
   - The clamped first interval of the first window of a role becomes `kind = 'boundary'` with `at` = the window start (its own provenance; never a change, T-HIS-02). If the role's window starts at its registry `created_at` instead of the requested start, no boundary is stored: the state before belongs to an earlier entity (D-30).
   - Clamped first intervals of later windows repeat a known state and are dropped.
-- **Cursor:** the import cursor (per binding, the end of the last committed window; canonical JSON in `import_run.cursor`) is committed with the data of the window in one transaction (HIS-02). A run that is still `running` or has `failed` continues after its cursor when the same period is requested again; it does not start again.
+- **Cursor:** the import cursor (per binding, the end of the last committed window; canonical JSON in `import_run.cursor`) is committed with the data of the window in one transaction (HIS-02). A run that did not end is `failed`: also after a closed dialog, and after a stop of Home Assistant at the next start; what it has stored counts. When the same period is requested again and its last run has failed, a new run continues after that cursor.
 - **Idempotence:**
   - `UNIQUE (binding_id, kind, at)`; an identical row is skipped and counted as a duplicate.
   - The same identity with another state is not stored; it is counted as a conflict in the run (first data stays).

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import stat
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
@@ -17,6 +18,7 @@ from .entries import counts
 from .runtime import db_path
 
 if TYPE_CHECKING:
+    from .db import Database
     from .energy_model import VehicleEnergy
 
 # Never included in the first place; redacted as a second line of defence.
@@ -97,14 +99,16 @@ async def async_get_config_entry_diagnostics(
                 ),
             }
         )
-    try:
-        database: Any = await runtime.async_query(lambda db: db.overview())
-        ids = [s.data[CONF_VEHICLE_ID] for s in runtime.vehicle_subentries()]
-        entries: Any = await runtime.async_query(
-            lambda db: counts(db, runtime.logbooks, ids)
-        )
-    except Exception as err:  # noqa: BLE001 - diagnostics must not fail
-        database = entries = {"unavailable": type(err).__name__}
+
+    async def read(fn: Callable[[Database], Any]) -> Any:
+        try:
+            return await runtime.async_query(fn)
+        except Exception as err:  # noqa: BLE001 - diagnostics must not fail
+            return {"unavailable": type(err).__name__}
+
+    ids = [s.data[CONF_VEHICLE_ID] for s in runtime.vehicle_subentries()]
+    database = await read(lambda db: db.overview())
+    entries = await read(lambda db: counts(db, runtime.logbooks, ids))
     data = {
         "versions": runtime.versions,
         "recording_status": monitor.recording,

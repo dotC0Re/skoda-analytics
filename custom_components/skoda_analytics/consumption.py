@@ -332,14 +332,15 @@ class Consumption:
     def _month(self, at: int) -> int:
         """The start of the month of `at`.
 
-        Sensors and read API ask from different threads: the list is read only
-        once, because another thread can add a month at any time.
+        Sensors and read API ask from different threads: a list is never
+        changed, only replaced, so that each reads a sorted one.
         """
-        i = bisect_right(self._months, at, key=lambda m: m[0])
-        month = self._months[i - 1] if i else None
+        months = self._months
+        i = bisect_right(months, at, key=lambda m: m[0])
+        month = months[i - 1] if i else None
         if month is None or at >= month[1]:
             month = period_bounds("month", at, self._tz)
-            self._months.insert(i, month)
+            self._months = sorted({*months, month})
         return month[0]
 
     def _basis(self, month: int) -> tuple[list[int], int]:
