@@ -294,10 +294,29 @@ class Period:
             return Doubts()
         return self._once("doubts", lambda: energy.doubts(self.start, self.end))
 
+    @property
+    def mixed(self) -> bool:
+        """Whether it has a segment in another unit than the newest one."""
+        i = bisect_left(self.source.other_unit, self.start)
+        return i < len(self.source.other_unit) and self.source.other_unit[i] < self.end
+
     def assumed(self) -> float | None:
         """The share for which no charging in between is assumed (F-41)."""
         km = self.total() * _KM[self.source.unit or "km"]
-        return self.doubts.assumed_km / km if km and self.source.energy else None
+        if not km or self.mixed or self.source.energy is None:
+            return None
+        return self.doubts.assumed_km / km
+
+    def unsure(self, name: str) -> bool:
+        """Whether something that no range contains may be missing (STA-10.8)."""
+        if name in ("charged", "wallbox"):
+            return self.doubts.possible or self.doubts.assumed
+        if name in ("used", "total_consumption"):
+            parked = self.sums.standby_coverage
+            return self.doubts.possible or (
+                parked is not None and parked < SUM_COVERAGE - EPS
+            )
+        return False
 
     def _figure(self, name: str) -> Figure:
         if self.select.kind and name not in FILTERED:
@@ -462,8 +481,9 @@ def obstacle(period: Period, name: str) -> str | None:
     source, figure = period.source, period[name]
     if source.first is None or source.first > period.start:
         return "before_records"
-    i = bisect_left(source.other_unit, period.start)
-    if i < len(source.other_unit) and source.other_unit[i] < period.end:
+    if source.newest is None or source.newest < period.end - 1:
+        return "after_records"  # only an earlier period: STA-09.1 cuts the other
+    if period.mixed:
         return "other_unit"
     distance = period["distance"]
     if distance.value is not None:
@@ -489,8 +509,8 @@ def other_source(a: Period, b: Period, name: str) -> bool:
     """Whether the app and the own recording would be compared (STA-09.3)."""
     if name not in ("trips", "combined") and a.select.kind != "length":
         return False
-    shares = [p.imported() or 0.0 for p in (a, b)]
-    return not (
+    shares = [x for x in (a.imported(), b.imported()) if x is not None]
+    return len(shares) == 2 and not (
         all(x <= BOUNDARY_SHARE + EPS for x in shares)
         or all(x >= 1 - BOUNDARY_SHARE - EPS for x in shares)
     )
@@ -604,7 +624,8 @@ class Compared:
                 years.append(Year(year, Figure(), "no_counterpart"))
                 continue
             why = obstacle(period, name)
-            if why is None and mine is not None and other_source(mine, period, name):
+            other = mine or (usable[0][1] if usable else None)
+            if why is None and other and other_source(other, period, name):
                 why = "other_source"
             years.append(Year(year, period[name], why))
             if why is None and len(usable) < MEAN_YEARS:
@@ -615,9 +636,7 @@ class Compared:
             if mine is None or reason is not None:
                 return None
             unsure = current.assumed or other.assumed
-            if name in ("charged", "wallbox"):
-                doubts = [p.doubts for p in (mine, *periods)]
-                unsure |= any(d.possible or d.assumed for d in doubts)
+            unsure |= any(p.unsure(name) for p in (mine, *periods))
             return _difference(current, other, unsure)
 
         before = years[0] if years and years[0].reason is None else None
@@ -667,5 +686,5 @@ def _difference(current: Figure, earlier: Figure, unsure: bool) -> Difference:
         value / earlier.value if earlier.value > 0 else None,
         lo,
         hi,
-        lo is not None and hi is not None and (lo > 0 or hi < 0) and not unsure,
+        lo is not None and hi is not None and (lo > EPS or hi < -EPS) and not unsure,
     )

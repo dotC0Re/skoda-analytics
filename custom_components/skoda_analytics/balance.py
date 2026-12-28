@@ -1783,11 +1783,16 @@ class Vehicle:
         """What rests on an assumption about charging (STA-07.5)."""
         mine = self._moved(start, end)
         assumed = sum(n.km for n in mine if "assumed_uncharged" in n.flags)
+        # A hidden charge without a gap leaves only the reason (ENE-25.4).
+        mine += [self._charges[i] for i in self._charge_times.within(start, end)]
+        possible = any("charging_possible" in (n.reason, n.no_value) for n in mine)
 
         def touches(gaps: Iterable[tuple[int, int]]) -> bool:
             return any(a < end and b > start for a, b in gaps)
 
-        return Doubts(assumed, touches(self._gaps), touches(self._builder.assumed))
+        return Doubts(
+            assumed, possible or touches(self._gaps), touches(self._builder.assumed)
+        )
 
 
 class _Times:

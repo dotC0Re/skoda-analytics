@@ -273,6 +273,14 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "distance.lo is not None and distance.hi is not None"
             " -> distance.lo is not None or distance.hi is not None": _ASSERT
         },
+        "parked is not None and parked < SUM_COVERAGE - EPS": {
+            "parked < SUM_COVERAGE - EPS -> parked <= SUM_COVERAGE - EPS": _EPS
+        },
+        "lo is not None and hi is not None and (lo > EPS or hi < -EPS)"
+        " and not unsure,": {
+            "lo > EPS -> lo >= EPS": _EPS,
+            "hi < -EPS -> hi <= -EPS": _EPS,
+        },
         "if off > BOUNDARY_SHARE * distance.value + EPS:": {
             "off > BOUNDARY_SHARE * distance.value + EPS"
             " -> off >= BOUNDARY_SHARE * distance.value + EPS": _EPS

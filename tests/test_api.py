@@ -111,8 +111,8 @@ async def publish(
         db.conn.execute(
             "INSERT INTO eval_run (run_id, kind, generation, upper_seq, config_hash,"
             " as_of, started_at, published_at, counts)"
-            " VALUES (?, 'rebuild', 1, 0, 'h', 0, 0, 77, ?)",
-            (run, json.dumps(counts or {})),
+            " VALUES (?, 'rebuild', 1, 0, 'h', ?, 0, 77, ?)",
+            (run, now_us(), json.dumps(counts or {})),
         )
         db.conn.execute(
             "UPDATE meta SET value = ? WHERE key = 'eval_published_run'", (str(run),)

@@ -192,6 +192,9 @@ async def test_an_answer(ready: Any, client: Client) -> None:  # noqa: F811
             assert old == new
         else:
             assert (new["value"], new["reason"]) == (None, "unavailable")
+    doubts = ("assumed_uncharged", "charge_possible", "charge_assumed_absent")
+    assert [answer["period"][k] for k in doubts] == [0, False, False]
+    assert [other["period"][k] for k in doubts] == [None, None, None]
     kept = [other["comparisons"][n]["to_previous"] for n in ("distance", "trips")]
     assert None not in kept
 
@@ -372,6 +375,23 @@ async def test_one_state_and_no_delay(
     writer = ready.writer
     assert fake.calls and all(thread is not writer for _, thread in fake.calls)
     assert all(thread is not threading.main_thread() for _, thread in fake.calls)
+
+
+async def test_silent_evaluation(ready: Any, client: Client) -> None:  # noqa: F811
+    """T-STA-05: STA-12.4: records that no run has seen are not compared.
+
+    The odometer value of the start of the test is newer than everything.
+    """
+    await publish(ready, [trip(us(2025, 5, 5), 9), trip(us(2026, 5, 5), 8)])
+    seen = us(2026, 5, 20)
+
+    def stop(db: Any, _session: int) -> None:
+        db.conn.execute("UPDATE eval_run SET as_of = ?", (seen,))
+
+    ends = [(await client.ok("statistics", **MAY))["period"]["compared_until"]]
+    await ready.async_transaction(stop)
+    ends.append((await client.ok("statistics", **MAY))["period"]["compared_until"])
+    assert ends == [us(2026, 6, 1), seen + 1]
 
 
 async def test_other_units(ready: Any, client: Client) -> None:  # noqa: F811

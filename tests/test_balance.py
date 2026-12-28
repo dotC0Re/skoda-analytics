@@ -2892,3 +2892,10 @@ def test_doubts_about_charging() -> None:
     for lo, hi, possible in ((1900, 2000, False), (1900, 2001, True),
                              (2099, 2200, True), (2100, 2200, False)):  # fmt: skip
         assert v.doubts(us(lo), us(hi)).possible is possible, (lo, hi)
+    log = Log()  # a hidden charge that no gap explains
+    log.trip(0, 40, 40, 80, 70)
+    log.charge(500, 500, None, None, None, kind="hidden", gain=10, start_lo=120)
+    log.trip(600, 640, 40, 80, 70)
+    v = log.vehicle()
+    assert v.doubts(us(500), us(501)) == Doubts(possible=True)
+    assert v.doubts(us(501), us(600)) == Doubts()

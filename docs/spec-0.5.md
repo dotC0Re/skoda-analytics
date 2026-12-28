@@ -125,7 +125,7 @@ Decided on 2026-12-28, each as recommended.
    | `filtered` | Does not exist with a filter (STA-11.2) |
 
    Without a capacity or a finished computation `energy_state` is the reason for all energy.
-5. **STA-07.5** Every figure of energy names the share of the distance that has such energy: for `used` and `total_consumption` of the known distance, for `driving` and `driving_consumption` as in ENE-30.6, for `standby` of the parked time (ENE-34.5); `charged` and `wallbox` name the number of charges without it. The period names the share of the distance from the app export (`myskoda`), the share for which no charging in between is assumed (F-41), whether a charge in it is possible or only assumed absent (ENE-25.2, 25.3), and the versions of the evaluation and of the energy computation. At 0 km a share of the distance is null and never a reason against a comparison.
+5. **STA-07.5** Every figure of energy names the share of the distance that has such energy: for `used` and `total_consumption` of the known distance, for `driving` and `driving_consumption` as in ENE-30.6, for `standby` of the parked time (ENE-34.5); `charged` and `wallbox` name the number of charges without it. The period names the share of the distance from the app export (`myskoda`), the share for which no charging in between is assumed (F-41), whether a charge in it is possible (ENE-25.3, also a hidden one of ENE-25.4) or only assumed absent (ENE-25.2), and the versions of the evaluation and of the energy computation; without usable energy all of these are null except `myskoda`. At 0 km a share of the distance is null and never a reason against a comparison.
 6. **STA-07.6** The range of `distance` reaches from the distance without the trips that may have started before the period, to the distance with those of later periods that may have started in it: the start interval of the trip crosses the boundary (F-28). A missing lower bound of a start is the `end_lo` of the segment before; without one the trip may have started before any period.
 7. **STA-07.7** Hidden trips count (LOG-27.3). Without a filter the numbers of trips are those of the evaluation, not of the logbook (F-62).
 
@@ -153,6 +153,7 @@ low until the next trip or charge.
    | Reason | Figures | Applies if |
    |---|---|---|
    | `before_records` | all | The first odometer value of the vehicle is later than the start of the period |
+   | `after_records` | all, only in earlier years | The newest odometer value lies before the end of the period |
    | `other_unit` | all | A segment of the period has another unit than the newest one |
    | `boundary` | all | The larger of the two deviations of STA-07.6 is more than PAR-108 `boundary_share` of `distance`; at 0 km, if it is above 0 |
    | `unassigned` | all with a filter | More than PAR-108 of the distance cannot be assigned (STA-11.3) |
@@ -162,7 +163,7 @@ low until the next trip or charge.
    | `coverage` | `charged` | A charge has no energy into the battery |
    | `coverage` | `wallbox` | A charge at the wallbox has no wallbox energy, or the upper bound is unknown |
 
-3. **STA-09.3** Two reasons belong to a pair of periods and are named with the earlier one: `no_counterpart` (STA-10.1), before all others; and `other_source`, after all others, for `trips`, `combined` and all figures with a filter for the length, if the shares from the app export are not both at most PAR-108 or both at least 1 − PAR-108.
+3. **STA-09.3** Two reasons belong to a pair of periods and are named with the earlier one: `no_counterpart` (STA-10.1), before all others; and `other_source`, after all others, for `trips`, `combined` and all figures with a filter for the length, if the shares from the app export are not both at most PAR-108 or both at least 1 − PAR-108. If the current side has no figures, the earlier years are held against the latest one that can be compared.
 4. **STA-09.4** `estimated`, `unexplained_distance` and `charges` are not compared.
 5. **STA-09.5** A period that cannot be compared still shows its own figures.
 
@@ -178,7 +179,7 @@ battery, so a period with one has no comparison of `charged`.
 5. **STA-10.5** The mean of a sum or a number is its arithmetic mean. The mean of a consumption is 100 · sum of the energies / sum of the distances to which these energies belong (STA-08.4, ENE-30.5).
 6. **STA-10.6** The range of a mean is computed in the same way from the lower and from the upper bounds.
 7. **STA-10.7** A **difference** exists only if both sides can be compared: absolute, and relative to the earlier value if that is above 0. Its range goes from the lower bound of the current value less the upper bound of the earlier one to the upper bound less the lower one. Without a range on one side it has none.
-8. **STA-10.8** A difference is `certain` if it has a range that does not contain 0 and no energy in it carries `assumed_uncharged`; for `charged` and `wallbox`, if in addition no charge of the compared parts is possible or only assumed absent (STA-07.5).
+8. **STA-10.8** A difference is `certain` if it has a range that does not contain 0 and no energy in it carries `assumed_uncharged`; for `charged` and `wallbox`, if in addition no charge of the compared parts is possible or only assumed absent (STA-07.5); for `used` and `total_consumption`, if in addition no charge is possible in them and at least PAR-110 of their parked time has energy (ENE-34.5), because no range contains what is missing there.
 9. **STA-10.9** An earlier year without a value stays a gap. Nothing is interpolated, and nothing is set to 0.
 
 **Example** (STA-04): 1,000, 2,000 and 3,000 km with 250, 440 and 630 kWh give
@@ -202,7 +203,7 @@ battery has lost capacity, the same driving seems to need more energy.
 1. **STA-12.1** `statistics` takes a vehicle, a kind, a date (for `range` two) and at most one filter. It delivers the period with its state and end of comparison, its figures, the groups of STA-11.6, and for each figure that is compared: the compared current value, the previous year, the mean, both differences and the single years.
 2. **STA-12.2** `statistics_parts` takes the same, the kind of the parts and one figure that is compared. It delivers for each part the value of the part, and as in 12.1 its compared value, previous year, mean, differences and single years, each with range, share and reason.
 3. **STA-12.3** Both follow LOG-04 and LOG-05: administrators only, configured vehicle only, revision, codes, `energy_state` (LOG-11.1), no internal identifiers. An unknown kind or figure, parts that STA-06.3 does not contain, a `range` that ends before it starts and two filters are `invalid_format`, an unknown driver is `not_found`.
-4. **STA-12.4** One answer is computed from one published run, its energy and one state of the corrections. If the energy belongs to another run, all energy is null as in LOG-11.1.
+4. **STA-12.4** One answer is computed from one published run, its energy and one state of the corrections. If the energy belongs to another run, all energy is null as in LOG-11.1. The newest odometer value (STA-09.1) is at most as new as the evidence this run has seen.
 5. **STA-12.5** The job in the writer thread only reads; it stays below PAR-51 `api_job_max` with the data of T-STA-05.
 6. **STA-12.6** Without a capacity, distances and numbers are compared all the same.
 
@@ -316,6 +317,22 @@ that could be checked, and no certain difference between months had the wrong si
 | Empty counterparts, shares at 0 km, a period just begun | STA-06.6, 07.5, 10.1 |
 | Limit for the range not needed | Dropped |
 | **Fault in the released code** against ENE-23.4: if the wallbox begins less than a second after a report of the vehicle, a battery level from before the charge counts as the first one during it. In 4 of 3,439 simulated runs the true energy then lay outside its range, by 0.05 kWh in the case examined; with the correction in none | Section 7, step 1 |
+
+A second independent reviewer checked the code on 2026-12-28 with examples and
+models of their own: `used` in 6,072 periods with known energy, 3,448 cuts in
+five time zones and 300 vehicles with random trips without a deviation, old
+sums and sensors unchanged. The findings are corrected:
+
+| Finding | Result |
+|---|---|
+| A parking without energy lowered `used`, and the difference was `certain` | STA-10.8 |
+| Records that the published run had not seen yet moved the end of comparison | STA-12.4 |
+| A year that was not over entered the mean as a whole one | STA-09.2 `after_records` |
+| 0 km compared with the app export was `other_source` | Code, STA-07.5 |
+| Without energy "no charge possible" was claimed | STA-07.5 |
+| A hidden charge without a gap was not "possible" | STA-07.5 |
+| Rounding noise was a certain difference; share above 100 % with two units | Code |
+| Means of future periods mixed sources; version without energy not defined | STA-09.3, 07.5 |
 
 Not tried by simulation: contradictions in the battery level, journeys of the
 app export, drivers and lengths, and the load of the two commands. The tests of

@@ -109,6 +109,8 @@ def read(db: Database, ctx: Context, ask: Ask) -> Data:
     unit = views.newest_unit(db, ask.vehicle)
     trips, other = [], []
     first, newest = mileage_range(db, ask.vehicle)
+    if newest is not None:  # STA-12.4: not beyond what the run has seen
+        newest = min(newest, views.read_horizon(db))
     for row in db.conn.execute(
         "SELECT unit, segment_id, class, source, odo_end - odo_start, start_lo,"
         " start_hi, end_lo, coalesce(end_lo, end_hi, start_hi) FROM segment"
@@ -263,12 +265,12 @@ def statistics(data: Data, ask: Ask) -> dict[str, Any]:
     period = _plan(data.whole)
     figures = charges = groups = None
     if own is not None:
-        doubts = own.doubts
+        doubts = own.doubts if source.energy else None
         period |= {
             "myskoda": _round(own.imported()),
             "assumed_uncharged": _round(own.assumed()),
-            "charge_possible": doubts.possible,
-            "charge_assumed_absent": doubts.assumed,
+            "charge_possible": doubts and doubts.possible,
+            "charge_assumed_absent": doubts and doubts.assumed,
         }
         figures = {n: _figure(own[n]) | {"basis": BASIS[n]} for n in FIGURES}
         if not ask.select.kind:

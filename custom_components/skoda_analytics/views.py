@@ -188,6 +188,15 @@ def read_versions(db: Database, ctx: Context) -> dict[str, int | None]:
     }
 
 
+def read_horizon(db: Database) -> int:
+    """The newest evidence that the published run has seen (ANA-05)."""
+    row = db.conn.execute(
+        "SELECT as_of FROM eval_run WHERE run_id ="
+        " (SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'eval_published_run')"
+    ).fetchone()
+    return row[0] if row else 0
+
+
 def newest_unit(db: Database, vehicle: str) -> str | None:
     """The unit of the newest segment, as the sensors use it (ANA-06)."""
     row = db.conn.execute(

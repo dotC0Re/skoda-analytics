@@ -100,7 +100,7 @@ def part(kwh: float, km: float, known: float | None = None, off: float = 1.0,
          flags: tuple = ()) -> Part:  # fmt: skip
     return Part(
         quantity(kwh, off),
-        Quantity(*(100 * x / km for x in (kwh, kwh - off, kwh + off))),
+        Quantity(*(100 * x / (km or 1) for x in (kwh, kwh - off, kwh + off))),
         km, known or km, None, flags,
     )  # fmt: skip
 
@@ -241,6 +241,8 @@ def test_energies_and_the_reasons_for_none() -> None:
     assert period["charged"] == Figure(30, 29, 31, without=1)
     assert period["wallbox"] == Figure(33, 33, None, without=1)
     assert (period.imported(), period.assumed()) == (near(0.2), near(0.25))
+    other = replace(period.source, other_unit=[start])
+    assert Period(other, start, end).assumed() is None
     miles = replace(period.source, unit="mi")
     period = Period(miles, start, end)
     km = 100 * 1.609344
@@ -546,6 +548,11 @@ def test_when_nothing_is_certain() -> None:
     d = compared(s, "trips").to_previous
     assert (d.value, d.relative, d.lo, d.hi, d.certain) == (1, 1, None, None, False)
     assert compared(s, "distance").to_previous.certain  # 8 km more
+    # The rounding of 0.1 + 0.2 is no difference.
+    s = source(trip(1, "2025-05-05", 0.3), trip(2, "2026-05-05", 0.1),
+               trip(3, "2026-05-06", 0.2))  # fmt: skip
+    d = compared(s, "distance").to_previous
+    assert d.value != 0 and not d.certain
     # One side rests on the assumption that nothing was charged.
     for unsure in ((2026,), (2025,), (2024,), ()):
         s = _years(100, 100, 100, energy=True)
@@ -568,9 +575,62 @@ def test_when_nothing_is_certain() -> None:
                 s.energy.parts[may(y)] = part(kwh, 100)
             s.energy.unsure[may(year)] = doubt
             sure = not (doubt.possible or doubt.assumed)
-            for name, certain in (("charged", sure), ("wallbox", sure), ("used", True)):
+            for name, certain in (
+                ("charged", sure),
+                ("wallbox", sure),
+                ("used", not doubt.possible),
+            ):
                 assert compared(s, name).to_previous.certain is certain
                 assert compared(s, name).to_mean.certain is certain
+
+
+def test_parking_without_energy() -> None:
+    """T-STA-02: STA-10.8: what a parking has lost is in no range."""
+    for parked, certain in ((None, True), (1.0, True), (0.95, True), (0.949, False)):
+        for year in (2026, 2025):
+            s = _years(100, 100, energy=True)
+            for y, kwh in ((2026, 30), (2025, 20)):
+                s.energy.parts[may(y)] = part(kwh, 100)
+                s.energy.sums[may(y)] = PeriodEnergy(
+                    quantity(kwh), consumption=quantity(kwh), coverage=1.0
+                )
+            sums = s.energy.sums[may(year)]
+            s.energy.sums[may(year)] = replace(sums, standby_coverage=parked)
+            for name in ("used", "total_consumption"):
+                c = compared(s, name)
+                assert (c.to_previous.certain, c.to_mean.certain) == (certain, certain)
+            for name in ("driving", "driving_consumption"):  # no parking in them
+                assert compared(s, name).to_previous.certain
+
+
+def test_records_that_end_before_an_earlier_period() -> None:
+    """T-STA-03: STA-09.1, 09.2: an unfinished year is no year of the mean."""
+    end = at("2026-06-01")
+    later = span_of("month", D("2027-05-05"))
+    for newest, reason in ((end - 2, "after_records"), (end - 1, None), (end, None)):
+        s = replace(_years(100, 200), newest=newest)
+        for now in (NOW, at("2027-07-01")):  # still to come, or silent since
+            c = compared(s, "distance", later, now)
+            assert (c.years[0].year, c.years[0].reason) == (2026, reason)
+            assert c.years[0].figure.value == 100
+            assert c.mean.years == ((2025,) if reason else (2026, 2025))
+    # Of the asked period itself only the part up to there is compared.
+    s = replace(_years(100, 200), newest=at("2026-05-20"))
+    assert compared(s, "distance").reason is None
+
+
+def test_sources_without_a_current_side() -> None:
+    """T-STA-01: STA-09.3: the years of a mean fit each other; 0 km fits all."""
+    later = span_of("month", D("2027-05-05"))
+    s = but(_years(100, 100, 100), 0, source="myskoda")
+    c = compared(s, "trips", later)
+    assert [y.reason for y in c.years[:3]] == [None, None, "other_source"]
+    assert c.mean.years == (2026, 2025)
+    for kms in ((0, 100), (100, 0)):
+        for index in (0, 1):
+            s = but(_years(*kms), index, source="myskoda")
+            c = compared(s, "trips")
+            assert c.years[0].reason is None and c.to_previous is not None
 
 
 # ---------------------------------------------- drivers and lengths (STA-11)
