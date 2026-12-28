@@ -17,6 +17,7 @@ from custom_components.skoda_analytics.spans import (
     all_years,
     compared_end,
     day_range,
+    neighbours,
     span_of,
     today,
 )
@@ -67,6 +68,40 @@ def test_the_period_of_a_day(kind: str, day: str, first: str, after: str) -> Non
             assert a.after == b.first
         if part != "day":
             assert all(p == span_of(part, p.first) for p in parts)
+
+
+@pytest.mark.parametrize(
+    ("kind", "day", "before", "after"),
+    [
+        ("week", "2026-12-28", "2026-12-21", "2027-01-04"),  # week 53
+        ("week", "2027-01-04", "2026-12-28", "2027-01-11"),
+        ("month", "2028-03-31", "2028-02-01", "2028-04-01"),
+        ("month", "2026-12-05", "2026-11-01", "2027-01-01"),
+        ("quarter", "2026-02-14", "2025-10-01", "2026-04-01"),
+        ("season", "2027-01-14", "2026-09-01", "2027-03-01"),  # winter
+        ("season", "2026-10-14", "2026-06-01", "2026-12-01"),
+        ("year", "2026-02-14", "2025-01-01", "2027-01-01"),
+        ("range", "2026-02-14", None, None),
+        ("all", "2026-02-14", None, None),
+    ],
+)
+def test_neighbours(kind: str, day: str, before: str | None, after: str | None) -> None:
+    """T-LOG-30: LOG-38.1: one step back and forth returns to the same period."""
+
+    def text(found: tuple[date | None, ...]) -> list[str | None]:
+        return [d and d.isoformat() for d in found]
+
+    on = date.fromisoformat(day)
+    fixed = {"range": day_range(on, on), "all": all_years(on, on)}
+    span = fixed.get(kind) or span_of(kind, on)
+    assert text(neighbours(span, True, "complete")) == [before, after]
+    # Nothing lies before the first record and after a period that lasts.
+    assert text(neighbours(span, False, "complete")) == [None, after]
+    for state in ("running", "future"):
+        assert text(neighbours(span, True, state)) == [before, None]
+    if before and after:
+        earlier, later = (span_of(kind, date.fromisoformat(d)) for d in (before, after))
+        assert (earlier.after, later.first) == (span.first, span.after)
 
 
 def test_number_of_parts_all_years_and_ranges() -> None:

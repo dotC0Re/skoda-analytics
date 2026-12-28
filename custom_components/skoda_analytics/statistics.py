@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
-from . import comparison, spans, views
+from . import comparison, logbook, spans, views
 from .comparison import (
     COMPARED,
     DISTANCES,
@@ -91,6 +91,7 @@ class Data:
     source: Source
     plans: list[Plan]  # of the period, or of its parts
     whole: Plan
+    drivers: list[dict[str, Any]]
 
 
 # ----------------------------------------------------------------- database
@@ -162,7 +163,9 @@ def read(db: Database, ctx: Context, ask: Ask) -> Data:
         state,
     )
     versions = views.read_versions(db, ctx)
-    return Data(head | {"energy_state": state}, versions, source, plans, whole)
+    drivers = logbook.read_drivers(db, ctx)["drivers"]
+    head |= {"energy_state": state}
+    return Data(head, versions, source, plans, whole, drivers)
 
 
 def span_of(ctx: Context, ask: Ask, first: int | None) -> Span:
@@ -263,7 +266,14 @@ def statistics(data: Data, ask: Ask) -> dict[str, Any]:
     names = FILTERED if ask.select.kind else COMPARED
     own = of.own
     period = _plan(data.whole)
-    figures = charges = groups = None
+    known = source.first is not None and source.first < data.whole.own[0]
+    for name, day in zip(
+        ("earlier", "later"),
+        spans.neighbours(data.whole.span, known, data.whole.state),
+        strict=True,
+    ):
+        period[name] = day and day.isoformat()
+    figures = charges = groups = unassigned = None
     if own is not None:
         doubts = own.doubts if source.energy else None
         period |= {
@@ -273,7 +283,9 @@ def statistics(data: Data, ask: Ask) -> dict[str, Any]:
             "charge_assumed_absent": doubts and doubts.assumed,
         }
         figures = {n: _figure(own[n]) | {"basis": BASIS[n]} for n in FIGURES}
-        if not ask.select.kind:
+        if ask.select.kind:
+            unassigned = _round(own.rest(ask.select))
+        else:
             charges = _charges(own)
             groups = {f"{kind}s": _groups(own, kind) for kind in ("driver", "length")}
     return {
@@ -282,6 +294,8 @@ def statistics(data: Data, ask: Ask) -> dict[str, Any]:
         "unit": source.unit,
         "period": period,
         "filter": _selection(ask.select),
+        "unassigned": unassigned,
+        "drivers": data.drivers,
         "figures": figures,
         "charges": charges,
         "groups": groups,

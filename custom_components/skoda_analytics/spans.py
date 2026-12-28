@@ -127,6 +127,17 @@ def span_of(kind: str, day: date) -> Span:
     return Span(kind, first, _months_later(first, months))
 
 
+def neighbours(span: Span, start_known: bool, state: str) -> tuple[date | None, ...]:
+    """First days of the periods before and after it, if there are any (LOG-38.1).
+
+    `start_known`: the vehicle has a record before the period.
+    """
+    if span.kind in ("all", "range"):
+        return None, None
+    before = span_of(span.kind, span.first - _DAY).first if start_known else None
+    return before, span.after if state == COMPLETE else None
+
+
 def all_years(first: date, today: date) -> Span:
     """From the year of the first record to the current one."""
     start = date(min(first, today).year, 1, 1)

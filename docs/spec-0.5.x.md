@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Version** | 0.2 (draft, reviewed by an independent reviewer, section 9; open: decisions of section 2) |
+| **Version** | 1.0 (approved by the owner on 2026-12-28; reviewed by an independent reviewer, section 9) |
 | **Date** | 2026-12-28 |
 | **Refines** | Stage J of `roadmap.md`: STA-01 to STA-05 on the page, T-STA-04 of `specification.md` 3.3 |
 | **Release** | 0.5.1: the statistics of 0.5.0 on the page; no schema change, no new evaluation, no new figure |
-| **Status** | Draft. Binding after the owner's approval. Earlier stage specifications stay in force; this document adds to them and replaces only what section 7 lists. |
+| **Status** | Binding. Earlier stage specifications stay in force; this document adds to them and replaces only what section 7 lists. |
 
 Release 0.5.0 computes figures of a period and compares them with earlier
 years, but only through the API. This stage shows them. The page computes
@@ -45,6 +45,8 @@ Found in the code and with simulated data, not assumed:
   nearly always (F-82).
 
 ## 2 Owner decisions
+
+Decided by the owner on 2026-12-28, each as recommended.
 
 | ID | Question | Recommendation | Affects |
 |---|---|---|---|

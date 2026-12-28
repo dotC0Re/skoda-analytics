@@ -234,6 +234,31 @@ async def test_every_period_and_its_parts(ready: Any, client: Client) -> None:  
     assert everything["period"]["first"] == f"{first}-01-01"
 
 
+async def test_neighbours(ready: Any, client: Client) -> None:  # noqa: F811
+    """T-LOG-30: LOG-38.1: nothing before the first record, nothing after today."""
+    now = now_us()
+    today = local_date(now, TZ)
+    for first, earlier in (
+        (us(2026, 5, 1), None),  # the first record begins with the period
+        (us(2026, 5, 1) + 1, None),
+        (us(2026, 5, 1) - 1, "2026-04-01"),
+    ):
+        await publish(ready, [trip(first, 5, start_lo=first), trip(us(2026, 5, 5), 8)])
+        period = (await client.ok("statistics", **MAY))["period"]
+        assert (period["earlier"], period["later"]) == (earlier, "2026-06-01"), first
+    await publish(ready, [trip(now - 800 * DAY, 5)])
+    for kind in KINDS:
+        args = {"kind": kind, "date": today.isoformat()}
+        args |= {"to": today.isoformat()} if kind == "range" else {}
+        period = (await client.ok("statistics", vehicle=A, **args))["period"]
+        assert period["later"] is None
+        assert (period["earlier"] is None) is (kind in ("all", "range")), kind
+        if kind == "year":  # the last finished one leads back here
+            back = await client.ok("statistics", vehicle=A, kind=kind,
+                                   date=f"{today.year - 1}-07-01")  # fmt: skip
+            assert back["period"]["later"] == period["first"]
+
+
 async def test_refused_requests(ready: Any, client: Client) -> None:  # noqa: F811
     """T-STA-05: STA-12.3, 11.1: fixed codes, one filter at a time."""
     parts = MAY | {"parts": "day", "figure": "distance"}
@@ -301,7 +326,11 @@ async def test_drivers(ready: Any, client: Client) -> None:  # noqa: F811
                   hi=odo + 135, start=begin, end=begin + HOUR)  # fmt: skip
 
     may = await client.ok("statistics", **MAY)
-    assert "Secret" not in json.dumps(may)
+    # Names stand only in the list of the drivers (LOG-38.1).
+    assert [d["name"] for d in may["drivers"]] == ["Anna Secret", "Ben Secret"]
+    assert may["drivers"] == (await client.ok("drivers"))["drivers"]
+    assert "Secret" not in json.dumps(may | {"drivers": None})
+    assert may["unassigned"] is None
     found = {g["driver"]: g for g in may["groups"]["drivers"]["groups"]}
     assert {d: (g["distance"], g["trips"]) for d, g in found.items()} == {
         anna: (45, 2), ben: (45, 2), "open": (10, 1)
@@ -331,6 +360,18 @@ async def test_drivers(ready: Any, client: Client) -> None:  # noqa: F811
     # 10 of 100 km are open.
     assert one["comparisons"]["distance"]["current"]["obstacle"] == "unassigned"
     assert may["revision"] != whole[0]["revision"]
+    # What no filter can assign: 10 km without a driver in May, in June 15 km
+    # that stay unexplained, and all 50 km for a length.
+    for asked, day, expected in (
+        ({"driver": anna}, "2026-05-14", 10),
+        ({"driver": "open"}, "2026-05-14", 0),
+        ({"length": "middle"}, "2026-05-14", 0),
+        ({"driver": anna}, "2026-06-14", 50),
+        ({"driver": "open"}, "2026-06-14", 15),
+        ({"length": "middle"}, "2026-06-14", 50),
+    ):
+        answer = await client.ok("statistics", **MAY | {"date": day} | asked)
+        assert answer["unassigned"] == expected, (asked, day)
 
 
 async def test_one_state_and_no_delay(
