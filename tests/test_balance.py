@@ -32,7 +32,9 @@ from custom_components.skoda_analytics.balance import (
 )
 from custom_components.skoda_analytics.consumption import Consumption
 from custom_components.skoda_analytics.energy_model import (
+    Doubts,
     EnergyEntries,
+    Part,
     VehicleEntries,
 )
 from custom_components.skoda_analytics.segments import CONTAINS_STOPS, MINUTE
@@ -2692,3 +2694,146 @@ def test_links_and_the_charging_efficiency() -> None:
     # A receipt that narrows the energy of every charge moves nothing.
     narrow = dict.fromkeys(range(1, 6), 32.0)
     assert efficiency(links={1: 1}, receipts=narrow) == efficiency(links={1: 1})
+
+
+# ------------------------------------------------ T-STA-06, T-STA-07
+
+
+def test_energy_taken_from_the_battery() -> None:
+    """T-STA-06: STA-08.1 to 08.4: one run, whole and cut, by hand."""
+    log = Log()
+    log.trip(60, 100, 40, 80, 70)
+    log.trip(DAY + 60, DAY + 100, 20, 68, 62, cls="unallocated")
+    log.trip(2 * DAY + 60, 2 * DAY + 100, 40, 60, 50)
+    log.charge(2 * DAY + 200, 2 * DAY + 300, 50, 50, 80)
+    v = log.vehicle()
+    total = v.used(-EVER, EVER)
+    # From 80 to 50 points, whatever is distributed between them.
+    assert total.energy.value == near(30 * P, 1e-9)
+    assert rng(total.energy) == (round(29 * P, 2), round(31 * P, 2))
+    assert (total.km, total.known, total.reason) == (100, 100, None)
+    assert total.consumption.value == near(total.energy.value, 1e-9)  # 100 km
+    assert rng(total.consumption) == rng(total.energy)
+    # The same as driving, unexplained and standby energy together.
+    sums = v.period(-EVER, EVER, True)
+    assert total.energy.value == near(
+        sums.driving.value + sums.unexplained + sums.standby.value, 1e-9
+    )
+    # Whole items at the outer anchors, the cut parking by its own limits.
+    first = v.used(us(0), us(DAY)).energy
+    trip, park = v.trips[1], v._parks[0]
+    possible = 0.02 * (DAY - 100) / 60
+    assert first.lo == near(trip.lo + min(park.range[0], 0), 1e-9)
+    assert first.hi == near(trip.hi + min(possible, park.range[1] * P), 1e-9)
+    days = [v.used(us(i * DAY), us((i + 1) * DAY)) for i in range(3)]
+    assert sum(d.energy.value for d in days) == near(total.energy.value, 1e-9)
+    assert [d.km for d in days] == [40, 20, 40]
+    # A day of only parking has energy, but no distance and no consumption.
+    log = Log()
+    log.trip(60, 100, 40, 80, 70)
+    log.trip(2 * DAY + 60, 2 * DAY + 100, 40, 70, 60)
+    rest = log.vehicle().used(us(DAY), us(2 * DAY))
+    assert rest.energy.value > 0 and rest.energy.lo == 0
+    assert (rest.km, rest.known, rest.consumption) == (0, 0, Quantity())
+
+
+@pytest.mark.parametrize(
+    ("km", "drop", "reason", "consumption"),
+    [
+        (20, 1, "below_resolution", False),
+        (20, 2, None, True),
+        (19.9, 2, None, False),
+        (20, 3, None, True),
+    ],
+)
+def test_when_the_energy_taken_is_shown(km, drop, reason, consumption) -> None:
+    """T-STA-06: STA-08.3, 08.4, also for chosen trips (STA-11.5)."""
+    log = Log()
+    log.trip(0, 30, km, 50, 50 - drop)
+    v = log.vehicle()
+    for part in (v.used(0, EVER), v.selected(0, EVER, {1}, True)):
+        assert part.reason == reason
+        assert (part.energy.value is None) is (reason is not None)
+        assert (part.consumption.value is not None) is consumption
+        assert part.energy.hi > 0 and part.km == near(km)
+
+
+def test_energy_taken_without_a_value() -> None:
+    """T-STA-06: STA-08.1, 07.4: a reason instead of 0."""
+    log = Log()
+    log.trip(0, 30, 20, 50, None)  # nothing after it
+    log.trip(
+        DAY,
+        DAY + 30,
+        30,
+        48,
+        44,
+        trip={"gaps": [gap(DAY, DAY + 5, True, False, 50, 50)]},
+    )
+    v = log.vehicle()
+    part = v.used(us(DAY), us(2 * DAY))
+    assert (part.energy, part.reason) == (Quantity(), "charging_possible")
+    assert (part.km, part.known) == (0, 30)
+    assert v.used(us(3 * DAY), EVER) == Part()
+    # A parking between two charges belongs to a run without a trip.
+    log = Log()
+    log.charge(0, 60, 50, 50, 80)
+    log.charge(8 * DAY, 8 * DAY + 60, 77, 77, 90)
+    v = log.vehicle()
+    part = v.used(0, EVER)
+    assert (part.energy.value, part.reason) == (near(3 * P), None)
+    assert v.period(0, EVER, True).standby == part.energy
+    # The energy of the charges themselves is not contained.
+    assert v.used(us(8 * DAY + 1), EVER) == Part()
+
+
+def test_energy_of_chosen_trips() -> None:
+    """T-STA-07: STA-11.5: two drivers in one run and in two."""
+    log = Log()
+    a = log.trip(0, 30, 30, 80, 74)
+    b = log.trip(120, 150, 30, 74, 66)
+    c = log.trip(240, 270, 30, 66, 60)
+    log.trip(300, 330, 10, 60, 58, cls="unallocated")
+    log.charge(400, 500, 58, 58, 80)
+    d = log.trip(DAY, DAY + 30, 30, 80, 70)
+    v = log.vehicle()
+    total = v.period(0, EVER, True).driving
+    one, two = (v.selected(0, EVER, ids, True) for ids in ({a, c}, {b, d}))
+    assert one.energy.value + two.energy.value == near(total.value, 1e-9)
+    assert (one.km, one.known, two.km) == (60, 60, 60)
+    for part, ids in ((one, (a, c)), (two, (b, d))):
+        assert part.energy.lo == near(sum(v.trips[i].lo for i in ids), 0.5)
+        assert part.energy.lo >= sum(v.trips[i].lo for i in ids) - 1e-9
+        assert part.energy.hi <= sum(v.trips[i].hi for i in ids) + 1e-9
+        assert part.energy.lo <= part.energy.value <= part.energy.hi
+        assert part.consumption.value == near(100 * part.energy.value / 60, 1e-9)
+    # All trips together have the range of the period.
+    every = v.selected(0, EVER, {a, b, c, d}, True).energy
+    assert (every.lo, every.hi) == (near(total.lo, 1e-9), near(total.hi, 1e-9))
+    # Only trips of the period, and an unexplained distance has no driver.
+    assert v.selected(us(0), us(DAY), {b, d}, True).known == 30
+    rest = v.selected(0, EVER, {4}, True)
+    assert (rest.energy, rest.km, rest.known) == (Quantity(), 0, 10)
+    # Nobody drove: 0 with an odometer value, otherwise nothing.
+    assert v.selected(0, EVER, (), True).energy == Quantity(0, 0, 0)
+    assert v.selected(0, EVER, (), False) == Part()
+
+
+def test_doubts_about_charging() -> None:
+    """T-STA-01: STA-07.5: what is assumed, and where a charge can be missing."""
+    log = Log()
+    log.trip(0, 30, 20, 80, 74, park={"gaps": [gap(100, 200)]})
+    log.trip(300, 330, 30, 72, 66)
+    log.charge(400, 500, 66, 66, 80)
+    log.trip(
+        DAY, DAY + 30, 40, 80, 70, park={"gaps": [gap(2000, 2100, True, False, 70, 70)]}
+    )
+    v = log.vehicle()
+    assert v.doubts(-EVER, EVER) == Doubts(50, True, True)
+    assert v.doubts(us(250), us(DAY)) == Doubts(30, False, False)
+    for lo, hi, assumed in ((0, 100, False), (0, 101, True), (199, 210, True),
+                            (200, 210, False)):  # fmt: skip
+        assert v.doubts(us(lo), us(hi)).assumed is assumed, (lo, hi)
+    for lo, hi, possible in ((1900, 2000, False), (1900, 2001, True),
+                             (2099, 2200, True), (2100, 2200, False)):  # fmt: skip
+        assert v.doubts(us(lo), us(hi)).possible is possible, (lo, hi)

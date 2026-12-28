@@ -65,7 +65,7 @@ and end SoC, so they contain the gain of a public charge (ENE-25.5).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
 from typing import Final, Protocol
 
@@ -182,6 +182,27 @@ class PeriodEnergy:
 
 
 @dataclass(frozen=True, slots=True)
+class Part:
+    """The energy of a part of a period's items (STA-08, STA-11.5)."""
+
+    energy: Quantity = Quantity()
+    consumption: Quantity = Quantity()  # kWh/100 km
+    km: float = 0.0  # of the segments whose energy it contains
+    known: float = 0.0  # km of all segments it asks for
+    reason: str | None = None  # why it has no value, as in ENE-30
+    flags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Doubts:
+    """What a period assumes about charging (ENE-25.2, 25.3)."""
+
+    assumed_km: float = 0.0  # its energy only if nothing was charged in between
+    possible: bool = False  # a charge may have been missed
+    assumed: bool = False  # a charge is only assumed absent
+
+
+@dataclass(frozen=True, slots=True)
 class Coefficient:
     """A fitted coefficient; not `learned` is `uncertain` (ENE-35.6)."""
 
@@ -262,6 +283,17 @@ class VehicleEnergy(Protocol):
 
     def total(self) -> PeriodEnergy:
         """The sums of all time."""
+
+    def used(self, start: int, end: int) -> Part:
+        """All energy taken from the battery in [start, end) (STA-08)."""
+
+    def selected(
+        self, start: int, end: int, segments: Container[int], has_evidence: bool
+    ) -> Part:
+        """The driving energy of chosen trips by segment_id (STA-11.5)."""
+
+    def doubts(self, start: int, end: int) -> Doubts:
+        """What the period assumes about charging (STA-07.5)."""
 
     def learned(self, now: int) -> Learned:
         """Consumption model, changes and charging efficiency at `now`."""

@@ -15,7 +15,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from custom_components.skoda_analytics.balance import async_read_rows, compute
+from custom_components.skoda_analytics.balance import (
+    BalanceParams,
+    async_read_rows,
+    compute,
+)
+from custom_components.skoda_analytics.energy_model import Doubts, Quantity
 from custom_components.skoda_analytics.evaluation import ALGORITHM_VERSION
 
 from .synthetic_polls import CAR, MIN, WALLBOX, Story, data_set, store
@@ -28,13 +33,14 @@ SETTLED = 9.9  # minutes until the display has settled (PAR-52 less a poll)
 
 
 class World:
-    """Six days with the true energy of every trip and charge.
+    """Days with the true energy of every trip and charge.
 
     The display shows up to 3 points too much after a trip, of which up to 2
     stay after 10 min. Charging and driving end at any second.
     """
 
-    def __init__(self, seed: int) -> None:
+    def __init__(self, seed: int, days: int = 6, often: float = 0.45) -> None:
+        """`often` is how likely a charge is before the battery is low."""
         self.r = r = Random(seed)
         self.t, self.soc, self.late, self.km = 0.0, r.uniform(60, 90), 0.0, 1000.0
         self.points = [(0.0, self.soc, 0.0, self.km)]
@@ -42,14 +48,14 @@ class World:
         self.trips: list[tuple] = []
         self.charges: list[tuple] = []
         self.climate: list[tuple] = []
-        end = 6 * 1440
+        end = days * 1440
         self.move(r.uniform(60, 300))
         while self.t < end - 1500:
             self.trip(r.choice([3, 5, 8, 15, 30, 60]))
-            if r.random() < 0.2:  # a stop to charge
+            if r.random() < min(0.2, often):  # a stop to charge
                 self.charge(r.uniform(8, 22))
                 self.trip(r.choice([5, 10, 20]), prompt=False)
-            if self.soc < 30 or (r.random() < 0.45 and self.soc < 88):
+            if self.soc < 30 or (r.random() < often and self.soc < 88):
                 if r.random() < 0.5:
                     self.move(r.uniform(0.3, 8))
                 else:
@@ -58,7 +64,8 @@ class World:
                 if r.random() < 0.4:  # leaves soon
                     self.move(r.uniform(1, 9))
                     continue
-            self.park(r.uniform(40, 1200))
+            weeks = days > 6 and r.random() < 0.03
+            self.park(r.uniform(3, 12) * 1440 if weeks else r.uniform(40, 1200))
         self.end = max(end, int(self.t) + 10)
         self.move(self.end - self.t)
 
@@ -175,12 +182,7 @@ class World:
 
 def _part(vehicle, park, start: int, end: int):
     """The standby energy that this parking alone has in [start, end)."""
-    every, vehicle._parks = vehicle._parks, [park]
-    drops, vehicle._drops = vehicle._drops, [100.0] * len(vehicle._drops)
-    try:
-        return vehicle.period(start, end, True).standby
-    finally:
-        vehicle._parks, vehicle._drops = every, drops
+    return Quantity(*(x * POINT for x in vehicle._rest(park, start, end)))
 
 
 @pytest.mark.parametrize("outages", [False, True])
@@ -266,3 +268,110 @@ async def test_true_energy(tmp_path: Path, seed: int, outages: bool) -> None:
     # An outage can hide a charge from the wallbox alone.
     assert outages or vehicle.source_conflicts == 0
     assert checked > len(world.trips) / 2
+
+
+DAY = 24 * HOUR
+
+
+def _true(world: World, rows, vehicle, start: int, end: int) -> float | None:
+    """What the battery really lost over the items of a period with a value.
+
+    A trip counts where the evaluation counts it, a parking by its time. None
+    if a charge is only assumed absent, or if an outage has moved the ends.
+    """
+    lost = 0.0
+    for r in rows.segments:
+        energy = vehicle.trips[r.segment_id]
+        if not start <= r.start_hi < end or energy.value is None:
+            continue
+        parts = [t for t in world.trips if t[3] < r.odo_end and t[4] > r.odo_start]
+        whole = parts[0][3] >= r.odo_start and parts[-1][4] <= r.odo_end
+        if not whole or "assumed_uncharged" in energy.flags:
+            return None
+        lost += sum(t[2] for t in parts)
+        lost += sum(  # a short stop belongs to the trip
+            (world.level(a[1]) - world.level(b[0])) * POINT
+            for a, b in zip(parts, parts[1:], strict=False)
+        )
+    events = sorted([t[:2] for t in world.trips] + [c[:2] for c in world.charges])
+    for park in vehicle._parks:
+        if park.start >= end or park.end <= start or park.value is None:
+            continue
+        same = [
+            (a, b)
+            for (_, a), (b, _) in zip(events, events[1:], strict=False)
+            if abs(a - park.start / MIN) < 16 and abs(b - park.end / MIN) < 16
+        ]
+        if len(same) != 1 or "assumed_uncharged" in park.flags:
+            return None
+        a, b = max(same[0][0], start / MIN), min(same[0][1], end / MIN)
+        lost += (world.level(a) - world.level(max(a, b))) * POINT
+    return lost
+
+
+@pytest.mark.parametrize("outages", [False, True])
+@pytest.mark.parametrize(("seed", "often"), [(4, 0.45), (2, 0.02)])
+async def test_energy_taken_from_the_battery(
+    tmp_path: Path, seed: int, often: float, outages: bool
+) -> None:
+    """T-STA-06: STA-08.1, 08.2, 08.4, 08.5 for two simulated months."""
+    world = World(seed, 61, often)
+    story = world.story(outages)
+    if outages:  # driving that nobody saw for more than a day
+        first = next(int(t[0]) // 5 * 5 for t in world.trips if t[0] > 30 * 1440)
+        story.down(first - 20, first + 1700)
+    db = data_set(tmp_path / "observations.db")
+    runtime = _Runtime(db)
+    store(db.conn, story.observations())
+    await _run(runtime)
+    rows = await async_read_rows(runtime, ALGORITHM_VERSION)
+    db.close()
+    # Values below the resolution are looked at as well.
+    result = compute(
+        rows, {CAR: CAPACITY}, ZoneInfo("Europe/Berlin"),
+        p=BalanceParams(point_min_drop=-100.0),
+    )  # fmt: skip
+    vehicle = result.vehicles[CAR]
+    r = Random(seed)
+    periods = [(d * DAY, (d + 1) * DAY) for d in range(61)]
+    periods += [(w * 7 * DAY, (w + 1) * 7 * DAY) for w in range(8)]
+    months = [(0, 30 * DAY), (30 * DAY, 60 * DAY)]
+    periods += months + [
+        tuple(sorted(r.randrange(61 * DAY) for _ in range(2))) for _ in range(200)
+    ]
+    wrong, checked = [], 0
+    sums_of = [0.0, 0.0]  # shown and true, over the weeks
+    for start, end in periods:
+        part, sums = vehicle.used(start, end), vehicle.period(start, end, True)
+        energy = part.energy
+        shown = (sums.driving.value, sums.unexplained, sums.standby.value)
+        assert (energy.value or 0.0) == pytest.approx(sum(x or 0.0 for x in shown))
+        if energy.value is not None:
+            assert energy.lo - 1e-9 <= energy.value <= energy.hi + 1e-9
+        assert part.known == pytest.approx(
+            sum(s.odo_end - s.odo_start for s in rows.segments
+                if start <= s.start_hi < end)
+        )  # fmt: skip
+        true = _true(world, rows, vehicle, start, end)
+        if true is None or energy.value is None:
+            continue
+        checked += 1
+        if not energy.lo - 1e-6 <= true <= energy.hi + 1e-6:
+            wrong.append((start / DAY, end / DAY, true, part))
+        if end - start == 7 * DAY:
+            sums_of = [sums_of[0] + energy.value, sums_of[1] + true]
+        if part.km >= 20:
+            assert part.consumption.value == pytest.approx(100 * energy.value / part.km)
+    assert not wrong
+    assert checked > len(periods) * (0.2 if outages else 0.5)
+    # Days add up to weeks and to everything, whatever lies across midnight.
+    for start, end in [*months, (0, 61 * DAY)]:
+        days = [vehicle.used(d, d + DAY).energy.value or 0.0
+                for d in range(start, end, DAY)]  # fmt: skip
+        assert sum(days) == pytest.approx(vehicle.used(start, end).energy.value)
+    assert sum(1 for s in rows.segments if s.cls == "unallocated") == outages
+    if not outages:
+        assert sums_of[0] == pytest.approx(sums_of[1], rel=0.05)
+        assert vehicle.doubts(0, 2**62) == Doubts()
+    else:
+        assert vehicle.doubts(0, 2**62).assumed_km > 0

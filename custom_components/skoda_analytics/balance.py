@@ -45,9 +45,10 @@ and of `docs/spec-0.4.md`:
 from __future__ import annotations
 
 import json
-from bisect import bisect_right
-from collections.abc import Iterable, Mapping, Sequence
+from bisect import bisect_left, bisect_right
+from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from itertools import accumulate
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
@@ -76,10 +77,12 @@ from .energy_model import (
     REASONS,
     ChargeEnergy,
     ChargingEfficiency,
+    Doubts,
     EnergyEntries,
     EnergyResult,
     HubEnergy,
     Learned,
+    Part,
     PeriodEnergy,
     Quantity,
     Range,
@@ -485,7 +488,7 @@ class _Park:
     open: bool = False  # its begin is unknown, so it has no upper limit (23.10)
     range: Band | None = None  # points; None in a conflict
     value: float | None = None
-    run: int | None = None  # index in `_drops`, if it has a value
+    run: int | None = None  # if it has a value
     flags: set[str] = field(default_factory=set)
 
 
@@ -526,8 +529,7 @@ class _Run:
     limits: list[Band]
     spans: list[int]  # span of each item, counted from the start of the run
     reach: list[tuple[Band, Band]]
-    first: int  # earliest and latest upper start bound of its trips
-    last: int
+    rests: dict[int, _Park]  # the parkings by index in `nodes`
 
 
 def _band(lo: float, hi: float, shown: float) -> Anchor:
@@ -554,6 +556,7 @@ class _Builder:
         self.receipts = receipts
         self.left_out = left_out
         self.gaps: list[tuple[int, int]] = []  # ENE-25.3, for 30.7
+        self.assumed: list[tuple[int, int]] = []  # ENE-25.2
 
     # -- watches (ENE-24.3, ENE-25) ----------------------------------------
     def _climate(self, watch: Mapping[str, Any] | None) -> float:
@@ -608,6 +611,7 @@ class _Builder:
                 and soc_after <= soc_before + reported
             ):
                 assumed = True
+                self.assumed.append((lo, hi))
             else:
                 possible = True
                 self.gaps.append((lo, hi))
@@ -1061,7 +1065,6 @@ class Vehicle:
         self._point = capacity / 100
         self._sessions = sessions
         self._parks: list[_Park] = []
-        self._drops: list[float] = []  # of every run, also of only a parking
         free = [s for s in rows.sessions if s.link not in ("linked", "other")]
         self._builder = builder = _Builder(
             capacity, sessions, free, p, entries.receipts, left_out
@@ -1108,6 +1111,9 @@ class Vehicle:
         self._gaps = builder.gaps
         self._finish()
         self._estimates = self._estimate()
+        self._trip_times = _Times((n.start_hi, n.start_hi) for n in trips)
+        self._park_times = _Times((p.start, p.end) for p in self._parks)
+        self._charge_times = _Times((n.start_hi, n.start_hi) for n in charges)
         self.trips = {n.row.segment_id: self._trip(n) for n in trips}
         self.charges = {n.row.charge_id: self._charge(n) for n in charges} | {
             c.row.charge_id: self._public_charge(c, counts)
@@ -1326,23 +1332,18 @@ class Vehicle:
     def _run(self, chain: list[_Span], solution: Solution, a: int, z: int) -> None:
         marks = [chain[0].a, *(s.z for s in chain)]
         drop = marks[a].anchor.shown - marks[z].anchor.shown  # type: ignore[union-attr]
-        starts = [n.start_hi for s in chain[a:z] for n in s.nodes if n is not None]
         assumed = any(s.assumed for s in chain[a:z])
-        parks = []
-        for k in range(a, z):
-            for i, park in chain[k].parks.items():
-                park.value, park.run = solution.values[k][i], len(self._drops)
-                if assumed:
-                    park.flags.add("assumed_uncharged")
-                parks.append(park)
-        self._drops.append(drop)
-        if not starts:
-            return  # only a parking
-        run = _Run(drop, [], parks, [], [], [], min(starts), max(starts))
+        run = _Run(drop, [], [], [], [], [], {})
         for k in range(a, z):
             for i, (item, node) in enumerate(
                 zip(chain[k].items, chain[k].nodes, strict=True)
             ):
+                if (park := chain[k].parks.get(i)) is not None:
+                    park.value, park.run = solution.values[k][i], len(self._runs)
+                    if assumed:
+                        park.flags.add("assumed_uncharged")
+                    run.parks.append(park)
+                    run.rests[len(run.nodes)] = park
                 run.nodes.append(node)
                 run.limits.append((item.lo, item.hi))
                 run.spans.append(k - a)
@@ -1566,7 +1567,7 @@ class Vehicle:
 
     def period(self, start: float, end: float, has_evidence: bool) -> PeriodEnergy:
         """The sums of [start, end) in µs UTC."""
-        mine = [n for n in self._trips if start <= n.start_hi < end]
+        mine = self._moved(start, end)
         trips = [n for n in mine if n.kind == TRIP]
         qualified = [n for n in trips if n.value is not None]
         km = sum(n.km for n in qualified)
@@ -1576,9 +1577,8 @@ class Vehicle:
             self._estimates.get(n.row.segment_id) for n in trips if n.value is None
         ]
         if qualified:
-            lo, hi = self._sum_range(start, end)
-            drop = sum(self._runs[r].drop for r in {n.run for n in qualified})
-            if drop >= self._p.point_min_drop - EPS:
+            lo, hi = self._outer(qualified)
+            if self._falls(n.run for n in qualified):
                 value = self._point * sum(n.value for n in qualified)
             else:
                 reason = "below_resolution"
@@ -1586,8 +1586,7 @@ class Vehicle:
         elif not mine and has_evidence:
             value = lo = hi = 0.0
         elif trips:
-            reasons = {n.reason for n in trips}
-            reason = next((r for r in REASONS if r in reasons), None)
+            reason = _first_reason(trips)
         use = Quantity()
         if value is not None and km >= self._p.period_min_distance - EPS:
             use = Quantity(*(None if x is None else 100 * x / km
@@ -1623,30 +1622,19 @@ class Vehicle:
         value = lo = hi = hours = known = 0.0
         flags: set[str] = set()
         runs: set[int | None] = set()
-        for park in self._parks:
+        for park in self._resting(start, end):
             a, b = max(park.start, start), min(park.end, end)
-            if a >= b and not start <= park.start < end:
-                continue
             hours += _hours(a, b)
             if park.value is None or park.range is None:
                 continue
             runs.add(park.run)
             known += _hours(a, b)
             flags |= park.flags
-            if (a, b) == (park.start, park.end):
-                value += park.value
-                lo += park.range[0]
-                hi += park.range[1]
-                continue
-            # 34.2: a part of it; all or nothing can lie in the other parts.
-            value += park.value * self._builder.share(park, a, b)
-            lo += min(park.range[0], 0.0)
-            limit = self._builder.standing(a, b, _clipped(park.watch, a, b))
-            hi += min(max(park.range[1], 0.0), INF if park.open else limit)
+            part = self._rest(park, start, end)
+            value, lo, hi = value + part[0], lo + part[1], hi + part[2]
         total = Quantity()
         if runs:
-            drop = sum(self._drops[r] for r in runs if r is not None)
-            shown = drop >= self._p.point_min_drop - EPS
+            shown = self._falls(runs)
             total = Quantity(
                 self._kwh(value) if shown else None, self._kwh(lo), self._kwh(hi)
             )
@@ -1656,7 +1644,7 @@ class Vehicle:
         self, start: float, end: float, has_evidence: bool
     ) -> tuple[Quantity, Range | None, int, tuple[str, ...]]:
         """ENE-30.4 and 30.7, and the assigned wallbox energy."""
-        charges = [n for n in self._charges if start <= n.start_hi < end]
+        charges = [self._charges[i] for i in self._charge_times.within(start, end)]
         public = sum(counts and start <= c.start_hi < end for c, counts in self._public)
         valued = [n for n in charges if n.value is not None]
         flags = _flags({f for n in valued for f in n.flags if f in _SUM_FLAGS})
@@ -1678,25 +1666,169 @@ class Vehicle:
                 total = Quantity(0.0, 0.0, 0.0)
         return total, wallbox, len(charges) + public - len(valued), flags
 
-    def _sum_range(self, start: float, end: float) -> Range:
-        """ENE-30.3: each unbroken series of trips from its outer anchors."""
+    # -- parts of a period ---------------------------------------------------
+    def _moved(self, start: float, end: float) -> list[_Node]:
+        """The trips and unexplained segments of a period (F-28)."""
+        return [self._trips[i] for i in self._trip_times.within(start, end)]
+
+    def _resting(self, start: float, end: float) -> list[_Park]:
+        """The parkings that touch a period (ENE-34.2)."""
+        return [self._parks[i] for i in self._park_times.within(start, end)]
+
+    def _falls(self, runs: Iterable[int | None]) -> bool:
+        """Whether the display falls enough over these runs (ENE-30.8)."""
+        drop = sum(self._runs[r].drop for r in set(runs) if r is not None)
+        return drop >= self._p.point_min_drop - EPS
+
+    def _rest(
+        self, park: _Park, start: float, end: float
+    ) -> tuple[float, float, float]:
+        """Value and range in points of a parking in [start, end) (34.2, 34.3)."""
+        assert park.value is not None and park.range is not None
+        a, b = max(park.start, start), min(park.end, end)
+        lo, hi = park.range
+        if (a, b) == (park.start, park.end):
+            return park.value, lo, hi
+        # A part of it; all or nothing can lie in the other parts.
+        limit = self._builder.standing(a, b, _clipped(park.watch, a, b))
+        return (
+            park.value * self._builder.share(park, a, b),
+            min(lo, 0.0),
+            min(max(hi, 0.0), INF if park.open else limit),
+        )
+
+    def _outer(self, trips: Sequence[_Node]) -> Range:
+        """ENE-30.3 in kWh: each unbroken series of them from its outer anchors."""
+        mine = {id(n) for n in trips}
         lo = hi = 0.0
-        for run in self._runs:
-            if run.last < start or run.first >= end:
-                continue
-            series: list[int] = []
-            for i, n in enumerate(run.nodes):
-                if n is None or n.kind != TRIP:
-                    continue
-                if start <= n.start_hi < end:
-                    series.append(i)
-                elif series:
-                    a, b = _series(run, series)
-                    lo, hi, series = lo + a, hi + b, []
-            if series:
-                a, b = _series(run, series)
-                lo, hi = lo + a, hi + b
+        for r in sorted({n.run for n in trips if n.run is not None}):
+            run = self._runs[r]
+            a, b = _all_series(
+                run,
+                [
+                    None if n is None or n.kind != TRIP else id(n) in mine
+                    for n in run.nodes
+                ],
+            )
+            lo, hi = lo + a, hi + b
         return lo * self._point, hi * self._point
+
+    def _chosen(
+        self, value: float, lo: float, hi: float, km: float, runs: Iterable[int | None]
+    ) -> tuple[Quantity, Quantity, str | None]:
+        """Energy in kWh and consumption, or why they are not shown."""
+        if not self._falls(runs):
+            return Quantity(None, lo, hi), Quantity(), "below_resolution"
+        if km < self._p.period_min_distance - EPS:
+            return Quantity(value, lo, hi), Quantity(), None
+        return (
+            Quantity(value, lo, hi),
+            Quantity(*(100 * x / km for x in (value, lo, hi))),
+            None,
+        )
+
+    def used(self, start: float, end: float) -> Part:
+        """All energy taken from the battery in [start, end) (STA-08)."""
+        mine = self._moved(start, end)
+        nodes = [n for n in mine if n.value is not None]
+        parks = [p for p in self._resting(start, end)
+                 if p.value is not None and p.range is not None]  # fmt: skip
+        km = sum(n.km for n in nodes)
+        flags = {f for x in (*nodes, *parks) for f in x.flags if f in _SUM_FLAGS}
+        energy = use = Quantity()
+        reason = _first_reason(mine)
+        if nodes or parks:
+            whole = {id(x) for x in nodes}
+            value = sum(n.value for n in nodes)  # type: ignore[misc]
+            lo = hi = 0.0
+            for park in parks:
+                part = self._rest(park, start, end)
+                value += part[0]
+                if start <= park.start and park.end <= end:
+                    whole.add(id(park))
+                else:
+                    lo, hi = lo + part[1], hi + part[2]
+            runs = {x.run for x in (*nodes, *parks) if x.run is not None}
+            for r in sorted(runs):
+                run = self._runs[r]
+                items = [run.rests.get(i, n) for i, n in enumerate(run.nodes)]
+                a, b = _all_series(
+                    run, [None if x is None else id(x) in whole for x in items]
+                )
+                lo, hi = lo + a, hi + b
+            energy, use, reason = self._chosen(
+                *(x * self._point for x in (value, lo, hi)), km, runs
+            )
+        return Part(energy, use, km, sum(n.km for n in mine), reason, _flags(flags))
+
+    def selected(
+        self, start: float, end: float, segments: Container[int], has_evidence: bool
+    ) -> Part:
+        """The driving energy of chosen trips by `segment_id` (STA-11.5)."""
+        mine = [n for n in self._moved(start, end) if n.row.segment_id in segments]
+        trips = [n for n in mine if n.kind == TRIP and n.value is not None]
+        km = sum(n.km for n in trips)
+        energy = use = Quantity()
+        reason = _first_reason(n for n in mine if n.kind == TRIP)
+        if trips:
+            value = self._point * sum(n.value for n in trips)  # type: ignore[misc]
+            energy, use, reason = self._chosen(
+                value, *self._outer(trips), km, {n.run for n in trips}
+            )
+        elif not mine and has_evidence:
+            energy = Quantity(0.0, 0.0, 0.0)
+        flags = {f for n in trips for f in n.flags if f in _SUM_FLAGS}
+        return Part(energy, use, km, sum(n.km for n in mine), reason, _flags(flags))
+
+    def doubts(self, start: float, end: float) -> Doubts:
+        """What rests on an assumption about charging (STA-07.5)."""
+        mine = self._moved(start, end)
+        assumed = sum(n.km for n in mine if "assumed_uncharged" in n.flags)
+
+        def touches(gaps: Iterable[tuple[int, int]]) -> bool:
+            return any(a < end and b > start for a, b in gaps)
+
+        return Doubts(assumed, touches(self._gaps), touches(self._builder.assumed))
+
+
+class _Times:
+    """Which items lie in a period or touch it, without going through all."""
+
+    def __init__(self, times: Iterable[tuple[int, int]]) -> None:
+        ordered = sorted((a, b, i) for i, (a, b) in enumerate(times))
+        self._items = ordered
+        self._starts = [a for a, _, _ in ordered]
+        # The latest end so far: before the first that is late enough all have ended.
+        self._ends = list(accumulate((b for _, b, _ in ordered), max))
+
+    def within(self, start: float, end: float) -> list[int]:
+        """The indexes of the items in [start, end), in their first order."""
+        first = bisect_left(self._ends, start)
+        last = bisect_left(self._starts, end)
+        return sorted(
+            i for a, b, i in self._items[first:last] if b > start or a >= start
+        )
+
+
+def _first_reason(nodes: Iterable[_Node]) -> str | None:
+    reasons = {n.reason for n in nodes}
+    return next((r for r in REASONS if r in reasons), None)
+
+
+def _all_series(run: _Run, chosen: Sequence[bool | None]) -> Band:
+    """The sum over the unbroken series of the chosen items of a run (ENE-30.3).
+
+    An item that is not chosen ends a series, one with None does not.
+    """
+    lo = hi = 0.0
+    series: list[int] = []
+    for i, mine in enumerate((*chosen, False)):
+        if mine:
+            series.append(i)
+        elif mine is False and series:
+            a, b = _series(run, series)
+            lo, hi, series = lo + a, hi + b, []
+    return lo, hi
 
 
 def _series(run: _Run, series: Sequence[int]) -> Band:
@@ -1710,7 +1842,7 @@ def _series(run: _Run, series: Sequence[int]) -> Band:
     left, right = run.reach[first][0], run.reach[last + 1][1]
     lo = left[0] - right[1] - sum(h for _, h in others)
     hi = left[1] - right[0] - sum(x for x, _ in others)
-    ranges = [run.nodes[i].range for i in series]  # type: ignore[union-attr]
+    ranges = [run.rests.get(i, run.nodes[i]).range for i in series]
     return max(lo, sum(r[0] for r in ranges)), min(hi, sum(r[1] for r in ranges))
 
 
