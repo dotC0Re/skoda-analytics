@@ -35,6 +35,7 @@ minor version count as tested (D-26).
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.5.0 | As 0.4.3 for the places P and N, and T-STA-01 to T-STA-03 and T-STA-05 to T-STA-07 of `spec-0.5.md` passed, with a rule test and a fault sample of the new modules without open faults (T-QAS-04); B not repeated, because the page is unchanged; T-STA-08 (R) open |
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.5.1 | As 0.5.0, and T-LOG-30 to T-LOG-32 and T-STA-04 of `spec-0.5.x.md` passed (P, N and B), with a rule test, a fault sample of `spans` without open faults and faults put into the page; T-STA-09 (R) open |
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.5.2 | As 0.5.1; corrections of limits, wallbox sessions and texts; all tests of the places P, N and B repeated, with a fault sample of `charging` and `balance` without open faults; checked on a copy of a backup; T-STA-08 and T-STA-09 (R) open |
+| 2026.12.3 | 3.14.10 | 3.46.1 | 0.5.4 | Corrections of a full code review, rebuild in parts, smaller modules; all tests of the places P, N and B repeated, with fault samples of the changed modules without open faults; the same rows as 0.5.2 on a copy of a backup; reviewed independently, its findings corrected; update from 0.3.3 tested with synthetic data; T-STA-08 and T-STA-09 (R) open |
 
 ## Test helpers (QAS-01, D-21)
 
