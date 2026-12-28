@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Version** | 0.3 (draft, not approved; reviewed twice by an independent reviewer, section 10) |
+| **Version** | 1.0 (approved by the owner on 2026-12-28 with F-75 to F-82 as recommended; reviewed twice by an independent reviewer, section 10) |
 | **Date** | 2026-12-28 |
 | **Refines** | Stage I of `roadmap.md`: STA-01 to STA-05, the statistics per driver left open by D-79, T-STA-01 to T-STA-03 and T-ANA-03 of `specification.md` 3.3 |
 | **Release** | 0.5.0: two read commands. No new schema, no new sensors, no change of the page; the views are stage J |
-| **Status** | Not binding before the owner's approval. Earlier stage specifications stay in force; this document adds to them and replaces only what section 9 lists. |
+| **Status** | Binding for 0.5.0. Earlier stage specifications stay in force; this document adds to them and replaces only what section 9 lists. |
 
 The overview shows one week, month or year and the one before. This stage adds
 what it cannot answer: is this year different from the last one, what is usual
@@ -58,7 +58,7 @@ decide, as in `spec-0.3.md`.
 
 ## 2 Owner decisions
 
-Open; the recommendation is what this draft contains.
+Decided on 2026-12-28, each as recommended.
 
 | ID | Question | Recommendation | Affects |
 |---|---|---|---|
@@ -243,7 +243,7 @@ and just above.
 
 ## 7 Order of work
 
-1. Correct ENE-23.4 in the evaluation (section 10): the first SoC during a charge is looked for from the vehicle's own upper start bound on, if that is later than the bound narrowed by the wallbox. New version of the evaluation, case added to T-ENE-01.
+1. Done, released as 0.4.3: correct ENE-23.4 in the evaluation (section 10): the first SoC during a charge is looked for from the vehicle's own upper start bound on, if that is later than the bound narrowed by the wallbox. New version of the evaluation, case added to T-ENE-01.
 2. `test_rules.py` for this document; periods, parts, counterparts and cuts in `periods.py` (T-STA-03).
 3. `used` in `balance.py`, and sums for a selection of trips (T-STA-06, energy part of T-STA-07). Runs that consist only of a parking are kept for it.
 4. Pure module `comparison.py`: figures, reasons, means, differences (T-STA-01, T-STA-02).

@@ -17,7 +17,7 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed; 0.2.0 released and running on R since 2026-12-26 |
 | 0.2.x frontend | Read API and panel for trips, charging and data quality | Stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) independently reviewed and approved on 2026-12-26; 0.2.1 and 0.2.2 (corrections) released on 2026-12-26, open: update and T-LOG-04 on R |
 | 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Stages C to F of the plan below: 0.3.0 (energy balance) released on 2026-12-26, 0.3.1 (energy views), 0.3.2 (learned consumption) and 0.3.3 (area "Vehicle") on 2026-12-27; 0.3.3 runs on R, energy and learned model are checked there; open: all areas on a computer and a phone (read part of T-LOG-04); along [`spec-0.3.md`](spec-0.3.md) (1.1; 1.0 reviewed by two independent reviewers and approved by the owner on 2026-12-26, F-37 to F-44) and [`spec-0.3.x.md`](spec-0.3.x.md); stage E along [`spec-0.3-model.md`](spec-0.3-model.md), approved on 2026-12-27 (F-48 to F-52) |
-| 0.4 | Logbook and corrections (chapter 17), then its frontend | Stage G of the plan below built in place P along [`spec-0.4.md`](spec-0.4.md), approved on 2026-12-27 (F-57 to F-67); 0.4.0 released on 2026-12-27; open: update and T-LOG-25 on R. Stage H built along [`spec-0.4.x.md`](spec-0.4.x.md), approved on 2026-12-27 (F-68 to F-74); 0.4.1 and 0.4.2 (texts) released on the same day; open: T-LOG-04 (write part) on R |
+| 0.4 | Logbook and corrections (chapter 17), then its frontend | Stage G of the plan below built in place P along [`spec-0.4.md`](spec-0.4.md), approved on 2026-12-27 (F-57 to F-67); 0.4.0 released on 2026-12-27; open: update and T-LOG-25 on R. Stage H built along [`spec-0.4.x.md`](spec-0.4.x.md), approved on 2026-12-27 (F-68 to F-74); 0.4.1 and 0.4.2 (texts) released on the same day, 0.4.3 (correction) on 2026-12-28; open: T-LOG-04 (write part) on R |
 | 0.5 | Statistics (chapter 18), then its frontend | Later |
 | Optional | Driver assignment (chapter 19), then its frontend | Optional |
 | 1.0 | Business criteria, unattended own operation (T-GRD-01) | Later |
@@ -290,12 +290,27 @@ the owner's request of 2026-12-27. Keys, unique IDs and existing entity IDs stay
 only new installations get entity IDs from the new names. Released as 0.4.2 on
 2026-12-27.
 
+Correction (0.4.3, 2026-12-28): if the wallbox started less than a second after a
+poll at which the vehicle was not yet charging, the value of that poll was taken
+as the first SoC during the charge (against ENE-23.4), and the lower bound of the
+charging start was too high. That poll now gives the last SoC before the charge.
+The version of the evaluation rises to 5, so the first start evaluates everything
+again.
+
+Open, found in the same check with simulated weeks and older than 0.4.3: in about
+1.5 % of the weeks one value lies slightly outside its range. The causes are rare
+coincidences: a late change of the displayed SoC or climate control within the
+departure window, a charge of a few minutes right after climate control, climate
+control hidden by an outage below PAR-59, and a charge of a few minutes inside a
+trip. To be examined before the release of 0.5.0, because the statistics sum
+these values.
+
 ### I Statistics, backend (0.5.0)
 
 Implementation specification: [`docs/spec-0.5.md`](spec-0.5.md), draft of
-2026-12-28, reviewed twice independently; waits for the owner's approval of F-75
-to F-82. Its first step corrects a small fault against ENE-23.4 that the review
-found in the released evaluation.
+2026-12-28, reviewed twice independently and approved by the owner on the same
+day with F-75 to F-82 as recommended. Its first step, the correction of a fault
+against ENE-23.4 in the released evaluation, went out as 0.4.3.
 
 1. Filters and periods with time zone, DST, ISO weeks, seasons and partial
    periods (STA-01).
