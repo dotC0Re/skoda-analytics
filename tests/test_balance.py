@@ -2748,6 +2748,13 @@ def test_ends_of_a_parking_and_of_a_period() -> None:
     lo, hi = (x * P for x in park.range)
     whole = v.used(park.start, park.end).energy
     assert (whole.lo, whole.hi) == (near(lo, 1e-9), near(hi, 1e-9))
+    # Up to its very ends one series with the trip beside it.
+    for a, b, trip in (
+        (park.start, EVER, v.trips[2]),
+        (us(0), park.end, v.trips[1]),
+    ):
+        both = v.used(a, b).energy
+        assert both.hi - both.lo < trip.hi - trip.lo + hi - lo - 0.1
     # A part of it: the bounds of 34.3, and those of a whole trip beside it.
     possible = 0.02 * (DAY - 61) / 60
     for a, b in ((park.start + MINUTE, park.end), (park.start, park.end - MINUTE)):

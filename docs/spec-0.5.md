@@ -220,8 +220,9 @@ sensors and all other commands do not depend on them.
 | PAR-112 | `years_back` | 10 years | Limits the size of an answer |
 | PAR-113 | `length_limits` | 10 and 50 km | Assumption: errand, regular trip, journey |
 
-Before the release PAR-108 to PAR-110 are checked on a copy of a backup
-(STA-05); findings enter this document only as aggregated statements.
+PAR-108 to PAR-110 were checked on a copy of a backup on 2026-12-28 (STA-05):
+they exclude no week of the own recording, and in imported history mainly weeks
+in which a good part of the distance has no energy. The values stay.
 
 ## 6 Tests
 

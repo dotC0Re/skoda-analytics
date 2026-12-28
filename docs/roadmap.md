@@ -18,7 +18,7 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.2.x frontend | Read API and panel for trips, charging and data quality | Stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) independently reviewed and approved on 2026-12-26; 0.2.1 and 0.2.2 (corrections) released on 2026-12-26, open: update and T-LOG-04 on R |
 | 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Stages C to F of the plan below: 0.3.0 (energy balance) released on 2026-12-26, 0.3.1 (energy views), 0.3.2 (learned consumption) and 0.3.3 (area "Vehicle") on 2026-12-27; 0.3.3 runs on R, energy and learned model are checked there; open: all areas on a computer and a phone (read part of T-LOG-04); along [`spec-0.3.md`](spec-0.3.md) (1.1; 1.0 reviewed by two independent reviewers and approved by the owner on 2026-12-26, F-37 to F-44) and [`spec-0.3.x.md`](spec-0.3.x.md); stage E along [`spec-0.3-model.md`](spec-0.3-model.md), approved on 2026-12-27 (F-48 to F-52) |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Stage G of the plan below built in place P along [`spec-0.4.md`](spec-0.4.md), approved on 2026-12-27 (F-57 to F-67); 0.4.0 released on 2026-12-27; open: update and T-LOG-25 on R. Stage H built along [`spec-0.4.x.md`](spec-0.4.x.md), approved on 2026-12-27 (F-68 to F-74); 0.4.1 and 0.4.2 (texts) released on the same day, 0.4.3 (correction) on 2026-12-28; open: T-LOG-04 (write part) on R |
-| 0.5 | Statistics (chapter 18), then its frontend | Later |
+| 0.5 | Statistics (chapter 18), then its frontend | Stage I built in place P along [`spec-0.5.md`](spec-0.5.md), approved on 2026-12-28 (F-75 to F-82); release of 0.5.0 open |
 | Optional | Driver assignment (chapter 19), then its frontend | Optional |
 | 1.0 | Business criteria, unattended own operation (T-GRD-01) | Later |
 
@@ -302,8 +302,13 @@ Open, found in the same check with simulated weeks and older than 0.4.3: in abou
 coincidences: a late change of the displayed SoC or climate control within the
 departure window, a charge of a few minutes right after climate control, climate
 control hidden by an outage below PAR-59, and a charge of a few minutes inside a
-trip. To be examined before the release of 0.5.0, because the statistics sum
-these values.
+trip.
+
+Examined on 2026-12-28 for 0.5.0, because the statistics sum these values: with
+simulated vehicles over two months the sums of weeks, months, random periods and
+drivers contained the true energy in every case, and none of more than 300
+certain differences between years had the wrong sign. The deviations of single
+values disappear in the ranges of the sums; nothing is changed.
 
 ### I Statistics, backend (0.5.0)
 
@@ -320,6 +325,17 @@ against ENE-23.4 in the released evaluation, went out as 0.4.3.
    STA-05).
 4. Read API for stage J; suitability thresholds from own operation before
    the release.
+
+Built in place P on 2026-12-28: `spans.py` (calendar), `used`, `selected` and
+`doubts` in `balance.py`, `comparison.py` (figures and comparison),
+`statistics.py` (the two commands). With ten years of three trips a day the job
+in the writer thread stays below a third of PAR-51 and an answer below 0.3 s.
+On a copy of a backup PAR-108 to PAR-110 exclude no week of the own recording;
+in the older history imported from Home Assistant, where the battery level has
+gaps, they leave out a part of the weeks, as intended. Simulated vehicles that
+often leave within minutes after charging have energy for only two thirds of
+their distance, so that their months cannot be compared: a trip right after a
+charge cannot be separated from it (ENE-26.5).
 
 ## First installation on R
 
