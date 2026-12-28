@@ -17,6 +17,7 @@ from .charging import ChargingParams
 from .corrections import Target, root
 from .entries import read_entries
 from .periods import split_period
+from .published import CHARGE_FIRST, CHARGE_LAST, SESSION_LAST
 
 if TYPE_CHECKING:
     from .corrections import Command, Logbook, Row
@@ -64,16 +65,15 @@ def read_items(db: Database, vehicle: str, role: str) -> list[dict[str, Any]]:
     """Charges of a vehicle or all wallbox sessions, with their widest times."""
     if role == "charge":
         rows = db.conn.execute(
-            "SELECT charge_id, evidence_key, state, kind,"
-            " coalesce(start_lo, start_hi, end_lo, end_hi),"
-            " coalesce(end_hi, end_lo, start_hi, start_lo)"
+            f"SELECT charge_id, evidence_key, state, kind, {CHARGE_FIRST},"
+            f" {CHARGE_LAST}"
             " FROM charging_segment WHERE vehicle_id = ?",
             (vehicle,),
         )
     else:
         rows = db.conn.execute(
             "SELECT session_id, evidence_key, state, NULL, start_lo,"
-            " coalesce(end_hi, end_lo, start_hi) FROM wallbox_session"
+            f" {SESSION_LAST} FROM wallbox_session"
         )
     return [
         {

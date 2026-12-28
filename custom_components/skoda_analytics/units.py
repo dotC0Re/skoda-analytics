@@ -16,10 +16,6 @@ DAY: Final = 24 * HOUR
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _KM: Final = {"km": 1.0, "mi": 1.609344}
 
-# Begin of a charge: decides the day it belongs to (LOG-05) and which runs keep
-# it (ANA-05); SQL over `charging_segment`.
-CHARGE_BEGIN: Final = "coalesce(start_hi, start_lo, end_lo, end_hi)"
-
 
 def to_us(at: datetime) -> int:
     """The time of an aware `datetime`, exact."""

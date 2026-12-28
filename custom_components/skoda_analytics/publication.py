@@ -22,7 +22,8 @@ from . import charging, energy_evidence, evaluation, segments, validation
 from .db import Database, now_us
 from .evaluation import SOC_PROVISIONAL, Outcome, Scope
 from .evidence import InputState, RoleBinding, read_bindings, read_input_state
-from .units import CHARGE_BEGIN, canonical
+from .published import CHARGE_BEGIN, FINDING_BEGIN, SEGMENT_BEGIN, SESSION_BEGIN
+from .units import canonical
 
 # Flags of `segments.py` (the others are added by the evaluation).
 _RAW_FLAGS: Final = segments.COVERAGE_GAP | segments.RECONSTRUCTED
@@ -76,34 +77,30 @@ _TABLES: Final = (
     "segment", "segment_link", "wallbox_session", "charging_segment", "finding",
 )  # fmt: skip
 _SPIKE_REACH: Final = evaluation.WINDOW_MARGIN + charging.ChargingParams().soc_spike_max
-# Begin of a row: settled rows start before the cutoff, all others after it.
-_SEGMENT_BEGIN: Final = "start_hi"
-_SESSION_BEGIN: Final = "start_hi"
-_FINDING_BEGIN: Final = "coalesce(at_lo, at_hi)"
-# Rows that may not be kept: not settled, or begun but not ended before the
+# Rows that may not be kept: settled rows begin before the cutoff, all others
+# after it. So: not settled, or begun but not ended before the
 # cutoff. Only the begin matters: a lower bound before it comes from the last
 # state before the window, which a bounded run reads (`evidence.py`).
 _SCOPE_QUERIES: Final = (
-    f"SELECT min({_SEGMENT_BEGIN}) FROM segment WHERE {_SEGMENT_BEGIN} < :c"
+    f"SELECT min({SEGMENT_BEGIN}) FROM segment WHERE {SEGMENT_BEGIN} < :c"
     " AND (state NOT IN ('consolidated','revised') OR flags & 32"
     " OR end_hi IS NULL OR end_hi >= :c)",
     f"SELECT min({CHARGE_BEGIN}) FROM charging_segment WHERE {CHARGE_BEGIN} < :c"
     " AND (state NOT IN ('consolidated','revised')"
     " OR coalesce(end_hi, end_lo) IS NULL OR coalesce(end_hi, end_lo) >= :c)",
-    f"SELECT min({_SESSION_BEGIN}) FROM wallbox_session WHERE {_SESSION_BEGIN} < :c"
+    f"SELECT min({SESSION_BEGIN}) FROM wallbox_session WHERE {SESSION_BEGIN} < :c"
     " AND (state NOT IN ('consolidated','revised') OR end_hi IS NULL"
     " OR end_hi >= :c)",
     # A spike is never resolved; it matters while the window can cut it off from
     # the values beside it.
-    f"SELECT min({_FINDING_BEGIN}) FROM finding WHERE state = 'quarantined'"
-    f" AND {_FINDING_BEGIN} < :c"
-    f" AND (kind != 'soc_spike' OR {_FINDING_BEGIN} >= :c - {_SPIKE_REACH})",
+    f"SELECT min({FINDING_BEGIN}) FROM finding WHERE state = 'quarantined'"
+    f" AND {FINDING_BEGIN} < :c"
+    f" AND (kind != 'soc_spike' OR {FINDING_BEGIN} >= :c - {_SPIKE_REACH})",
     # A charging segment and its wallbox session are kept or replaced together.
-    "SELECT min(min(coalesce(c.start_hi, c.start_lo, c.end_lo, c.end_hi),"
-    " s.start_hi)) FROM charging_segment c JOIN wallbox_session s"
-    " ON s.session_id = c.session_id WHERE"
-    " (coalesce(c.start_hi, c.start_lo, c.end_lo, c.end_hi) < :c)"
-    " != (s.start_hi < :c)",
+    "SELECT min(min(charge, session)) FROM"
+    f" (SELECT session_id, {CHARGE_BEGIN} AS charge FROM charging_segment) JOIN"
+    f" (SELECT session_id, {SESSION_BEGIN} AS session FROM wallbox_session)"
+    " USING (session_id) WHERE (charge < :c) != (session < :c)",
 )
 
 
@@ -354,17 +351,17 @@ def _store(
     cutoff = found.cutoff
     for table, begin in (
         ("segment_link", None),
-        ("finding", _FINDING_BEGIN),
+        ("finding", FINDING_BEGIN),
         ("charging_segment", CHARGE_BEGIN),
-        ("wallbox_session", _SESSION_BEGIN),
-        ("segment", _SEGMENT_BEGIN),
+        ("wallbox_session", SESSION_BEGIN),
+        ("segment", SEGMENT_BEGIN),
     ):
         if cutoff is None:
             db.conn.execute(f"DELETE FROM {table}")  # noqa: S608 - constants
         elif begin is None:
             db.conn.execute(
                 "DELETE FROM segment_link WHERE segment_id IN"
-                f" (SELECT segment_id FROM segment WHERE {_SEGMENT_BEGIN} >= ?)",
+                f" (SELECT segment_id FROM segment WHERE {SEGMENT_BEGIN} >= ?)",
                 (cutoff,),
             )
         else:
@@ -509,7 +506,7 @@ _REVISIONS: Final = (  # table, key, content, begin
         ("vehicle_id", "unit", "chain", "odo_start"),
         f"class, odo_end, start_lo, start_hi, end_lo, end_hi,"
         f" flags & ~{SOC_PROVISIONAL}",
-        _SEGMENT_BEGIN,
+        SEGMENT_BEGIN,
     ),
     (
         "charging_segment",
@@ -521,7 +518,7 @@ _REVISIONS: Final = (  # table, key, content, begin
         "wallbox_session",
         ("evidence_key",),
         "start_lo, start_hi, end_lo, end_hi, link",
-        _SESSION_BEGIN,
+        SESSION_BEGIN,
     ),
 )
 

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from .corrections import Command, Item, Logbook, Segment, Target, build
 from .energy_model import EnergyEntries, VehicleEntries
+from .published import CHARGE_FIRST, CHARGE_LAST, SESSION_LAST
 
 if TYPE_CHECKING:
     from .db import Database
@@ -71,13 +72,13 @@ def read_published(db: Database, vehicle: str) -> Published:
         (vehicle,),
     )
     charges = db.conn.execute(
-        "SELECT charge_id, evidence_key, coalesce(start_lo, start_hi, end_lo, end_hi),"
-        " coalesce(end_hi, end_lo, start_hi, start_lo), kind = 'imported_public'"
+        f"SELECT charge_id, evidence_key, {CHARGE_FIRST}, {CHARGE_LAST},"
+        " kind = 'imported_public'"
         " FROM charging_segment WHERE vehicle_id = ?",
         (vehicle,),
     )
     sessions = db.conn.execute(
-        "SELECT session_id, evidence_key, start_lo, coalesce(end_hi, end_lo, start_hi)"
+        f"SELECT session_id, evidence_key, start_lo, {SESSION_LAST}"
         " FROM wallbox_session"
     )
     return Published(

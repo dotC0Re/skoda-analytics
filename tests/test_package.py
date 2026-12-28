@@ -247,3 +247,16 @@ def test_texts_of_the_page() -> None:
     assert {name: set(page[name]) for name in values} == values
     assert values["state"] == _database_values("charging_segment", "state")
     assert values["error"] - {"unauthorized", "unknown"} <= set(api.ERRORS)
+
+
+def test_times_of_the_rows_stand_in_one_place() -> None:
+    """ANA-05, LOG-05: which day a published row belongs to and which runs keep
+    it follow from one expression; no other module writes its own."""
+    own = {
+        path.name
+        for path in PACKAGE.glob("*.py")
+        if re.search(
+            r"coalesce\((c\.)?start_|coalesce\(end_lo", path.read_text("utf-8")
+        )
+    }
+    assert own == {"published.py"}

@@ -33,6 +33,7 @@ from .comparison import (
     Trip,
 )
 from .evidence import mileage_evidence, mileage_range
+from .published import CHARGE_BEGIN, SEGMENT_END
 from .segments import UNALLOCATED
 from .units import rounded
 
@@ -115,7 +116,7 @@ def read(db: Database, ctx: Context, ask: Ask) -> Data:
         newest = min(newest, views.read_horizon(db))
     for row in db.conn.execute(
         "SELECT unit, segment_id, class, source, odo_end - odo_start, start_lo,"
-        " start_hi, end_lo, coalesce(end_lo, end_hi, start_hi) FROM segment"
+        f" start_hi, end_lo, {SEGMENT_END} FROM segment"
         " WHERE vehicle_id = ? ORDER BY start_hi, odo_start",
         (ask.vehicle,),
     ):
@@ -130,7 +131,7 @@ def read(db: Database, ctx: Context, ask: Ask) -> Data:
     charges = [
         Charge(*row)
         for row in db.conn.execute(
-            f"SELECT charge_id, site, {views.CHARGE_BEGIN} AS begin"
+            f"SELECT charge_id, site, {CHARGE_BEGIN} AS begin"
             " FROM charging_segment WHERE vehicle_id = ? AND begin IS NOT NULL"
             " ORDER BY begin",
             (ask.vehicle,),

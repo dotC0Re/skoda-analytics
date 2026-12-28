@@ -33,7 +33,8 @@ from .periods import (
     split_period,
 )
 from .publication import config_hash
-from .units import CHARGE_BEGIN, rounded, to_us
+from .published import CHARGE_BEGIN, CHARGE_END, SEGMENT_BEGIN, SEGMENT_END
+from .units import rounded, to_us
 
 if TYPE_CHECKING:
     from zoneinfo import ZoneInfo
@@ -68,8 +69,8 @@ CHARGE_MARKS: Final = {
 }
 
 # Begin (allocation) and end of an item, which decide its days (LOG-05).
-_TRIP_END: Final = "max(start_hi, coalesce(end_lo, end_hi, start_hi))"
-_CHARGE_END: Final = f"max({CHARGE_BEGIN}, coalesce(end_lo, end_hi, {CHARGE_BEGIN}))"
+_TRIP_UNTIL: Final = f"max({SEGMENT_BEGIN}, {SEGMENT_END})"
+_CHARGE_UNTIL: Final = f"max({CHARGE_BEGIN}, {CHARGE_END})"
 
 
 class ReadError(Exception):
@@ -214,7 +215,7 @@ def read_segments(
         "SELECT segment_id AS id, unit, chain, odo_start, odo_end, class, state,"
         " source, start_lo,"
         " start_hi, start_basis, end_lo, end_hi, end_basis, soc_start, soc_end,"
-        f" flags, {_TRIP_END} AS until FROM segment"
+        f" flags, {_TRIP_UNTIL} AS until FROM segment"
         f" WHERE vehicle_id = :vehicle AND {where} ORDER BY start_hi, odo_start",
         {"vehicle": vehicle, **args},
     )
@@ -237,7 +238,7 @@ def read_charge_rows(
         " start_lo, start_hi,"
         " start_basis, end_lo, end_hi, end_basis, soc_start, soc_end, soc_gain,"
         f" stop_count, peak_power_kw, flags, {CHARGE_BEGIN} AS begin,"
-        f" {_CHARGE_END} AS until FROM charging_segment"
+        f" {_CHARGE_UNTIL} AS until FROM charging_segment"
         f" WHERE vehicle_id = :vehicle AND {where} ORDER BY begin, evidence_key",
         {"vehicle": vehicle, **args},
     )
@@ -546,12 +547,12 @@ def read_strip(
         db,
         ctx,
         vehicle,
-        f"unit = :unit AND start_hi < :b AND {_TRIP_END} >= :a",
+        f"unit = :unit AND start_hi < :b AND {_TRIP_UNTIL} >= :a",
         unit=unit,
         **bounds,
     )
     return trips + read_charge_rows(
-        db, ctx, vehicle, f"{CHARGE_BEGIN} < :b AND {_CHARGE_END} >= :a", **bounds
+        db, ctx, vehicle, f"{CHARGE_BEGIN} < :b AND {_CHARGE_UNTIL} >= :a", **bounds
     )
 
 
