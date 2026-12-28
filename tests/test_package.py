@@ -20,6 +20,7 @@ from custom_components.skoda_analytics import (
     segments,
     spans,
     statistics,
+    units,
     views,
 )
 
@@ -110,6 +111,26 @@ def _database_values(table: str, column: str) -> set[str]:
     found = re.search(rf"\({column} IN \(([^)]*)\)", body)
     assert found, (table, column)
     return set(re.findall(r"'(\w+)'", found[1]))
+
+
+def test_constants_of_the_page() -> None:
+    """D-84: what the page repeats has the value of the program."""
+
+    def found(file: str, pattern: str) -> list[str]:
+        match = re.search(pattern, (PAGE / file).read_text(encoding="utf-8"), re.DOTALL)
+        assert match, (file, pattern)
+        return re.findall(r"[\w.]+", match[1])
+
+    years = found("forms.js", r"const YEARS = \{(.*?)\}")
+    assert years == ["first", str(min(api._YEARS)), "last", str(max(api._YEARS))]
+    limits = found("stats.js", r"const LIMITS = \[(.*?)\]")
+    assert [float(v) for v in limits] == list(comparison.LENGTH_LIMITS)
+    assert [float(v) for v in found("stats.js", r"const MILE = ([\d.]+)")] == [
+        units.km_per("mi")
+    ]
+    for name in ("REFUSALS", "WAITING"):
+        codes = found("panel.js", rf"const {name} = \[(.*?)\]")
+        assert codes and set(codes) <= set(api.ERRORS), name
 
 
 def test_refusals_of_the_page() -> None:

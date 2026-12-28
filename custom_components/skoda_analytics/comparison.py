@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 from .energy_model import Doubts, Part, PeriodEnergy, Quantity
 from .segments import CANDIDATE_TRIP, COMBINED_SEGMENT, MYSKODA, UNALLOCATED
 from .spans import FUTURE, RUNNING, Span, compared_end
+from .units import km_per
 
 if TYPE_CHECKING:
     from zoneinfo import ZoneInfo
@@ -52,7 +53,6 @@ _COVERAGE: Final = dict.fromkeys(_RATIOS, RATIO_COVERAGE) | dict.fromkeys(
 OPEN: Final = "open"  # the filter for rows that are `open` or `mixed`
 LENGTHS: Final = ("short", "middle", "long")  # below, between and from the limits
 COMBINED: Final = "combined"
-_KM: Final = {"km": 1.0, "mi": 1.609344}
 
 
 # ------------------------------------------------------------------- input
@@ -302,7 +302,7 @@ class Period:
 
     def assumed(self) -> float | None:
         """The share for which no charging in between is assumed (F-41)."""
-        km = self.total() * _KM[self.source.unit or "km"]
+        km = self.total() * km_per(self.source.unit)
         if not km or self.mixed or self.source.energy is None:
             return None
         return self.doubts.assumed_km / km
@@ -389,7 +389,7 @@ class Period:
         """ENE-30 for the period, or of the chosen trips alone (STA-11.5)."""
         if not self.select.kind:
             sums = self.sums
-            km = self.total() * _KM[self.source.unit or "km"]
+            km = self.total() * km_per(self.source.unit)
             return Part(
                 sums.driving, sums.consumption,
                 (sums.coverage or 0.0) * km, km, sums.reason, sums.flags,
@@ -399,7 +399,7 @@ class Period:
     def chosen(self, select: Selection) -> tuple[float, int, Part]:
         """Distance, number and driving energy of a driver or a length."""
         distance, number, whole = self._counted(select)
-        km = distance * _KM[self.source.unit or "km"]
+        km = distance * km_per(self.source.unit)
         if self.source.energy is None:
             return distance, number, Part(known=km, reason=self.source.energy_state)
         part = self.source.energy.selected(self.start, self.end, whole, self.seen)
@@ -425,7 +425,7 @@ def _of_part(part: Part, ratio: bool) -> Figure:
 
 def length(distance: float, unit: str | None) -> str:
     """The class of a trip by its distance (STA-11.1)."""
-    km = distance * _KM[unit or "km"]
+    km = distance * km_per(unit)
     return LENGTHS[sum(km >= limit - EPS for limit in LENGTH_LIMITS)]
 
 

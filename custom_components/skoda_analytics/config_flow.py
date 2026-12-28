@@ -50,6 +50,7 @@ from .history import SKIPPED, HistoryImportError, Plan, async_import, plan
 from .roles import TEMPERATURE_ROLE, WALLBOX_ROLES, Consent
 from .runtime import db_path
 from .trips import Analysis, ParsedFile, TripFileError, analyse, parse, store
+from .units import to_us
 
 _WALLBOX_DEVICE = "wallbox_device"
 _INCLUDE_WALLBOX = "include_wallbox"
@@ -366,8 +367,8 @@ class HubOptionsFlow(_ContextSteps, OptionsFlow):
                     self._plan = plan(
                         self.hass,
                         runtime.bindings,
-                        round(start.timestamp() * 1_000_000),
-                        round(end.timestamp() * 1_000_000),
+                        to_us(start),
+                        to_us(end),
                     )
                     return await self.async_step_import_history_preview()
         if user_input is None:

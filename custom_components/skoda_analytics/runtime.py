@@ -227,13 +227,13 @@ class Runtime:
         self.activated = True
         self.activated_mono = time.monotonic()
         self.monitor.async_update()
+        self.evaluator.async_pause()  # changes are followed, the first run waits
+        self.evaluator.async_start(self._evaluated_entities())
         try:
             await self.async_transaction(_close_imports)
         except Exception as err:  # noqa: BLE001 - tried again at the next start
             _LOGGER.warning("Closing old imports failed: %s", type(err).__name__)
-        if self.stopping:
-            return
-        self.evaluator.async_start(self._evaluated_entities())
+        self.evaluator.async_resume()
 
     def _evaluated_entities(self) -> list[str]:
         return [

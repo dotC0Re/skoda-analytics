@@ -34,8 +34,9 @@ from enum import IntEnum, IntFlag
 from itertools import pairwise
 from typing import Any, Final
 
-MINUTE_US: Final = 60_000_000
-HOUR_US: Final = 3_600_000_000
+from .units import HOUR as HOUR_US
+from .units import MINUTE as MINUTE_US
+
 POLL_CLUSTER_US: Final = 1_000_000
 _FAR_FUTURE: Final = 2**62
 

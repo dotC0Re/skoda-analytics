@@ -33,6 +33,7 @@ from .periods import (
     period_bounds,
     split_period,
 )
+from .units import CHARGE_BEGIN, rounded, to_us
 
 if TYPE_CHECKING:
     from zoneinfo import ZoneInfo
@@ -68,7 +69,6 @@ CHARGE_MARKS: Final = {
 
 # Begin (allocation) and end of an item, which decide its days (LOG-05).
 _TRIP_END: Final = "max(start_hi, coalesce(end_lo, end_hi, start_hi))"
-CHARGE_BEGIN: Final = "coalesce(start_hi, start_lo, end_lo, end_hi)"
 _CHARGE_END: Final = f"max({CHARGE_BEGIN}, coalesce(end_lo, end_hi, {CHARGE_BEGIN}))"
 
 
@@ -111,11 +111,7 @@ class Request:
     def bounds(self, tz: ZoneInfo) -> tuple[int, int]:
         """The period [start, end) that contains the requested day."""
         noon = datetime(self.day.year, self.day.month, self.day.day, 12, tzinfo=tz)
-        return period_bounds(self.granularity, _us(noon), tz)
-
-
-def _us(at: datetime) -> int:
-    return (at - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)
+        return period_bounds(self.granularity, to_us(noon), tz)
 
 
 def _date(at_us: int, tz: ZoneInfo) -> str:
@@ -301,17 +297,13 @@ def _values(
 
 def _quantities(value: PeriodValue) -> dict[str, Any]:
     return {
-        "known_distance": _round(value.known_distance),
-        "unexplained_distance": _round(value.unexplained_distance),
+        "known_distance": rounded(value.known_distance),
+        "unexplained_distance": rounded(value.unexplained_distance),
         "detected_sections": value.detected_sections,
-        "uncertain_distance": _round(value.uncertain_distance),
+        "uncertain_distance": rounded(value.uncertain_distance),
         "uncertain_sections": value.uncertain_sections,
-        "imported_distance": _round(value.imported_distance),
+        "imported_distance": rounded(value.imported_distance),
     }
-
-
-def _round(value: float | None) -> float | None:
-    return None if value is None else round(value, 3)
 
 
 # -------------------------------------------------------------------- energy
@@ -323,12 +315,12 @@ ENERGY_STATES: Final = (READY, CAPACITY_MISSING, UNAVAILABLE)
 
 
 def _quantity(q: Quantity) -> dict[str, float | None]:
-    return {"value": _round(q.value), "lo": _round(q.lo), "hi": _round(q.hi)}
+    return {"value": rounded(q.value), "lo": rounded(q.lo), "hi": rounded(q.hi)}
 
 
 def _range(r: Range | None) -> dict[str, float | None]:
     lo, hi = r or (None, None)
-    return {"lo": _round(lo), "hi": _round(hi)}
+    return {"lo": rounded(lo), "hi": rounded(hi)}
 
 
 def _sums(
@@ -344,11 +336,11 @@ def _sums(
         "charging": _quantity(e.charging),
         "consumption": _quantity(e.consumption),
         "standby": _quantity(e.standby),
-        "standby_coverage": _round(e.standby_coverage),
-        "estimated": _round(e.estimated),
-        "unexplained": _round(e.unexplained),
+        "standby_coverage": rounded(e.standby_coverage),
+        "estimated": rounded(e.estimated),
+        "unexplained": rounded(e.unexplained),
         "wallbox": _range(e.wallbox),
-        "coverage": _round(e.coverage),
+        "coverage": rounded(e.coverage),
         "charges_without_energy": e.charges_without_energy,
         "reason": e.reason,
         "flags": [f for f in FLAGS if f in flags],
@@ -362,15 +354,15 @@ def trip_energy(
     if e is None:
         return None
     return {
-        "value": _round(e.value),
-        "lo": _round(e.lo),
-        "hi": _round(e.hi),
-        "estimate": _round(e.estimate),
-        "consumption": _round(e.consumption),
+        "value": rounded(e.value),
+        "lo": rounded(e.lo),
+        "hi": rounded(e.hi),
+        "estimate": rounded(e.estimate),
+        "consumption": rounded(e.consumption),
         "method": e.method,
         "reason": e.reason,
         "flags": list(e.flags),
-        "expected": _round(e.expected),
+        "expected": rounded(e.expected),
     }
 
 
@@ -381,9 +373,9 @@ def charge_energy(
     if e is None:
         return None
     return {
-        "value": _round(e.value),
-        "lo": _round(e.lo),
-        "hi": _round(e.hi),
+        "value": rounded(e.value),
+        "lo": rounded(e.lo),
+        "hi": rounded(e.hi),
         "source": e.source,
         "receipt": e.receipt,
         "wallbox": _range(e.wallbox),
@@ -402,10 +394,10 @@ def quality_energy(
     """
     return {
         "unassigned": _range((hub.unassigned.lo, hub.unassigned.hi)) if hub else None,
-        "outside": _round(hub.outside) if hub else None,
+        "outside": rounded(hub.outside) if hub else None,
         "conflicts": vehicle.conflicts if vehicle else None,
         "source_conflicts": vehicle.source_conflicts if vehicle else None,
-        "assumed_share": _round(vehicle.assumed_share) if vehicle else None,
+        "assumed_share": rounded(vehicle.assumed_share) if vehicle else None,
     }
 
 
@@ -495,7 +487,7 @@ def read_overview(db: Database, ctx: Context, req: Request) -> dict[str, Any]:
             "energy": _sums(energy, previous, before),
         },
         "bars": [
-            {"date": _date(w[0], ctx.tz), "distance": _round(v.known_distance)}
+            {"date": _date(w[0], ctx.tz), "distance": rounded(v.known_distance)}
             for w, v in zip(bars, parts, strict=True)
         ],
         "charges": charges,
@@ -581,10 +573,10 @@ CHANGE_SHOWN: Final = 60 * 24 * 3_600_000_000  # PAR-97, µs
 
 def _coefficient(c: Coefficient, factor: int = 1) -> dict[str, Any]:
     return {
-        "value": _round(factor * c.value),
-        "lo": _round(factor * max(0.0, c.value - 2 * c.uncertainty)),
-        "hi": _round(factor * (c.value + 2 * c.uncertainty)),
-        "uncertainty": _round(factor * c.uncertainty),
+        "value": rounded(factor * c.value),
+        "lo": rounded(factor * max(0.0, c.value - 2 * c.uncertainty)),
+        "hi": rounded(factor * (c.value + 2 * c.uncertainty)),
+        "uncertainty": rounded(factor * c.uncertainty),
         "state": "learned" if c.learned else "uncertain",
     }
 
@@ -607,10 +599,10 @@ def _change(c: ConsumptionChange) -> dict[str, Any]:
         "direction": "more" if c.more else "less",
         "begin": c.begin,
         "detected": c.detected,
-        "size": _round(c.size),  # 0.1 is 10 % more
-        "size_lo": _round(lo),
-        "size_hi": _round(hi),
-        "uncertainty": _round(c.uncertainty),
+        "size": rounded(c.size),  # 0.1 is 10 % more
+        "size_lo": rounded(lo),
+        "size_hi": rounded(hi),
+        "uncertainty": rounded(c.uncertainty),
     }
 
 
@@ -649,7 +641,7 @@ def learned_answer(energy: VehicleEnergy, wallbox: bool, now: int) -> dict[str, 
             "charges": charging.charges,
             "charges_needed": _BALANCE.efficiency_min_charges,
             "efficiency": _quantity(charging.efficiency),
-            "wallbox_full": _round(charging.wallbox_full),
+            "wallbox_full": rounded(charging.wallbox_full),
             "capacity_doubtful": charging.capacity_doubtful,
         }
         if wallbox
@@ -662,7 +654,7 @@ def learned_answer(energy: VehicleEnergy, wallbox: bool, now: int) -> dict[str, 
             {
                 "distance": u.distance,
                 "points": [
-                    {"temperature": t, "consumption": _round(use)}
+                    {"temperature": t, "consumption": rounded(use)}
                     for t, use in u.points
                 ],
             }

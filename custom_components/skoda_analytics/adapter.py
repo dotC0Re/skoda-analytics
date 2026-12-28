@@ -32,6 +32,7 @@ from homeassistant.helpers.event import (
 
 from .binding import Binding
 from .roles import RESTORED, Policy
+from .units import to_us
 
 FLAG_RESTORED = 1
 FLAG_ATTRS_OVERSIZE = 2
@@ -141,7 +142,7 @@ def _us(value: float | datetime | None) -> int | None:
     if value is None:
         return None
     if isinstance(value, datetime):
-        value = value.timestamp()
+        return to_us(value)
     return round(value * 1_000_000)
 
 

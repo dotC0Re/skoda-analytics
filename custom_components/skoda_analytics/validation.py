@@ -95,13 +95,13 @@ from .segments import (
     Params,
     Segment,
 )
+from .units import km_per
 
 SOURCE_MISMATCH: Final = "source_mismatch"
 AMBIGUOUS_LINK: Final = "ambiguous_link"
 # Bits of `imported_trip.time_flags` (`trips.py`): ambiguous or nonexistent.
 START_TIME_FLAGS: Final = 1 | 2
 END_TIME_FLAGS: Final = 4 | 8
-_KM_PER_UNIT: Final = {"km": 1.0, "mi": 1.609344}
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,10 +175,6 @@ class _Span:
     seg: Segment
 
 
-def _km(unit: str) -> float:
-    return _KM_PER_UNIT.get(unit, 1.0)
-
-
 def segment_key(seg: Segment) -> tuple[str, str, str, float]:
     """The key of D-38 with the chain of F-29."""
     return (seg.vehicle_id, seg.unit, seg.chain, seg.odo_start)
@@ -196,7 +192,7 @@ def link(
     """Link, narrow, fill in and validate the MyŠkoda trips of one vehicle."""
     tol = params.odometer_tolerance
     spans = [
-        _Span(i, s.odo_start * _km(s.unit), s.odo_end * _km(s.unit), s)
+        _Span(i, s.odo_start * km_per(s.unit), s.odo_end * km_per(s.unit), s)
         for i, s in enumerate(sections)
         if s.source != MYSKODA
     ]

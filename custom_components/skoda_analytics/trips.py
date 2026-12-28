@@ -10,7 +10,6 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
-import json
 import math
 from bisect import bisect_left, bisect_right
 from collections import Counter
@@ -20,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Final
 from zoneinfo import ZoneInfo
 
 from .db import now_us
+from .units import canonical
 
 if TYPE_CHECKING:
     from .db import Database
@@ -113,10 +113,6 @@ class ParsedFile:
     @property
     def flagged_times(self) -> int:
         return sum(1 for t in self.trips if t.time_flags)
-
-
-def _canonical(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 def _local(text: str, tz: ZoneInfo, ambiguous: int, nonexistent: int) -> tuple:
@@ -246,7 +242,7 @@ def parse(data: bytes, tz: ZoneInfo, max_bytes: int, max_rows: int, tolerance: i
         except ValueError as err:
             result.rejected[str(err)] += 1
     result.file_hash = hashlib.sha256(
-        _canonical(sorted(normalized)).encode()
+        canonical(sorted(normalized), ascii_only=False).encode()
     ).hexdigest()
     return result
 
@@ -447,11 +443,11 @@ def store(
             FORMAT,
             parsed.file_hash,
             str(tz),
-            _canonical(counts),
+            canonical(counts),
         ),
     ).lastrowid
     for trip in parsed.trips:
-        raw = _canonical(trip.content(location))
+        raw = canonical(trip.content(location), ascii_only=False)
         found = db.conn.execute(
             f"SELECT trip_id, {_TRIP_COLUMNS} FROM imported_trip"
             " WHERE vehicle_id = ? AND start_at = ? AND odo_start_km = ?",

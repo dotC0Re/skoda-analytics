@@ -19,8 +19,8 @@ from typing import Any, Final, NamedTuple
 
 from .energy_model import EnergyEntries, VehicleEntries
 from .segments import OPEN, UNALLOCATED
+from .units import HOUR
 
-HOUR: Final = 3_600_000_000
 ANCHOR_SHIFT: Final = 1.0  # PAR-99, km or mi
 ANCHOR_TIME: Final = 24 * HOUR  # PAR-100
 MANUAL: Final = "confirmed_manual"  # class of a manual trip (LOG-26.3)

@@ -6,7 +6,7 @@ import asyncio
 import logging
 import math
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -58,9 +58,9 @@ from .periods import (
     windows,
 )
 from .runtime import Runtime
+from .units import rounded, to_us
 
 _LOGGER = logging.getLogger(__name__)
-_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 # Per period and "total": the sums of the running one and of the one before.
 type EnergySums = dict[str, tuple[PeriodEnergy, PeriodEnergy | None]]
@@ -317,7 +317,7 @@ class VehicleView:
         )
         energy = await self._async_energy(run, periods, now)
         kinds = (periods.periods[p].current for p in ("month", "year"))
-        spans = [(0.0, math.inf), *((_us(p.start), _us(p.end)) for p in kinds)]
+        spans = [(0.0, math.inf), *((to_us(p.start), to_us(p.end)) for p in kinds)]
         books = runtime.logbooks
         self.shares = await runtime.async_query(
             lambda db: shares(books.get(db, vehicle).rows, unit, spans)
@@ -361,13 +361,9 @@ class VehicleView:
             self._timer = None
 
 
-def _us(at: datetime) -> int:
-    return (at - _EPOCH) // timedelta(microseconds=1)
-
-
 def _energy_sums(energy: VehicleEnergy, periods: PeriodResult) -> EnergySums:
     def sums(value: PeriodValue) -> PeriodEnergy:
-        start, end = _us(value.start), _us(value.end)
+        start, end = to_us(value.start), to_us(value.end)
         return energy.period(start, end, value.known_distance is not None)
 
     return {"total": (energy.total(), None)} | {
@@ -531,10 +527,6 @@ ENERGY_QUANTITIES = {
 _ENERGY_FLAGS = ("assumed_uncharged", "start_unsettled", "provisional")
 
 
-def _round(value: float | None) -> float | None:
-    return None if value is None else round(value, 3)
-
-
 class EnergySensor(_DomainSensor):
     """Driving, charging or standby energy or consumption, in total or a period.
 
@@ -572,7 +564,7 @@ class EnergySensor(_DomainSensor):
         current = self._sums()[0]
         if current is None:
             return None
-        return _round(getattr(current, ENERGY_QUANTITIES[self._quantity]).value)
+        return rounded(getattr(current, ENERGY_QUANTITIES[self._quantity]).value)
 
     @property
     def last_reset(self) -> datetime | None:
@@ -596,8 +588,8 @@ class EnergySensor(_DomainSensor):
         field = ENERGY_QUANTITIES[self._quantity]
         quantity = getattr(current, field)
         attributes |= {
-            "lower_bound": _round(quantity.lo),
-            "upper_bound": _round(quantity.hi),
+            "lower_bound": rounded(quantity.lo),
+            "upper_bound": rounded(quantity.hi),
         }
         charging = self._quantity == "charging_energy"
         standby = self._quantity == "standby_energy"
@@ -606,20 +598,20 @@ class EnergySensor(_DomainSensor):
             flags = current.standby_flags
         attributes |= {flag: True for flag in _ENERGY_FLAGS if flag in flags}
         if previous is not None:
-            attributes["previous"] = _round(getattr(previous, field).value)
+            attributes["previous"] = rounded(getattr(previous, field).value)
         if charging:
             lo, hi = current.wallbox or (None, None)
             return attributes | {
-                "wallbox_lower_bound": _round(lo),
-                "wallbox_upper_bound": _round(hi),
+                "wallbox_lower_bound": rounded(lo),
+                "wallbox_upper_bound": rounded(hi),
                 "charges_without_energy": current.charges_without_energy,
             }
         if standby:
-            return attributes | {"time_coverage": _round(current.standby_coverage)}
-        attributes["energy_coverage"] = _round(current.coverage)
+            return attributes | {"time_coverage": rounded(current.standby_coverage)}
+        attributes["energy_coverage"] = rounded(current.coverage)
         if self._quantity == "driving_energy":
-            attributes["estimated_energy"] = _round(current.estimated)
-            attributes["unexplained_energy"] = _round(current.unexplained)
+            attributes["estimated_energy"] = rounded(current.estimated)
+            attributes["unexplained_energy"] = rounded(current.unexplained)
             if current.reason is not None:
                 attributes["reason"] = current.reason
         return attributes
@@ -651,7 +643,7 @@ class BaseConsumptionSensor(_LearnedSensor):
         learned = self._view.learned
         if learned is None or not learned.current.base.learned:
             return None
-        return _round(100 * learned.current.base.value)
+        return rounded(100 * learned.current.base.value)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -662,14 +654,14 @@ class BaseConsumptionSensor(_LearnedSensor):
 
         def start(key: str, one: Coefficient) -> dict[str, Any]:
             return {
-                key: _round(one.value),
-                f"{key}_uncertainty": _round(one.uncertainty),
+                key: rounded(one.value),
+                f"{key}_uncertainty": rounded(one.uncertainty),
                 f"{key}_state": "learned" if one.learned else "uncertain",
             }
 
         model = learned.current
         attributes |= {
-            "uncertainty": _round(100 * model.base.uncertainty),
+            "uncertainty": rounded(100 * model.base.uncertainty),
             "intervals": model.intervals,
             **start("start_energy", model.start),
             **start("cold_energy", model.cold),
@@ -709,7 +701,7 @@ class ChargingEfficiencySensor(_LearnedSensor):
             "lower_bound": _percent(charging.efficiency.lo),
             "upper_bound": _percent(charging.efficiency.hi),
             "charges": charging.charges,
-            "wallbox_energy_full": _round(charging.wallbox_full),
+            "wallbox_energy_full": rounded(charging.wallbox_full),
         }
         if charging.capacity_doubtful:
             attributes["capacity_doubtful"] = True
@@ -787,7 +779,7 @@ class UnassignedWallboxSensor(SensorEntity):
     def native_value(self) -> float | None:
         """The sum of W_lo of the sessions without a vehicle."""
         hub = self._hub()
-        return None if hub is None else _round(hub.unassigned.value)
+        return None if hub is None else rounded(hub.unassigned.value)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -796,9 +788,9 @@ class UnassignedWallboxSensor(SensorEntity):
         if (hub := self._hub()) is None:
             return attributes
         return attributes | {
-            "lower_bound": _round(hub.unassigned.lo),
-            "upper_bound": _round(hub.unassigned.hi),
-            "energy_outside_sessions": _round(hub.outside),
+            "lower_bound": rounded(hub.unassigned.lo),
+            "upper_bound": rounded(hub.unassigned.hi),
+            "energy_outside_sessions": rounded(hub.outside),
         }
 
 

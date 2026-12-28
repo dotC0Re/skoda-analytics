@@ -62,8 +62,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Final
 
-MINUTE: Final = 60_000_000
-HOUR: Final = 60 * MINUTE
+from .units import HOUR, MINUTE, km_per
+
 # A change this close before an increase belongs to the increase's poll.
 SAME_POLL: Final = MINUTE
 
@@ -98,7 +98,6 @@ QUARANTINED: Final = "quarantined"
 RESOLVED: Final = "resolved"
 CONFLICT: Final = "conflict"
 
-_KM_PER_UNIT: Final = {"km": 1.0, "mi": 1.609344}
 _NORMAL, _JUMP, _CROSS = "normal", "jump", "cross"
 
 
@@ -307,7 +306,7 @@ def _chain(
     start: StartContext | None = None,
 ) -> None:
     """Accept values into non-decreasing runs; quarantine the rest (TRP-08)."""
-    speed = p.max_speed / _KM_PER_UNIT.get(epoch[0].unit, 1.0) / HOUR
+    speed = p.max_speed / km_per(epoch[0].unit) / HOUR
     n = len(epoch)
     run: _Run | None = None
     i = 0

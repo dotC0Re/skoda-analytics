@@ -72,6 +72,7 @@ from .evidence import (
     read_input_state,
     window_start,
 )
+from .units import CHARGE_BEGIN, canonical
 
 if TYPE_CHECKING:
     from .db import Database
@@ -166,7 +167,7 @@ def config_hash(bindings: Sequence[RoleBinding]) -> str:
         ],
         "bindings": sorted(b.binding_id for b in bindings),
     }
-    return hashlib.sha256(_canonical(payload).encode()).hexdigest()[:16]
+    return hashlib.sha256(canonical(payload).encode()).hexdigest()[:16]
 
 
 def _rows_are_current(db: Database) -> bool:
@@ -176,10 +177,6 @@ def _rows_are_current(db: Database) -> bool:
         " (SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'eval_published_run')"
     ).fetchone()
     return row is not None and row[0] == config_hash(read_bindings(db))
-
-
-def _canonical(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
 
 def _sample(e: Evidence, unit: str | None = None) -> charging.Sample:
@@ -628,7 +625,6 @@ def _counts(db: Database) -> dict[str, Any]:
 
 # Begin of a row: settled rows start before the cutoff, all others after it.
 _SEGMENT_BEGIN: Final = "start_hi"
-_CHARGE_BEGIN: Final = "coalesce(start_hi, start_lo, end_lo, end_hi)"
 _SESSION_BEGIN: Final = "start_hi"
 _FINDING_BEGIN: Final = "coalesce(at_lo, at_hi)"
 # Rows that may not be kept: not settled, or begun but not ended before the
@@ -638,7 +634,7 @@ _SCOPE_QUERIES: Final = (
     f"SELECT min({_SEGMENT_BEGIN}) FROM segment WHERE {_SEGMENT_BEGIN} < :c"
     " AND (state NOT IN ('consolidated','revised') OR flags & 32"
     " OR end_hi IS NULL OR end_hi >= :c)",
-    f"SELECT min({_CHARGE_BEGIN}) FROM charging_segment WHERE {_CHARGE_BEGIN} < :c"
+    f"SELECT min({CHARGE_BEGIN}) FROM charging_segment WHERE {CHARGE_BEGIN} < :c"
     " AND (state NOT IN ('consolidated','revised')"
     " OR coalesce(end_hi, end_lo) IS NULL OR coalesce(end_hi, end_lo) >= :c)",
     f"SELECT min({_SESSION_BEGIN}) FROM wallbox_session WHERE {_SESSION_BEGIN} < :c"
@@ -811,7 +807,7 @@ def publish(
     for table, begin in (
         ("segment_link", None),
         ("finding", _FINDING_BEGIN),
-        ("charging_segment", _CHARGE_BEGIN),
+        ("charging_segment", CHARGE_BEGIN),
         ("wallbox_session", _SESSION_BEGIN),
         ("segment", _SEGMENT_BEGIN),
     ):
@@ -832,7 +828,7 @@ def publish(
         key = "segment_id" if table == "segment" else "charge_id"
         db.conn.execute(
             f"UPDATE {table} SET evidence = ? WHERE {key} = ?",  # noqa: S608
-            (_canonical(grown), row_id),
+            (canonical(grown), row_id),
         )
     # Run IDs keep rising although rows are replaced (eval_published_run).
     run_id = current.published_run + 1
@@ -865,7 +861,7 @@ def publish(
                 run_id, s.vehicle_id, s.cls, revised.segment(s), s.source, s.unit,
                 s.chain, s.odo_start, s.odo_end, s.start_lo, s.start_hi,
                 s.start_basis, s.end_lo, s.end_hi, s.end_basis, soc["soc_start"],
-                soc["soc_end"], soc["soc_after"], s.flags, _canonical(s.evidence),
+                soc["soc_end"], soc["soc_after"], s.flags, canonical(s.evidence),
                 s.first_increase_at, s.last_increase_at, s.departure_at,
                 _raw(outcome.raw_bounds.get(validation.segment_key(s))),
             )
@@ -899,7 +895,7 @@ def publish(
                 run_id, w.evidence_key, revised.session(w), w.mapping_version,
                 w.connected_at,
                 w.disconnected_at, w.start_lo, w.start_hi, w.end_lo, w.end_hi,
-                w.link, w.flags, _canonical(w.evidence),
+                w.link, w.flags, canonical(w.evidence),
             ),
         ).lastrowid  # fmt: skip
     db.conn.executemany(
@@ -915,7 +911,7 @@ def publish(
                 session_ids.get(c.session_key or ""), c.start_lo, c.start_hi,
                 c.start_basis, c.end_lo, c.end_hi, c.end_basis, c.soc_start,
                 c.soc_end, c.soc_gain, c.stop_count, c.peak_power_kw, int(c.flags),
-                _canonical(c.evidence),
+                canonical(c.evidence),
             )
             for c in outcome.charges
         ],
@@ -923,7 +919,7 @@ def publish(
     db.conn.executemany(
         "INSERT INTO finding (run_id, vehicle_id, kind, state, at_lo, at_hi,"
         " evidence) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [(run_id, *f[:5], _canonical(f[5])) for f in outcome.findings],
+        [(run_id, *f[:5], canonical(f[5])) for f in outcome.findings],
     )
     db.conn.execute(
         "DELETE FROM eval_run WHERE run_id != :r AND run_id NOT IN"
@@ -933,7 +929,7 @@ def publish(
     )
     db.conn.execute(
         "UPDATE eval_run SET counts = ? WHERE run_id = ?",
-        (_canonical(_counts(db) | outcome.counts), run_id),
+        (canonical(_counts(db) | outcome.counts), run_id),
     )
     db.conn.executemany(
         "UPDATE meta SET value = ? WHERE key = ?",
@@ -943,7 +939,7 @@ def publish(
 
 
 def _raw(bounds: list | None) -> str | None:
-    return None if bounds is None else _canonical(bounds)
+    return None if bounds is None else canonical(bounds)
 
 
 class _Revisions:
@@ -970,7 +966,7 @@ class _Revisions:
             for row in db.conn.execute(
                 "SELECT vehicle_id, evidence_key, state, kind, start_lo, start_hi,"
                 " end_lo, end_hi, soc_gain FROM charging_segment"
-                f" WHERE {_CHARGE_BEGIN} IS NULL OR {_CHARGE_BEGIN} >= ?",
+                f" WHERE {CHARGE_BEGIN} IS NULL OR {CHARGE_BEGIN} >= ?",
                 (c,),
             )
         }

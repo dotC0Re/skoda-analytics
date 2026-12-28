@@ -23,6 +23,7 @@ from homeassistant.util import dt as dt_util
 from .adapter import _number
 from .db import now_us
 from .evidence import window_start
+from .units import canonical, to_us
 
 if TYPE_CHECKING:
     from .binding import Binding
@@ -73,10 +74,6 @@ class Plan:
         return Counter(r.scope for r in self.roles)
 
 
-def _us(when: datetime) -> int:
-    return round(when.timestamp() * 1_000_000)
-
-
 def _dt(us: int) -> datetime:
     return datetime.fromtimestamp(us / 1_000_000, UTC)
 
@@ -95,7 +92,7 @@ def plan(
         if (entry.unit_of_measurement or None) != (binding.unit or None):
             result.skipped["unit_mismatch"] += 1
             continue
-        role_start = max(start_us, _us(entry.created_at))
+        role_start = max(start_us, to_us(entry.created_at))
         if role_start >= end_us:
             result.skipped["newer_than_period"] += 1
             continue
@@ -144,10 +141,6 @@ def close_interrupted(db: Database) -> int:
         " WHERE status = 'running'",
         (now_us(),),
     ).rowcount
-
-
-def _canonical(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
 
 def _own_states(
@@ -217,8 +210,8 @@ def _write_window(
     db.conn.execute(
         "UPDATE import_run SET cursor = ?, counts = ? WHERE run_id = ?",
         (
-            _canonical({str(k): v for k, v in cursor.items()}),
-            _canonical(counts),
+            canonical({str(k): v for k, v in cursor.items()}),
+            canonical(counts),
             run_id,
         ),
     )
@@ -230,7 +223,7 @@ def _finish_run(
     db.conn.execute(
         "UPDATE import_run SET status = ?, finished_at = ?, counts = ?"
         " WHERE run_id = ?",
-        (status, now_us(), _canonical({**counts, "partial_cutoffs": partial}), run_id),
+        (status, now_us(), canonical({**counts, "partial_cutoffs": partial}), run_id),
     )
 
 
@@ -291,7 +284,7 @@ async def async_import(
                 rows: list[tuple[str, int, str]] = []
                 intervals = response["history"].get(role.entity_id, [])
                 for interval in intervals:
-                    at = _us(dt_util.parse_datetime(interval["start"]))
+                    at = to_us(dt_util.parse_datetime(interval["start"]))
                     if at < t:  # clamped start state: a boundary, no change
                         if first:
                             rows.append(("boundary", t, interval["state"]))
@@ -304,7 +297,7 @@ async def async_import(
                 if intervals and (
                     full or role.entity_id in response.get("truncated", [])
                 ):
-                    partial.append(_us(dt_util.parse_datetime(intervals[-1]["end"])))
+                    partial.append(to_us(dt_util.parse_datetime(intervals[-1]["end"])))
                 cursor[role.binding_id] = end
                 await runtime.async_transaction(
                     lambda db, _s, rows=rows, binding_id=role.binding_id: _write_window(

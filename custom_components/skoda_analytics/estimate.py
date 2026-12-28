@@ -19,7 +19,8 @@ from dataclasses import dataclass
 from heapq import heapify, heappop
 from typing import Final
 
-_DAY: Final = 24 * 3_600_000_000  # µs
+from .units import DAY
+
 _EPS: Final = 1e-9  # rounding of the arithmetic, for limits that include a value
 
 
@@ -28,7 +29,7 @@ class EstimateParams:
     """Parameters of section 5 with their initial values."""
 
     estimate_distance: float = 100.0  # PAR-74, km
-    estimate_window: int = 30 * _DAY  # PAR-75
+    estimate_window: int = 30 * DAY  # PAR-75
 
 
 @dataclass(frozen=True, slots=True)

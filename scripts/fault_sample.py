@@ -5,7 +5,8 @@ comparison at its limit (`<` to `<=`, `==` to `!=`, `in` to `not in`), a sign
 (`+` and `-`, `-x` to `+x`), `min` and `max`, `and`, `or`, `not`, or a number.
 The tests are `tests/test_<module>.py`; a fault is found if they fail or
 exceed the time limit. Exit code 1 if a fault is not found and not listed in
-`EXCEPTIONS` with the reason why it changes no result.
+`EXCEPTIONS` with the reason why it changes no result, or if a listed one does
+not exist any more.
 
 From Windows, in the repository root, with the test environment that
 `scripts/check.ps1` has built:
@@ -37,12 +38,10 @@ from queue import Queue
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = Path("custom_components", "skoda_analytics")
 PURE = (
-    "energy", "segments", "charging", "periods", "spans", "comparison", "validation",
+    "units", "energy", "segments", "charging", "periods", "spans", "comparison",
+    "validation", "estimate", "consumption", "energy_evidence", "balance",
+    "corrections",
 )  # fmt: skip
-PLANNED = (
-    "estimate", "consumption", "energy_evidence", "balance", "corrections",
-)  # fmt: skip
-# taken if present
 MEMORY = 4 * 1024**3  # per test run, so that a runaway fault cannot take all
 
 # Faults that change no result: module -> source line -> change -> reason.
@@ -179,9 +178,7 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
                 "a fitted value is never exactly 0"
             )
         },
-        "i = bisect_right(self._months, at, key=lambda m: m[0])": {
-            "m[0] -> m[1]": _AGAIN
-        },
+        "i = bisect_right(months, at, key=lambda m: m[0])": {"m[0] -> m[1]": _AGAIN},
         "if change.detected >= month:": {
             "change.detected >= month -> change.detected > month": (
                 "the model of the month a section ends in exists before its change"
@@ -690,10 +687,7 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--timeout", type=float, help="seconds per fault")
     args = parser.parse_args()
-    modules = args.modules or [
-        *PURE,
-        *(m for m in PLANNED if (ROOT / PACKAGE / f"{m}.py").exists()),
-    ]
+    modules = args.modules or PURE
     for module in modules:
         for path in (PACKAGE / f"{module}.py", Path("tests", f"test_{module}.py")):
             if not (ROOT / path).is_file():
@@ -745,11 +739,15 @@ def main() -> int:
         print(f"\nNOT FOUND {fault.module}:{fault.line}\n  line   {fault.text}")
         print(f"  change {fault.change}")
     present = {(f.module, f.text, f.change) for f in every}
-    for module in modules:
-        for text, changes in EXCEPTIONS.get(module, {}).items():
-            for change in changes:
-                if (module, text, change) not in present:
-                    print(f"\nStale exception in {module}: {text!r} {change!r}")
+    stale = [
+        (module, text, change)
+        for module in modules
+        for text, changes in EXCEPTIONS.get(module, {}).items()
+        for change in changes
+        if (module, text, change) not in present
+    ]
+    for module, text, change in stale:
+        print(f"\nStale exception in {module}: {text!r} {change!r}")
     print()
     for module in modules:
         got = [r for f, r in zip(chosen, results, strict=True) if f.module == module]
@@ -758,7 +756,7 @@ def main() -> int:
             f"{module}: {len(got)} faults, {found} found,"
             f" {got.count('listed')} listed, {got.count('NOT FOUND')} not found"
         )
-    return 1 if missed else 0
+    return 1 if missed or stale else 0
 
 
 if __name__ == "__main__":

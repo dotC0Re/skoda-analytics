@@ -34,6 +34,7 @@ from .comparison import (
 )
 from .evidence import mileage_evidence, mileage_range
 from .segments import UNALLOCATED
+from .units import rounded
 
 if TYPE_CHECKING:
     from .corrections import Logbook
@@ -201,17 +202,13 @@ def _entries(book: Logbook, unit: str | None) -> list[Entry]:
 # ------------------------------------------------------------------ answers
 
 
-def _round(value: float | None) -> float | None:
-    return None if value is None else round(value, 3)
-
-
 def _figure(f: Figure) -> dict[str, Any]:
     return {
-        "value": _round(f.value),
-        "lo": _round(f.lo),
-        "hi": _round(f.hi),
+        "value": rounded(f.value),
+        "lo": rounded(f.lo),
+        "hi": rounded(f.hi),
         "reason": f.reason,
-        "share": _round(f.share),
+        "share": rounded(f.share),
         "without": f.without,
         "assumed": f.assumed,
     }
@@ -222,10 +219,10 @@ def _comparison(c: Comparison) -> dict[str, Any]:
 
     def difference(d: comparison.Difference | None) -> dict[str, Any] | None:
         return d and {
-            "value": _round(d.value),
-            "relative": _round(d.relative),
-            "lo": _round(d.lo),
-            "hi": _round(d.hi),
+            "value": rounded(d.value),
+            "relative": rounded(d.relative),
+            "lo": rounded(d.lo),
+            "hi": rounded(d.hi),
             "certain": d.certain,
         }
 
@@ -277,14 +274,14 @@ def statistics(data: Data, ask: Ask) -> dict[str, Any]:
     if own is not None:
         doubts = own.doubts if source.energy else None
         period |= {
-            "myskoda": _round(own.imported()),
-            "assumed_uncharged": _round(own.assumed()),
+            "myskoda": rounded(own.imported()),
+            "assumed_uncharged": rounded(own.assumed()),
             "charge_possible": doubts and doubts.possible,
             "charge_assumed_absent": doubts and doubts.assumed,
         }
         figures = {n: _figure(own[n]) | {"basis": BASIS[n]} for n in FIGURES}
         if ask.select.kind:
-            unassigned = _round(own.rest(ask.select))
+            unassigned = rounded(own.rest(ask.select))
         else:
             charges = _charges(own)
             groups = {f"{kind}s": _groups(own, kind) for kind in ("driver", "length")}
@@ -321,14 +318,14 @@ def _groups(own: Period, kind: str) -> dict[str, Any]:
         "groups": [
             {
                 kind: g.value,
-                "distance": _round(g.distance),
+                "distance": rounded(g.distance),
                 "trips": g.trips,
                 "driving": _figure(g.driving),
                 "driving_consumption": _figure(g.consumption),
             }
             for g in found
         ],
-        "rest": _round(rest),
+        "rest": rounded(rest),
     }
 
 

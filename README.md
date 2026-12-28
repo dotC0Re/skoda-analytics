@@ -146,8 +146,10 @@ none. Import it in Home Assistant under Settings → Automations & scenes →
 Blueprints → Import blueprint with the URL
 `https://github.com/dotC0Re/skoda-analytics/blob/main/blueprints/automation/skoda_analytics/status_notify.yaml`,
 then create an automation from it with the hub's sensor "Recording", the
-vehicles' sensors "Connection" and the notification action; use `{{ message }}`
-as the message text. An automation saved in the editor is stored in
+vehicles' sensors "Connection", the notification action and the language
+(English or German); use `{{ message }}` as the message text. An imported
+blueprint does not update with the integration: after an update that changes
+it, use "Re-import blueprint" in its menu. An automation saved in the editor is stored in
 `automations.yaml`: if your configuration keeps its automations elsewhere,
 add `automation ui: !include automations.yaml` to `configuration.yaml`.
 Without the blueprint, repair issues stay passive.

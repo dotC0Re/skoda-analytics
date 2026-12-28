@@ -40,8 +40,8 @@ from .energy_model import (
     UsualConsumption,
 )
 from .periods import period_bounds
+from .units import DAY
 
-_DAY: Final = 24 * 3_600_000_000  # µs
 _STEP: Final = 5  # °C between two points of the usual consumption (LOG-17.5)
 _EPS: Final = 1e-9  # rounding of the arithmetic, for limits that include a value
 
@@ -62,7 +62,7 @@ class ConsumptionParams:
     model_min_intervals: int = 20  # PAR-85
     change_slack: float = 0.5  # PAR-86
     change_limit: float = 10.0  # PAR-87
-    model_window: int = 365 * _DAY  # PAR-88
+    model_window: int = 365 * DAY  # PAR-88
     base_uncertainty_max: float = 0.05  # PAR-89, share of b
     reading_error: float = 0.4  # PAR-93, points of a drop
     trip_scatter: float = 0.15  # PAR-94, share of b · distance
