@@ -4,7 +4,7 @@ A custom integration for Home Assistant that passively records the data of
 the official Škoda integration and of a wallbox into a local SQLite database,
 as the basis for a logbook, energy and charging analysis and statistics.
 
-**Status:** Release 0.4.3, a pilot release for the owner's own installation.
+**Status:** Release 0.5.0, a pilot release for the owner's own installation.
 It records vehicle, wallbox and outdoor temperature messages, imports the
 Home Assistant history and the MyŠkoda trip export, and derives trips,
 charging and their energy from them. Not yet recommended for general use.
@@ -30,6 +30,12 @@ Trips and charging (since 0.2.0):
   recorded and imported data.
 - With an Easee wallbox, add its "Online" entity under hub → configure →
   "Temperature and wallbox": only then can a charge be recognized as made elsewhere.
+
+Statistics (since 0.5.0):
+
+- Two read commands compare a week, month, quarter, season, year or any range
+  with the year before and the mean of up to five earlier years, also by driver
+  and by length of the trip. The page does not show them yet.
 
 Importing history (since 0.1.1):
 
