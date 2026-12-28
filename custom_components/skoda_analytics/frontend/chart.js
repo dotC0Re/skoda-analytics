@@ -4,7 +4,7 @@
 import { h, note } from "./dom.js";
 
 /** A card with a chart or its table; without `svg` there is only the table. */
-export function chartCard(c, { id, title, sub, table, svg }) {
+export function chartCard(c, { id, title, sub, tools = null, table, svg }) {
   const asTable = !svg || c.tables.has(id);
   const other = c.t(asTable ? "chart.as_chart" : "chart.as_table");
   return h(
@@ -27,6 +27,7 @@ export function chartCard(c, { id, title, sub, table, svg }) {
           )
         : null,
     ),
+    tools,
     asTable ? h("div", { class: "scroll" }, table()) : svg(),
   );
 }
@@ -78,7 +79,7 @@ export function plot(c, { label, left, numbers = left - 8, right = 0, axis }) {
 }
 
 /** An invisible target that names its values, also for the keyboard. */
-export function target(c, id, { x, width, height }, value, label) {
+export function target(c, id, { x, width, height }, value, label, spoken = `${label}: ${value}`) {
   const show = (event) => c.tip(event.currentTarget, value, label);
   const hide = () => c.tip(null);
   return h("rect", {
@@ -90,7 +91,7 @@ export function target(c, id, { x, width, height }, value, label) {
     tabindex: 0,
     role: "img",
     "data-id": id,
-    "aria-label": `${label}: ${value}`,
+    "aria-label": spoken,
     onpointerenter: show,
     onpointerleave: hide,
     onfocus: show,

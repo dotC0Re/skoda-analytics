@@ -5,10 +5,13 @@ import { h } from "./dom.js";
 import { clean, cleanName, fitted, number, whole } from "./entering.js";
 import { moment } from "./parts.js";
 import { selectable } from "./selection.js";
+import { lastYear } from "./stats.js";
 import { resolve, toText } from "./times.js";
 
 export const TYRES = ["tyres_summer", "tyres_winter"];
 export const MARKERS = [...TYRES, "software", "workshop"];
+
+const YEARS = { first: 1990, last: 2199 }; // those the API accepts
 
 const targets = (row, field) => [{ target: row.target, expected: row.numbers[field] }];
 
@@ -187,6 +190,33 @@ function driverOf(c, driver) {
   };
 }
 
+/** First and last day of the statistics; nothing is stored (LOG-38.5). */
+function rangeOf(c, shown) {
+  const { first, last } = shown ?? lastYear(c.f.iso(c.now()));
+  const checked = (v, name) => {
+    const [, year] = /^(\d{4})-\d\d-\d\d$/.exec(v[name]) ?? [];
+    if (!year || year < YEARS.first || year > YEARS.last) {
+      throw new Problem(name, c.t("stats.date"));
+    }
+    return v[name];
+  };
+  return {
+    local: true,
+    submit: c.t("stats.show"),
+    incomplete: c.t("stats.date"),
+    from: shown ? null : "stats-kind",
+    fields: [
+      { name: "first", type: "date", label: c.t("stats.from"), value: first },
+      { name: "last", type: "date", label: c.t("stats.last"), value: last },
+    ],
+    read(v) {
+      const [date, to] = [checked(v, "first"), checked(v, "last")];
+      if (to < date) throw new Problem("last", c.t("stats.order"));
+      return { kind: "range", date, to };
+    },
+  };
+}
+
 const KINDS = {
   note: noteOf,
   split: splitOf,
@@ -194,6 +224,7 @@ const KINDS = {
   receipt: receiptOf,
   marker: markerOf,
   driver: driverOf,
+  range: rangeOf,
 };
 
 export const formId = (kind, item) =>
@@ -222,8 +253,9 @@ class Form {
     this.kind = kind;
     this.item = item;
     this.id = formId(kind, item);
+    this.local = Boolean(spec.local); // stores nothing: closes without a question
     this.#spec = spec;
-    this.#incomplete = c.t("entry.time");
+    this.#incomplete = spec.incomplete ?? c.t("entry.time");
     const id = (name) => `${this.id}-${name}`;
     this.preview = h("p", { class: "sub", "aria-live": "polite" });
     this.warning = h("p", { class: "problem", role: "alert" });
@@ -247,21 +279,21 @@ class Form {
     );
     this.save = h(
       "button",
-      { class: "act main", type: "submit", "data-id": "save", "data-stores": true },
-      c.t("entry.save"),
+      { class: "act main", type: "submit", "data-id": "save", "data-stores": !this.local },
+      spec.submit ?? c.t("entry.save"),
     );
     this.element = h(
       "form",
       {
         class: "form",
-        "data-from": this.id,
+        "data-from": spec.from ?? this.id,
         novalidate: true,
         onsubmit: (event) => {
           event.preventDefault();
           actions.save();
         },
         onkeydown: (event) => {
-          if (event.key === "Escape" && !this.changed) actions.cancel();
+          if (event.key === "Escape" && (this.local || !this.changed)) actions.cancel();
         },
       },
       spec.above ?? [],
@@ -293,7 +325,7 @@ class Form {
     else {
       control = h("input", {
         ...common,
-        type: field.type === "time" ? "datetime-local" : "text",
+        type: { time: "datetime-local", date: "date" }[field.type] ?? "text",
         inputmode: { whole: "numeric", decimal: "decimal" }[field.type],
         autocomplete: "off",
       });

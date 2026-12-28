@@ -223,6 +223,7 @@ async def client(hass: HomeAssistant, hub: Any, hass_ws_client: Any) -> Client:
 
 
 DATED = {"date": "2031-05-07"}
+OVER = {"date": "2025-05-07"}  # statistics of the future have no figures
 ARGS: dict[str, dict[str, Any]] = {
     "info": {},
     "overview": {"vehicle": A, "granularity": "month"},
@@ -233,14 +234,14 @@ ARGS: dict[str, dict[str, Any]] = {
     "charge_entries": {"vehicle": A, "granularity": "month", "sessions": True},
     "drivers": {},
     "markers": {"vehicle": A},
-    "statistics": {"vehicle": A, "kind": "month"} | DATED,
+    "statistics": {"vehicle": A, "kind": "month"} | OVER,
     "statistics_parts": {
         "vehicle": A,
         "kind": "month",
         "parts": "day",
         "figure": "distance",
     }
-    | DATED,
+    | OVER,
     "command": {
         "command_id": "00000000-0000-4000-8000-000000000001",
         "kind": "create_driver",

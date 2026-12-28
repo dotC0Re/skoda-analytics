@@ -84,6 +84,12 @@ export function createFormat(locale, timeZone) {
     time,
     iso,
     day,
+    /** Two calendar dates as one range, e.g. "19 – 25 May 2031". */
+    dates: (first, last) =>
+      new Intl.DateTimeFormat(lang, {
+        timeZone: "UTC", day: "numeric", month: "short", year: "numeric",
+      }).formatRange(new Date(`${first}T12:00:00Z`), new Date(`${last}T12:00:00Z`)),
+    week: isoWeek,
     number,
     percent,
     signed,
@@ -116,6 +122,13 @@ export function createFormat(locale, timeZone) {
               : { year: "numeric" },
           ).format(at(start)),
   };
+}
+
+/** The number of the ISO week of a date: that of its Thursday in its year. */
+function isoWeek(date) {
+  const at = new Date(`${date}T12:00:00Z`);
+  at.setUTCDate(at.getUTCDate() + 3 - ((at.getUTCDay() + 6) % 7));
+  return 1 + Math.floor((at - Date.UTC(at.getUTCFullYear(), 0, 1, 12)) / 604_800_000);
 }
 
 const known = (values) => values.filter((v) => v !== null && v !== undefined);

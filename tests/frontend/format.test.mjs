@@ -206,10 +206,10 @@ test("the test page answers in the shape of the API", async () => {
   // An object that can be null is null in one answer and there in another.
   const covers = (paths, path) =>
     paths.some((p) => p === path || path.startsWith(`${p}.`) || (p.startsWith(path) && ".[".includes(p[path.length])));
-  // The page does not call the statistics yet (stage J), so nothing simulates them.
-  const later = ["statistics", "statistics_parts"];
-  for (const name of Object.keys(wanted).filter((n) => !later.includes(n))) {
+  for (const name of Object.keys(wanted)) {
     const period = COMMANDS[name]?.includes("granularity") ? { granularity: "month" } : {};
+    if (name === "statistics") period.kind = "year";
+    if (name === "statistics_parts") Object.assign(period, { kind: "year", figure: "distance" });
     if (name === "charge_entries") period.sessions = true;
     const answer =
       name === "subscribe"

@@ -216,6 +216,20 @@ that the API has computed from synthetic data, not only their field names.
 | Input (LOG-31.4, 31.10) | Stores; asks before text is lost | The range input stores nothing and closes without a question | D-101 |
 | Saved filters, quality filter (STA-01, LOG-02) | Named | Not in this stage | F-79 |
 
+Found while building; the rules are to be read with it:
+
+| Rule | Addition | Reason |
+|---|---|---|
+| LOG-38.8 | `all` has no line "Compared until"; its bars show the own values | Nothing is compared there |
+| LOG-39.1, 41 | A distance from 100 on has no decimal place | A mean of 4,160.3 km suggests an accuracy that nobody needs |
+| LOG-39.4 | If the period itself cannot be compared, one line "No comparison: {reason}" stands in place of both; if its value is missing, the reason stands there once | The same text twice in one tile |
+| LOG-39.5 | For a range the mean of two years is "Mean of 2 years"; the single years are marked | Its earlier years have no names that fit into the sentence |
+| LOG-40.8 | The legend and the table name the period by its year as well, for example "2030" and "2031" also for a month | The name of the period stands at the top; both names are read together |
+| LOG-40.9, 40.10 | A consumption stands without its unit, which the card names above | "kWh/100 km" wrapped in every cell on a phone |
+| LOG-41.1 | "Also estimated" is missing if nothing was estimated | "Energy unknown" would be wrong |
+| LOG-41.3 | An opened figure also names its origin ("Based on") | The API delivers it; STA-04 asks for the provenance |
+| LOG-42.1 | "Without driver" and "Maybe several trips" are missing without such trips | A row of zeros |
+
 ## 8 Not in this stage
 
 - Sensors for comparisons (F-81), export and print.

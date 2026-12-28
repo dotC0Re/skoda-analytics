@@ -18,7 +18,7 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.2.x frontend | Read API and panel for trips, charging and data quality | Stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) independently reviewed and approved on 2026-12-26; 0.2.1 and 0.2.2 (corrections) released on 2026-12-26, open: update and T-LOG-04 on R |
 | 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Stages C to F of the plan below: 0.3.0 (energy balance) released on 2026-12-26, 0.3.1 (energy views), 0.3.2 (learned consumption) and 0.3.3 (area "Vehicle") on 2026-12-27; 0.3.3 runs on R, energy and learned model are checked there; open: all areas on a computer and a phone (read part of T-LOG-04); along [`spec-0.3.md`](spec-0.3.md) (1.1; 1.0 reviewed by two independent reviewers and approved by the owner on 2026-12-26, F-37 to F-44) and [`spec-0.3.x.md`](spec-0.3.x.md); stage E along [`spec-0.3-model.md`](spec-0.3-model.md), approved on 2026-12-27 (F-48 to F-52) |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Stage G of the plan below built in place P along [`spec-0.4.md`](spec-0.4.md), approved on 2026-12-27 (F-57 to F-67); 0.4.0 released on 2026-12-27; open: update and T-LOG-25 on R. Stage H built along [`spec-0.4.x.md`](spec-0.4.x.md), approved on 2026-12-27 (F-68 to F-74); 0.4.1 and 0.4.2 (texts) released on the same day, 0.4.3 (correction) on 2026-12-28; open: T-LOG-04 (write part) on R |
-| 0.5 | Statistics (chapter 18), then its frontend | Stage I built in place P along [`spec-0.5.md`](spec-0.5.md), approved on 2026-12-28 (F-75 to F-82); 0.5.0 released on 2026-12-28; open: update and T-STA-08 on R |
+| 0.5 | Statistics (chapter 18), then its frontend | Stage I built in place P along [`spec-0.5.md`](spec-0.5.md), approved on 2026-12-28 (F-75 to F-82); 0.5.0 released on 2026-12-28; open: update and T-STA-08 on R. Stage J built in place P along [`spec-0.5.x.md`](spec-0.5.x.md); open: release of 0.5.1 |
 | Optional | Driver assignment (chapter 19), then its frontend | Optional |
 | 1.0 | Business criteria, unattended own operation (T-GRD-01) | Later |
 
@@ -336,6 +336,22 @@ gaps, they leave out a part of the weeks, as intended. Simulated vehicles that
 often leave within minutes after charging have energy for only two thirds of
 their distance, so that their months cannot be compared: a trip right after a
 charge cannot be separated from it (ENE-26.5).
+
+### J Statistics views (0.5.1)
+
+Implementation specification: [`docs/spec-0.5.x.md`](spec-0.5.x.md), reviewed
+independently and approved by the owner on 2026-12-28 with F-83 to F-89 as
+recommended.
+
+1. API: dates of the periods before and after, drivers, distance that cannot
+   be assigned (T-LOG-30).
+2. Area, period, filter, loading (T-LOG-31).
+3. Tiles, chart with table, all figures, groups (T-STA-04).
+4. Browser check (T-LOG-32), independent review of the code.
+
+Built in place P on 2026-12-28: `frontend/stats.js` and additions to the page.
+Its tests use answers that the program computes from a simulated history of
+three and a half years (`tests/test_examples.py`), not invented ones.
 
 ## First installation on R
 

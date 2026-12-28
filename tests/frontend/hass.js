@@ -1,10 +1,12 @@
 // A stand-in for Home Assistant with synthetic data, for the test page. All
 // data is invented; the clock stands still at NOW. The energy comes from
-// examples that the balance and the learned model computed (tests/test_examples.py).
+// examples that the balance, the learned model and the statistics computed
+// (tests/test_examples.py).
 
 import COMMANDS from "./commands.json" with { type: "json" };
 import ENERGY from "./energy.json" with { type: "json" };
 import MODELS from "./model.json" with { type: "json" };
+import STATISTICS from "./statistics.json" with { type: "json" };
 import { VERSION } from "../../custom_components/skoda_analytics/frontend/version.js";
 import { Store } from "./store.js";
 
@@ -153,6 +155,31 @@ function synthetic() {
   return { trips, charges };
 }
 
+// Figures without examples of their own, and one of the same unit.
+const LIKE = {
+  used: "driving", combined: "trips", wallbox: "charged", driving_consumption: "total_consumption",
+  standby: "driving",
+};
+
+/** An answer of the statistics while there is no energy. */
+function withoutEnergy({ figures, comparisons, groups, energy_state: reason }) {
+  const none = { value: null, lo: null, hi: null, reason, share: null, without: null };
+  const distances = ["distance", "unexplained_distance", "trips", "combined"];
+  for (const [name, figure] of Object.entries(figures ?? {})) {
+    if (distances.includes(name)) continue;
+    Object.assign(figure, none);
+    if (!comparisons?.[name]) continue;
+    comparisons[name] = {
+      current: { ...figure, obstacle: "no_value" }, previous: { year: 2030, ...figure, obstacle: "no_value" },
+      mean: null, to_previous: null, to_mean: null, years: [],
+    };
+  }
+  for (const group of Object.values(groups ?? {}).flatMap((g) => g.groups)) {
+    Object.assign(group.driving, none);
+    Object.assign(group.driving_consumption, none);
+  }
+}
+
 /** Answers like the read API; `options` changes the situation. */
 export class Backend {
   constructor(options = {}) {
@@ -234,6 +261,7 @@ export class Backend {
     if (message.revision && message.revision !== head.revision) {
       throw { code: "revision_changed", message: "synthetic" };
     }
+    if (name.startsWith("statistics")) return this.#statistics(name, head, message);
     if (name === "corrections") return this.#corrections(head, message.cursor);
     const { granularity } = message;
     const [start, end] = bounds(granularity, message.date ?? date(NOW));
@@ -306,6 +334,9 @@ export class Backend {
     enter("receipt", { targets: at(stop, "receipt"), kwh: 41.5 });
     enter("link", { targets: at(box.session, "link"), to: "other" });
     enter("marker", { marker: "tyres_winter", at: NOW - 170 * DAY, note: "" });
+    for (let i = 1; i <= (this.options.drivers ?? 0); i += 1) {
+      enter("create_driver", { name: `Driver ${i} with a <i>very</i> long name & more`.slice(0, 50) });
+    }
     enter("marker", { marker: "workshop", at: NOW - 20 * DAY, note: "Brakes <b>new</b>" });
   }
 
@@ -461,6 +492,32 @@ export class Backend {
       change: this.energy(this.#learned().changes?.at(-1) ?? null),
       last_trip: last ? { ...recorded, energy: this.energy(tripEnergy(last)) } : null,
     };
+  }
+
+  /**
+   * The nearest example of the statistics. The drivers are those of the page;
+   * `alter` changes an answer on its way.
+   */
+  #statistics(name, head, { kind, date: day, driver, length, figure }) {
+    const names = this.store.drivers.map((d) => d.driver);
+    if (driver && driver !== "open" && !names.includes(driver)) {
+      throw { code: "not_found", message: "synthetic" };
+    }
+    let key = kind;
+    if (this.options.empty || day > date(NOW)) key = "future";
+    else if (kind === "year" && day < "2031") key = "year 2030";
+    else if (driver) key = driver === "open" ? "year open" : "year driver-a";
+    else if (length) key = "year middle";
+    if (figure) key = [figure, LIKE[figure], "distance"].map((f) => `${key} ${f}`).find((k) => STATISTICS[k]);
+    const text = JSON.stringify({ ...STATISTICS[key], ...head, energy_state: this.energyState });
+    const answer = JSON.parse(text, (field, value) =>
+      field === "driver" ? ({ "driver-a": names[0], "driver-b": names[1] }[value] ?? value) : value,
+    );
+    if (name === "statistics") answer.drivers = this.store.drivers;
+    else answer.figure = figure;
+    if (this.options.empty) answer.period.earlier = null;
+    if (this.energyState !== "ready" && !figure) withoutEnergy(answer);
+    return this.options.alter?.(name, answer) ?? answer;
   }
 
   /** One of the examples, with changes of its fields. */

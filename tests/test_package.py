@@ -12,11 +12,14 @@ from typing import Any
 from custom_components.skoda_analytics import (
     api,
     commands,
+    comparison,
     corrections,
     energy_model,
     evaluation,
     monitor,
     segments,
+    spans,
+    statistics,
     views,
 )
 
@@ -160,8 +163,24 @@ def test_texts_of_the_page() -> None:
 
     flags = {**views.TRIP_MARKS, **views.CHARGE_MARKS}
     bases = {segments.DEPARTURE_REPORT, segments.FIRST_POLL, segments.MYSKODA}
+    # every reason that the comparison gives (LOG-39.4)
+    source = (PACKAGE / "comparison.py").read_text(encoding="utf-8")
+    given = r'(?:reason ?= ?|why = |return |Figure\(\), )"(\w+)"'
+    reasons = set(re.findall(given, source))
     values: dict[str, set[str]] = {
-        "area": {"overview", "trips", "charges", "vehicle", "entries", "quality"},
+        "area": {
+            "overview",
+            "trips",
+            "charges",
+            "statistics",
+            "vehicle",
+            "entries",
+            "quality",
+        },  # fmt: skip
+        "stats_kind": set(spans.PARTS),
+        "stats_figure": {*comparison.FIGURES, "charges"},
+        "stats_basis": set(statistics.BASIS.values()),
+        "stats_reason": reasons - {"filtered"},
         "granularity": set(views.GRANULARITIES),
         "class": _database_values("segment", "class") - {segments.CANDIDATE_TRIP},
         "state": _database_values("segment", "state"),

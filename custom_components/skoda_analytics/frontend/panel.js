@@ -11,6 +11,7 @@ import { createForm, formId } from "./forms.js";
 import { createFormat } from "./format.js";
 import { selectionBar, trips } from "./logbook.js";
 import { sameRow, Selection } from "./selection.js";
+import { choice, figureOf, PARTS, requestOf, statistics } from "./stats.js";
 import { CSS as STYLE } from "./style.js";
 import { vehicle } from "./vehicle.js";
 import { VERSION } from "./version.js";
@@ -18,7 +19,7 @@ import { filters, overview, quality } from "./views.js";
 
 const DOMAIN = "skoda_analytics";
 const BASE = "/skoda-analytics";
-const AREAS = { overview, trips, charges, vehicle, entries, quality };
+const AREAS = { overview, trips, charges, statistics, vehicle, entries, quality };
 // where it is not the name of the area
 const COMMANDS = {
   trips: "logbook",
@@ -29,6 +30,8 @@ const COMMANDS = {
 const BESIDE = { vehicle: "markers", entries: "drivers" }; // a second command
 const TIMELESS = ["vehicle", "entries", "quality"]; // without a period and its filter
 const PAGED = ["trips", "charges", "entries"];
+// of the statistics (LOG-38.3): the date is today as long as there is none
+const ASK = { kind: "year", date: null, to: null, filter: "", figure: "distance" };
 const NO_FILTER = { driver: null, hidden: false, sessions: false };
 const OF_DRIVERS = ["create_driver", "rename_driver", "set_driver_active"];
 // Codes with a text of their own; all others are "Not saved" (section Texts).
@@ -66,6 +69,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #drivers = []; // the latest ones, for texts in every area
   #from = null; // the button an entry was made with
   #filter = { ...NO_FILTER };
+  #ask = { ...ASK };
   #form = null;
   #missed = false; // a loading left out while an input is open
   #infoDue = false; // `info` is to be read with the next loading
@@ -250,6 +254,41 @@ class SkodaAnalyticsPanel extends HTMLElement {
     }
   }
 
+  /**
+   * A period and its parts, both of one state (LOG-38.2). A figure that does
+   * not exist without energy gives way to the distance.
+   */
+  async #fetchStatistics() {
+    const asked = this.#ask;
+    const request = {
+      vehicle: this.#vehicle,
+      ...requestOf(asked, this.#format.iso(Date.now() * 1000)),
+    };
+    const parts = PARTS[asked.kind];
+    let energy = "ready";
+    for (let attempt = 1; ; attempt += 1) {
+      const figure = figureOf(asked, energy);
+      const [whole, divided] = await Promise.all([
+        this.#call("statistics", request),
+        parts ? this.#call("statistics_parts", { ...request, parts, figure }) : null,
+      ]);
+      const same = (name) => !divided || whole[name] === divided[name];
+      energy = whole.energy_state;
+      if (same("revision") && same("energy_state")) {
+        if (!divided || figureOf(asked, energy) === figure) return [whole, divided];
+      }
+      if (attempt === ATTEMPTS) throw { code: "changing" };
+    }
+  }
+
+  /** A driver that is gone cannot be a filter any more (LOG-38.6). */
+  #withoutDriver(error) {
+    const gone = error?.code === "not_found" && this.#ask.filter.startsWith("driver:");
+    if (!gone || this.#area !== "statistics") return false;
+    this.#ask = { ...this.#ask, filter: "" };
+    return true;
+  }
+
   async #load(info = false, extra = 0) {
     if (!this.#hass || !this.isConnected) return;
     this.#infoDue ||= info || !this.#info;
@@ -272,7 +311,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
         this.#live = found.live;
       }
       const ids = this.#info.vehicles.map((v) => v.id);
-      if (!ids.includes(this.#vehicle)) this.#vehicle = ids[0] ?? null;
+      if (!ids.includes(this.#vehicle)) this.#setVehicle(ids[0] ?? null);
       if (this.#vehicle === null) {
         this.#loading = false;
         this.#pages = null;
@@ -280,7 +319,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
         this.#render();
         return;
       }
-      const request = this.#request();
+      const request = area === "statistics" ? this.#ask : this.#request();
       const id = JSON.stringify([area, request]);
       const same = id === this.#shown && this.#pages;
       const some = same && PAGED.includes(area) ? same.length + this.#extra : 1;
@@ -288,7 +327,9 @@ class SkodaAnalyticsPanel extends HTMLElement {
       const until = (same && same.at(-1).days?.at(-1)?.date) || "9999";
       const second = BESIDE[area];
       const [pages, beside] = await Promise.all([
-        this.#fetch(area, request, wanted, until),
+        area === "statistics"
+          ? this.#fetchStatistics()
+          : this.#fetch(area, request, wanted, until),
         second
           ? this.#call(second, second === "markers" ? { vehicle: this.#vehicle } : {})
           : {},
@@ -305,7 +346,9 @@ class SkodaAnalyticsPanel extends HTMLElement {
       this.#afterLoading();
       this.#render();
     } catch (error) {
-      if (run === this.#run) this.#fail(error);
+      if (run !== this.#run) return;
+      if (this.#withoutDriver(error)) this.#load();
+      else this.#fail(error);
     }
   }
 
@@ -339,6 +382,12 @@ class SkodaAnalyticsPanel extends HTMLElement {
 
   // -- inputs ---------------------------------------------------------------
 
+  /** The filter of the statistics ends with the vehicle (LOG-38.6). */
+  #setVehicle(vehicle) {
+    if (this.#vehicle !== null) this.#ask = { ...this.#ask, filter: "" };
+    this.#vehicle = vehicle;
+  }
+
   /** An input or a selection ends with its area, vehicle, period or filter. */
   #leave() {
     this.#pages = null;
@@ -363,7 +412,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
   /** Do something that closes an open input, unless its text would be lost. */
   #act(action) {
     const form = this.#form;
-    if (form?.changed || form?.locked) {
+    if ((form?.changed && !form.local) || form?.locked) {
       form.warn(this.#t("entry.first_save"));
       form.element.scrollIntoView({ block: "center" });
       return;
@@ -415,6 +464,13 @@ class SkodaAnalyticsPanel extends HTMLElement {
   }
 
   #save() {
+    if (this.#form.local) {
+      const found = this.#form.read();
+      if (!found) return;
+      this.#endForm();
+      this.#choose(found);
+      return;
+    }
     if (this.#entering.busy) return;
     const fields = this.#form.read();
     this.#from = this.#form.id;
@@ -715,6 +771,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
         this.#date = date;
         this.#narrowed();
       }),
+      stats: { ask: this.#ask, set: act((changes) => this.#choose(changes)) },
       loadMore: act(() => this.#load(false, 1)),
       // entering (LOG-31 to LOG-37)
       canEnter: this.#info?.version === VERSION,
@@ -763,6 +820,12 @@ class SkodaAnalyticsPanel extends HTMLElement {
         this.#render();
       },
     };
+  }
+
+  /** Another period, filter or figure of the statistics. */
+  #choose(changes) {
+    this.#ask = { ...this.#ask, ...changes };
+    this.#load();
   }
 
   /** Another period or filter: other rows. */
@@ -894,7 +957,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
                     const { value } = event.target;
                     event.target.value = this.#vehicle; // unless it is allowed
                     this.#act(() => {
-                      this.#vehicle = value;
+                      this.#setVehicle(value);
                       this.#leave();
                       this.#load();
                     });
@@ -944,14 +1007,15 @@ class SkodaAnalyticsPanel extends HTMLElement {
     } else if (!this.#error) {
       content = h("section", { class: "card" }, c.t("loading"));
     }
+    const bar = area === "statistics" ? choice : TIMELESS.includes(area) ? null : filters;
     return h(
       "main",
       { "aria-busy": String(!ready && !this.#error) },
       nodes([
         heading,
         this.#banner(c),
-        !TIMELESS.includes(area) && this.#error !== "unauthorized" && this.#vehicle
-          ? filters(ready ? c : { ...c, period: null })
+        bar && this.#error !== "unauthorized" && this.#vehicle
+          ? bar(ready ? c : { ...c, period: null, pages: null })
           : null,
         content,
       ]),

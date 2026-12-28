@@ -1,7 +1,9 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Browser check T-LOG-09</title>
-<!-- Serve the repository root and open /tests/frontend/check.html. The result
+<!-- Serve the repository root (`python -m http.server 8099 --protocol HTTP/1.1`:
+     without lasting connections Windows runs out of ports) and open
+     /tests/frontend/check.html. The result
      stands in the title and below; every line is one fault. -->
 <pre id="out">running</pre>
 <iframe id="frame" style="border:1px solid #999"></iframe>
@@ -27,7 +29,7 @@
     frame.src = `index.html?${new URLSearchParams(query)}`;
     await new Promise((done) => frame.addEventListener("load", done, { once: true }));
     const page = frame.contentWindow;
-    for (let i = 0; i < 100; i += 1) {
+    for (let i = 0; i < 500; i += 1) {
       if (page.panel?.shadowRoot.querySelector("main[aria-busy=false]")) break;
       await sleep(10);
     }
@@ -134,7 +136,10 @@
     expect(!page.panel.shadowRoot.textContent.includes("MISSING"), `${where}: value missing`);
   }
 
-  const AREAS = ["overview", "trips", "charges", "vehicle", "entries", "quality"];
+  // `?only=trips` shows one area; the complete check takes about two minutes
+  const only = new URLSearchParams(location.search).get("only");
+  const AREAS = ["overview", "trips", "charges", "statistics", "vehicle", "entries", "quality"]
+    .filter((area) => !only || only === area);
   const LEARNED = ["partly", "young", "nothing", "no_temperature", "flat", "long", "two_years"];
   const pages = [];
   for (const area of AREAS) {
@@ -162,6 +167,67 @@
     one(page, "g-year")?.click();
     await sleep(20);
     display(page, `${where} year`, width);
+  }
+
+  // the statistics (T-LOG-32): every period, filter and figure, also as a table
+  const choose = async (page, id, value) => {
+    const select = one(page, id);
+    select.focus();
+    select.value = value;
+    select.dispatchEvent(new page.Event("change"));
+    for (let i = 0; i < 100; i += 1) {
+      await sleep(5);
+      if (!page.backend.pending) break;
+    }
+    await sleep(5);
+  };
+  const values = (page, id) => [...one(page, id).options].map((o) => o.value);
+  const statistics = async (query, width) => {
+    const page = await open({ area: "statistics", ...query }, width);
+    const where = (what) => `statistics ${Object.values(query).join(" ")} ${width} ${what}`;
+    const look = (what) => {
+      display(page, where(what), width);
+      for (const e of all(page, "path, svg rect[style]")) {
+        expect(e.getBoundingClientRect().width >= 2, `${where(what)}: bar thinner than 2 px`);
+      }
+      const bars = all(page, "path, svg rect[style]").map((e) => e.getBoundingClientRect());
+      const left = bars.map((b) => [b.left, b.right]).sort((a, b) => a[0] - b[0]);
+      left.slice(1).forEach(([from], i) =>
+        expect(from - left[i][1] >= 0.95, `${where(what)}: bars closer than 1 px (${from - left[i][1]})`));
+      tables(page);
+      display(page, where(`${what} table`), width);
+      tables(page);
+    };
+    for (const kind of values(page, "stats-kind").filter((k) => k !== "range")) {
+      await choose(page, "stats-kind", kind);
+      expect(page.panel.shadowRoot.activeElement?.dataset.id === "stats-kind", where(`${kind}: focus`));
+      look(kind);
+      for (const target of all(page, "svg [tabindex]")) {
+        target.dispatchEvent(new page.Event("focus")); // also without the window's focus
+        const tip = all(page, ".tip")[0].getBoundingClientRect();
+        expect(tip.left >= 0 && tip.right <= width + 1, `${where(kind)}: tip beyond the edge`);
+      }
+    }
+    await choose(page, "stats-kind", "year");
+    for (const id of ["stats-figure", "stats-filter"]) {
+      for (const value of values(page, id)) {
+        await choose(page, id, value);
+        look(value);
+      }
+    }
+    await choose(page, "stats-filter", "");
+    await choose(page, "stats-kind", "range");
+    display(page, where("range open"), width);
+    one(page, "save").click();
+    await sleep(40);
+    expect(!all(page, "form").length, where("range: still open"));
+    display(page, where("range"), width);
+  };
+  if (AREAS.includes("statistics")) {
+    for (const [lang, dark, width] of [["de", 0, 320], ["en", 1, 320], ["de", 1, 390], ["en", 0, 1100]]) {
+      await statistics({ lang, dark }, width);
+    }
+    await statistics({ lang: "de", dark: 0, case: "drivers" }, 320);
   }
 
   /** Every kind of input and the lower bar, one after the other. */

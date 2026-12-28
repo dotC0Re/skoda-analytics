@@ -1,20 +1,24 @@
-"""Examples of energy for the tests of the page (T-LOG-15, T-LOG-19).
+"""Examples for the tests of the page (T-LOG-15, T-LOG-19, T-STA-04).
 
 The page is tested with what the balance really delivers, not with invented
 combinations: `tests/frontend/energy.json` holds the answers of the read API
-for the synthetic rows below, and `model.json` those for simulated vehicles.
+for the synthetic rows below, `model.json` those for simulated vehicles, and
+`statistics.json` those for a simulated history of three and a half years.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import os
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
+from random import Random
 from types import SimpleNamespace
 from typing import Any
 
-from custom_components.skoda_analytics import views
+from custom_components.skoda_analytics import comparison, spans, statistics, views
 from custom_components.skoda_analytics.consumption import Consumption
 from custom_components.skoda_analytics.energy_model import (
     FLAGS,
@@ -30,6 +34,7 @@ from .test_balance import DAY, TZ, Log, _ene_10, gap, us
 
 FILE = Path(__file__).parent / "frontend" / "energy.json"
 MODELS = FILE.with_name("model.json")
+STATISTICS = FILE.with_name("statistics.json")
 NOW = 1_937_143_800_000_000  # that of the page's tests, 2031-05-21
 
 
@@ -298,3 +303,170 @@ def test_examples_of_the_model() -> None:
     assert curves == {"learned", "flat"}
     changes = {name: len(e["changes"]) for name, e in examples.items()}
     assert [n for n, count in changes.items() if count] == ["learned", "partly"]
+
+
+# ------------------------------------------------------------- statistics
+
+WRITE = "WRITE_EXAMPLES" in os.environ  # renew the file
+ANNA, BEN = "driver-a", "driver-b"
+
+
+def _history() -> comparison.Source:
+    """Trips and charges until `NOW`: first from the app export, then recorded.
+
+    Anna and Ben are entered since the recording began; some rows stay open.
+    """
+    r, log, soc = Random(6), Log(), 80.0
+    drivers: dict[int, str | None] = {}
+    charges = []
+    last = (NOW - us(0)) // 60_000_000 // DAY
+    for day in range(last - 1310, last + 1):
+        app = day < last - 1030
+        cold = max(0.0, -math.cos((day + 40) / 365.25 * 2 * math.pi) * -1)
+        soc -= 0.15  # standing
+        trips = [r.randrange(4, 34)] * 2 if r.random() < 0.6 else []
+        if day % 31 == 12:
+            trips = [r.randrange(110, 190)] * 2
+        at = day * DAY + r.randrange(6 * 60, 9 * 60)
+        for km in trips:
+            use = (0.3 + km * (0.16 + 0.05 * cold)) / 0.77
+            if soc - use < 8:
+                gain = round(80 - soc)
+                if app:
+                    log.charge(
+                        at, at, None, None, None, kind="imported_public", gain=gain,
+                        stops=1, start_lo=at - 60, peak=None,
+                    )  # fmt: skip
+                else:
+                    log.charge(at, at + 40, round(soc), round(soc), 80, gain=gain,
+                               type_="dc", peak=90.0)  # fmt: skip
+                charges.append(("elsewhere", at))
+                soc, at = 80.0, at + 60
+            begin, after = soc, soc - use
+            kind = {"kind": "app", "source": "myskoda", "chain": "myskoda"}
+            seldom = {97: "combined_segment", 61: "unallocated"}
+            cls = next((c for n, c in seldom.items() if day % n == 0), None)
+            if not app:
+                kind = {"cls": cls} if cls else {}
+            number = log.trip(
+                at, at + 5 + km, km, round(begin), round(after), **kind
+            )  # fmt: skip
+            drivers[number] = (
+                None
+                if cls == "unallocated" and not app
+                else comparison.OPEN
+                if app or r.random() < 0.02
+                else (ANNA, BEN)[r.random() < 0.4]
+            )
+            soc = after
+            at += 5 + km + r.randrange(60, 500)
+        if soc < 45 and day < last:
+            at = max(at, day * DAY + 20 * 60)
+            gain = round(80 - soc)
+            kwh = gain * 0.77 / 0.9
+            counted = {"reset": True, "high": [us(at + 240), kwh], "peak": 11.0}
+            session = log.session(at - 1, at + 240, counted)
+            log.charge(at, at + 240, round(soc), round(soc), 80, gain=gain,
+                       session=session)  # fmt: skip
+            charges.append(("wallbox", at))
+            soc = 80.0
+    rows = log.rows.segments
+    return comparison.Source(
+        "km",
+        [
+            comparison.Trip(
+                s.segment_id, s.cls, s.source, s.odo_end - s.odo_start,
+                s.start_lo, s.start_hi, s.end_lo,
+            )
+            for s in rows
+        ],
+        [
+            comparison.Entry(
+                s.segment_id, s.odo_end - s.odo_start, drivers[s.segment_id], True
+            )
+            for s in rows
+        ],
+        [
+            comparison.Charge(i, site, us(at))
+            for i, (site, at) in enumerate(charges, start=1)
+        ],
+        evidence=[us(m) for m in range((last - 1030) * DAY, last * DAY + 900, 360)],
+        first=rows[0].start_hi,
+        newest=NOW - 45 * 60_000_000,
+        energy=log.vehicle(),
+    )  # fmt: skip
+
+
+def _statistics() -> dict[str, Any]:
+    """Answers by their request, as the page writes it."""
+    source, today = _history(), date(2031, 5, 21)
+    drivers = [
+        {"driver": d, "name": n, "active": True, "number": i}
+        for i, (d, n) in enumerate(((ANNA, "Anna"), (BEN, "Ben")), start=1)
+    ]
+
+    def answer(kind: str, figure: str | None, day: date = today, **by: str) -> Any:
+        last = today if kind == "range" else None
+        first = date(2030, 5, 22) if kind == "range" else day
+        choice = comparison.Selection(*next(iter(by.items()), ()))
+        parts = figure and {"week": "day", "month": "day", "all": "year"}.get(
+            kind, "month"
+        )
+        ask = statistics.Ask("v", kind, first, last, choice, parts, figure)
+        statistics.check(ask)
+        ctx = SimpleNamespace(now=NOW, tz=TZ)
+        whole = statistics.span_of(ctx, ask, source.first)
+        found = [whole] if parts is None else whole.parts(parts)
+        plans = [comparison.plan(s, source.newest, NOW, TZ) for s in found]
+        data = statistics.Data(
+            {
+                "revision": "1",
+                "published_at": NOW - 360_000_000,
+                "energy_state": "ready",
+            },
+            {"evaluation": 12, "energy": 7},
+            source,
+            plans,
+            comparison.plan(whole, source.newest, NOW, TZ),
+            drivers,
+        )
+        name = statistics.statistics_parts if figure else statistics.statistics
+        return name(data, ask)
+
+    before = date(2030, 5, 21)
+    asked: dict[str, tuple] = {
+        kind: (kind,) for kind in spans.PARTS
+    }  # one of each kind, then the years with everything else
+    asked |= {"year 2030": ("year", before), "future": ("month", date(2031, 6, 9))}
+    result = {k: answer(v[0], None, *v[1:]) for k, v in asked.items()}
+    for name, by in (
+        ("driver-a", {"driver": ANNA}),
+        ("open", {"driver": comparison.OPEN}),
+        ("middle", {"length": "middle"}),
+    ):
+        result[f"year {name}"] = answer("year", None, **by)
+        result[f"year {name} distance"] = answer("year", "distance", **by)
+    for kind in ("week", "month", "quarter", "season", "all"):
+        result[f"{kind} distance"] = answer(kind, "distance")
+    result["future distance"] = answer("month", "distance", date(2031, 6, 9))
+    result["week total_consumption"] = answer("week", "total_consumption")
+    for figure in ("distance", "trips", "total_consumption", "driving", "charged"):
+        result[f"year {figure}"] = answer("year", figure)
+    result["year 2030 distance"] = answer("year", "distance", before)
+    return result
+
+
+def test_examples_of_the_statistics(monkeypatch: Any) -> None:
+    """T-STA-04: what the page shows has been computed (STA-12.1, 12.2).
+
+    Three earlier years are enough here; an answer has ten.
+    """
+    monkeypatch.setattr(comparison, "YEARS_BACK", 3)
+    lines = [
+        f'"{k}": {json.dumps(v, separators=(",", ":"))}'
+        for k, v in _statistics().items()
+    ]
+    text = "{\n" + ",\n".join(lines) + "\n}\n"
+    if WRITE:
+        STATISTICS.write_text(text, encoding="utf-8", newline="\n")
+    assert STATISTICS.read_text(encoding="utf-8") == text

@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 # True from the last step of section 7 of the newest specification on.
-REQUIRE_EVERY_RULE = False  # until the views of stage J are complete
+REQUIRE_EVERY_RULE = True
 REPLACED = {"ENE-33.2", "ENE-33.3"}
 
 _KIND = r"(?:ENE|ANA|LOG|SEC|DBS|STA)"

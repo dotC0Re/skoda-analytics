@@ -31,11 +31,15 @@ Trips and charging (since 0.2.0):
 - With an Easee wallbox, add its "Online" entity under hub → configure →
   "Temperature and wallbox": only then can a charge be recognized as made elsewhere.
 
-Statistics (since 0.5.0):
+Statistics (since 0.5.1):
 
-- Two read commands compare a week, month, quarter, season, year or any range
-  with the year before and the mean of up to five earlier years, also by driver
-  and by length of the trip. The page does not show them yet.
+- The area "Statistics" compares a week, month, quarter, season, year or any
+  range with the year before and the mean of up to five earlier years: as
+  figures, as a chart with its table, by driver and by length of the trip.
+- A running period is compared with the same part of the earlier years.
+  Where a comparison would mislead, the page names the reason instead.
+- Figures from readings and those that the model distributes to trips stand
+  apart. "uncertain" marks a difference that the readings do not prove.
 
 Importing history (since 0.1.1):
 
