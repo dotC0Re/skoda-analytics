@@ -31,6 +31,7 @@ minor version count as tested (D-26).
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.4.0 | As 0.3.3 for the places P and N, and all tests of `spec-0.4.md` of place P passed (T-LOG-01, 02 and 21 to 24, T-SEC-03, T-SEC-05, T-DBS-05, T-ENE-28, T-ENE-29, T-ANA-09, T-TRP-08), with a rule test and a fault sample without open faults (T-QAS-04); B not repeated, because the page is unchanged except for one text; the part of T-LOG-25 on a copy of a backup passed (migration, energies without entries, entries after a rebuild), its part on R open |
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.4.1 | As 0.4.0 for the place P, and T-LOG-26 to T-LOG-29 of `spec-0.4.x.md` passed (P, N and B), with a rule test, a fault sample of `corrections` and faults put into the page; the write part of T-LOG-04 on R open |
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.4.2 | As 0.4.1; only texts changed; all tests of the places P and N and the browser check (B) repeated |
+| 2026.12.3 | 3.14.10 | 3.46.1 | 0.4.3 | As 0.4.2; one fault against ENE-23.4 corrected; all tests of the places P and N repeated, B not, because the page is unchanged |
 
 ## Test helpers (QAS-01, D-21)
 
