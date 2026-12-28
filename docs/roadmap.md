@@ -381,8 +381,8 @@ the energy (5) rise, so the first start evaluates everything again.
 
 Two independent reviews of 0.5.2 (reliability, security, stability, usability,
 structure) found 30 faults, one of them serious, and none that speaks against
-an update. All are corrected except the memory need of a full rebuild, which
-comes with the restructuring in 0.5.4.
+an update. All are corrected; the memory need of a full rebuild came with the
+restructuring in 0.5.4.
 
 | Area | Corrected |
 |---|---|
@@ -394,6 +394,22 @@ comes with the restructuring in 0.5.4.
 | Dialogs | Optional wallbox values could not be cleared; the default import period was invalid a month after the installation; "Start over" renamed the data set before the last step; an entity could be chosen twice; codes instead of texts |
 | Page | An open list closed with every update; no second try for the texts; 12-hour times with a leading zero, split at the end of a line; "yesterday" wrong on the day of a clock change; light form elements in the dark theme |
 | Other | Digits of other scripts in an export, names typed in another Unicode form, diagnostics as a whole missing after one error, place of an error in the log |
+
+### Restructuring (0.5.4)
+
+No visible change, for maintenance and for long recordings:
+
+- A rebuild reads the recording in parts (ANA-05, PAR-116). Its memory no
+  longer grows with the recording: 72 MiB instead of 657 MiB for the synthetic
+  year with two vehicles, 79 MiB for two years, in the same time.
+- `evaluation.py` only computes; `publication.py` holds the published rows and
+  `evaluator.py` the runs. Production and tests use the same run.
+- `balance.py` gave its input to `balance_rows.py` and its chain to
+  `balance_chain.py`.
+- `panel.js` gave reading to `reading.js`, the lower bar to `bar.js`, header and
+  messages to `frame.js`.
+- Units, times and texts that several modules need stand in `units.py`; tests
+  compare what page and program both state, and that a parameter has one value.
 
 ## First installation on R
 

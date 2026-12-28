@@ -128,8 +128,8 @@ def test_constants_of_the_page() -> None:
     assert [float(v) for v in found("stats.js", r"const MILE = ([\d.]+)")] == [
         units.km_per("mi")
     ]
-    for name in ("REFUSALS", "WAITING"):
-        codes = found("panel.js", rf"const {name} = \[(.*?)\]")
+    for file, name in (("bar.js", "REFUSALS"), ("reading.js", "WAITING")):
+        codes = found(file, rf"const {name} = \[(.*?)\]")
         assert codes and set(codes) <= set(api.ERRORS), name
 
 
