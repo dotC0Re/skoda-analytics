@@ -22,7 +22,13 @@ from . import charging, energy_evidence, evaluation, segments, validation
 from .db import Database, now_us
 from .evaluation import SOC_PROVISIONAL, Outcome, Scope
 from .evidence import InputState, RoleBinding, read_bindings, read_input_state
-from .published import CHARGE_BEGIN, FINDING_BEGIN, SEGMENT_BEGIN, SESSION_BEGIN
+from .published import (
+    CHARGE_BEGIN,
+    CHARGE_ENDED,
+    FINDING_BEGIN,
+    SEGMENT_BEGIN,
+    SESSION_BEGIN,
+)
 from .units import canonical
 
 # Flags of `segments.py` (the others are added by the evaluation).
@@ -87,7 +93,7 @@ _SCOPE_QUERIES: Final = (
     " OR end_hi IS NULL OR end_hi >= :c)",
     f"SELECT min({CHARGE_BEGIN}) FROM charging_segment WHERE {CHARGE_BEGIN} < :c"
     " AND (state NOT IN ('consolidated','revised')"
-    " OR coalesce(end_hi, end_lo) IS NULL OR coalesce(end_hi, end_lo) >= :c)",
+    f" OR {CHARGE_ENDED} IS NULL OR {CHARGE_ENDED} >= :c)",
     f"SELECT min({SESSION_BEGIN}) FROM wallbox_session WHERE {SESSION_BEGIN} < :c"
     " AND (state NOT IN ('consolidated','revised') OR end_hi IS NULL"
     " OR end_hi >= :c)",

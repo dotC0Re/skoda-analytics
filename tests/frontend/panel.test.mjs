@@ -854,6 +854,25 @@ test("from a charge to the sessions that may belong to it", async () => {
   assert.equal(page.find(`sessions-${charge.key}`), null);
 });
 
+test("another connection is subscribed to at once", async () => {
+  // LOG-06
+  const page = await open("trips");
+  const old = page.hass.connection;
+  const calls = [];
+  const connection = {
+    addEventListener: (type) => calls.push(`listen ${type}`),
+    removeEventListener: () => {},
+    subscribeMessage: (...args) => {
+      calls.push("subscribe");
+      return old.subscribeMessage(...args);
+    },
+  };
+  page.panel.hass = { ...page.hass, connection };
+  page.panel.hass = { ...page.hass, connection }; // the same one: nothing to do
+  await settled();
+  assert.deepEqual(calls, ["listen ready", "subscribe"]);
+});
+
 test("a page without a vehicle is not loading", async () => {
   // LOG-06
   const page = await open("trips", { vehicles: [] });

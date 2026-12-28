@@ -256,7 +256,7 @@ def test_times_of_the_rows_stand_in_one_place() -> None:
         path.name
         for path in PACKAGE.glob("*.py")
         if re.search(
-            r"coalesce\((c\.)?start_|coalesce\(end_lo", path.read_text("utf-8")
+            r"coalesce\((c\.)?(start_|end_lo|end_hi, end)", path.read_text("utf-8")
         )
     }
     assert own == {"published.py"}

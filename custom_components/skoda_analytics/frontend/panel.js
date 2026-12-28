@@ -99,11 +99,13 @@ class SkodaAnalyticsPanel extends HTMLElement {
   // -- properties set by Home Assistant ------------------------------------
 
   set hass(hass) {
-    const first = this.#hass === null;
+    const connection = this.#hass?.connection;
     this.#hass = hass;
     this.toggleAttribute("dark", Boolean(hass.themes?.darkMode));
     this.#texts.update(hass);
-    if (first && this.isConnected) this.#subscription.connect(hass.connection);
+    if (this.isConnected && hass.connection !== connection) {
+      this.#subscription.connect(hass.connection);
+    }
   }
 
   get hass() {

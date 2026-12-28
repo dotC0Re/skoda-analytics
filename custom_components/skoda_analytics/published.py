@@ -20,6 +20,8 @@ FINDING_BEGIN: Final = "coalesce(at_lo, at_hi)"
 SEGMENT_END: Final = "coalesce(end_lo, end_hi, start_hi)"
 CHARGE_END: Final = f"coalesce(end_lo, end_hi, {CHARGE_BEGIN})"
 
+CHARGE_ENDED: Final = "coalesce(end_hi, end_lo)"  # NULL while it lasts
+
 # The widest times, for the entries of a person (LOG-22.2, 22.7).
 CHARGE_FIRST: Final = "coalesce(start_lo, start_hi, end_lo, end_hi)"
 CHARGE_LAST: Final = "coalesce(end_hi, end_lo, start_hi, start_lo)"

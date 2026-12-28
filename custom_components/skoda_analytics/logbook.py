@@ -17,7 +17,7 @@ from .charging import ChargingParams
 from .corrections import Target, root
 from .entries import read_entries
 from .periods import split_period
-from .published import CHARGE_FIRST, CHARGE_LAST, SESSION_LAST
+from .published import CHARGE_BEGIN, CHARGE_FIRST, CHARGE_LAST, SESSION_LAST
 
 if TYPE_CHECKING:
     from .corrections import Command, Logbook, Row
@@ -403,7 +403,7 @@ def read_charge_entries(
         and period["start"] <= s["start"]["hi"] < period["end"]
     ]
 
-    begin = views.CHARGE_BEGIN
+    begin = CHARGE_BEGIN
     rows = views.read_charge_rows(
         db, ctx, vehicle, f"{begin} >= :a AND {begin} < :b", **bounds
     )
