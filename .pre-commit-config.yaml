@@ -7,6 +7,12 @@ repos:
         entry: python scripts/check_private_data.py
         language: system
         types: [text]
+      - id: copy-texts
+        name: Copy the English texts and compare the German ones
+        entry: python scripts/copy_texts.py
+        language: system
+        pass_filenames: false
+        files: custom_components/skoda_analytics/(strings\.json|translations/)
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.7
     hooks:

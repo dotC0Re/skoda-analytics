@@ -145,7 +145,7 @@ flowchart LR
 - `manifest.json`: `after_dependencies: ["skoda"]`, `dependencies: []`, `iot_class: "calculated"`, `config_flow: true`, `integration_type: "hub"`, `single_config_entry: true` (one hub per installation, ARC-02), `categories: ["vehicles_transport.cars_evs"]`, `version` equal to the release tag (QAS-05), plus `domain`, `name`, `codeowners`, `documentation` and `issue_tracker`.
 - Brand assets in the package: `brand/icon.png` (256 × 256) and `brand/icon@2x.png` (512 × 512). The Marketplace validation fails without brand assets, unless the domain is listed in the Home Assistant brands repository (QAS-05).
 - `hacs.json` in the repository root with `name` and the minimum Home Assistant version (`homeassistant`) of the supported minor version (SRC-09); required for Marketplace updates (QAS-05).
-- Translations in English and German for the config flow, repair issues and entities: `strings.json` is the English source, `translations/en.json` an identical copy (a custom integration loads only `translations/`), `translations/de.json` the German localization with the same keys. A test keeps the three files in step.
+- Translations in English and German for the config flow, repair issues and entities: `strings.json` is the English source, `translations/en.json` an identical copy (a custom integration loads only `translations/`), `translations/de.json` the German localization with the same keys. `scripts/copy_texts.py` writes the copy and names missing German keys; a test keeps the three files in step.
 
 *Package layout (informative)*
 
