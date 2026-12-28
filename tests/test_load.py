@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -108,9 +109,9 @@ async def test_rebuild_of_a_year(
     computations: list[tuple[float, bool]] = []
     original_compute = balance.compute
 
-    def compute(*args: Any) -> Any:
+    def compute(*args: Any, **kwargs: Any) -> Any:
         begin = time.monotonic()
-        result = original_compute(*args)
+        result = original_compute(*args, **kwargs)
         in_loop = threading.get_ident() == hass.loop_thread_id
         computations.append((time.monotonic() - begin, in_loop))
         return result
@@ -238,10 +239,11 @@ async def _measure_api(hass: HomeAssistant, runtime: Any, mileage: str) -> None:
     for name, granularity in [("info", ""), ("quality", ""), *requests]:
         for value in range(20):
             hass.states.async_set(mileage, str(30_000 + value))
-        message = {"vehicle": "vehicle-synthetic-a"}
+        message = {} if name == "info" else {"vehicle": "vehicle-synthetic-a"}
         if granularity:
             message |= {"granularity": granularity, "date": day.date().isoformat()}
-        answer = await api.COMMANDS[name][0](hass, reader, message)
+        handler, schema = api.COMMANDS[name]
+        answer = await handler(hass, reader, vol.Schema(schema)(message))
         results[f"{name} {granularity}".strip()] = round(jobs[-1] * 1000)
         if name == "logbook":
             assert answer["days"]
