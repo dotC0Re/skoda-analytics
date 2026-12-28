@@ -292,6 +292,11 @@ only new installations get entity IDs from the new names. Released as 0.4.2 on
 
 ### I Statistics, backend (0.5.0)
 
+Implementation specification: [`docs/spec-0.5.md`](spec-0.5.md), draft of
+2026-12-28, reviewed twice independently; waits for the owner's approval of F-75
+to F-82. Its first step corrects a small fault against ENE-23.4 that the review
+found in the released evaluation.
+
 1. Filters and periods with time zone, DST, ISO weeks, seasons and partial
    periods (STA-01).
 2. Metrics with coverage, pooled consumption and separate evidence classes
