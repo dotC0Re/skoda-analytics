@@ -18,10 +18,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from custom_components.skoda_analytics.balance import (
+from custom_components.skoda_analytics.balance import compute
+from custom_components.skoda_analytics.balance_rows import (
     BalanceParams,
     async_read_rows,
-    compute,
 )
 from custom_components.skoda_analytics.comparison import (
     Charge,

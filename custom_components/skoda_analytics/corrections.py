@@ -370,7 +370,7 @@ class Logbook:
     links: dict[int, Link]  # by session_id
     unused: set[int]  # receipts and links that land on one charge (LOG-22.7)
     charge_numbers: dict[tuple[str, int, str], int]  # role, id, field
-    _places: dict[tuple[int, int], tuple[Any, ...]]
+    placed: dict[tuple[int, int], tuple[Any, ...]]
 
     def effective(self, no: int) -> bool:
         """Whether a command has an effect."""
@@ -379,7 +379,7 @@ class Logbook:
     def places(self, c: Command) -> set[Any]:
         """What the targets of a command are now: rows, or role and ID."""
         return {
-            p for i in range(len(c.targets)) for p in self._places.get((c.no, i), ())
+            p for i in range(len(c.targets)) for p in self.placed.get((c.no, i), ())
         }
 
     def earliest(self, row: Row) -> int | None:
@@ -414,7 +414,7 @@ class Logbook:
     def gone(self, no: int) -> bool:
         """Whether no target of a command has a place (LOG-30.9)."""
         c = self.commands[no]
-        return not any(self._places.get((no, i)) for i in range(len(c.targets)))
+        return not any(self.placed.get((no, i)) for i in range(len(c.targets)))
 
     def landed(self, name: str, role: str, item: int) -> list[int]:
         """The effective commands of a field on a charge or session."""
@@ -647,7 +647,7 @@ def _fields(book: Logbook, commands: Sequence[Command], rows: list[Row]) -> None
                 places = [r for r in every.near(_made_for(first)) if not r.explained]
             else:
                 places = trips.place(t)
-            book._places[c.no, i] = tuple(places)
+            book.placed[c.no, i] = tuple(places)
             for r in places:
                 r.numbers[name] = max(r.numbers[name], c.no)
             if c.kind not in values or c.no in book.ineffective:
@@ -752,7 +752,7 @@ def _items(
         if len(ids) > 1 and ids[1] in imported:
             ids[1] = None
         for i, (t, item) in enumerate(zip(first.targets, ids, strict=True)):
-            book._places[c.no, i] = () if item is None else ((t.role, item),)
+            book.placed[c.no, i] = () if item is None else ((t.role, item),)
             if item is not None:
                 book.charge_numbers[t.role, item, name] = c.no
         if c.kind == "undo" or c.no in book.ineffective:

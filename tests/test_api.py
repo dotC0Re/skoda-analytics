@@ -43,8 +43,9 @@ from custom_components.skoda_analytics.energy_model import (
     TripEnergy,
     UsualConsumption,
 )
-from custom_components.skoda_analytics.evaluation import Evaluator, config_hash
+from custom_components.skoda_analytics.evaluator import Evaluator
 from custom_components.skoda_analytics.evidence import read_bindings
+from custom_components.skoda_analytics.publication import config_hash
 from custom_components.skoda_analytics.sensor import ENERGY_QUANTITIES
 
 from .conftest import flushed, setup_hub, until, vehicle

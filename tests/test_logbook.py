@@ -39,7 +39,7 @@ from custom_components.skoda_analytics.energy_model import (
     TripEnergy,
 )
 from custom_components.skoda_analytics.entries import Logbooks
-from custom_components.skoda_analytics.evaluation import invalidate, invalidate_imports
+from custom_components.skoda_analytics.publication import invalidate, invalidate_imports
 
 from .conftest import until
 from .synthetic_energy import FakeVehicle

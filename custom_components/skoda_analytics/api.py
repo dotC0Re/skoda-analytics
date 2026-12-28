@@ -31,7 +31,7 @@ from . import commands, logbook, statistics, views
 from .comparison import Selection
 from .const import CONF_LABEL, CONF_VEHICLE_ID, CONF_WALLBOX, DOMAIN
 from .db import Database, now_us
-from .evaluation import ISSUE_FAILED
+from .evaluator import ISSUE_FAILED
 from .monitor import signal_status
 from .runtime import NoWriter, WriterPaused
 from .views import Context, ReadError, Request

@@ -23,7 +23,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.skoda_analytics import api, backup, balance, evaluation, evidence
+from custom_components.skoda_analytics import (
+    api,
+    backup,
+    balance,
+    balance_rows,
+    evidence,
+    publication,
+)
 from custom_components.skoda_analytics.const import (
     CONF_CAPACITY,
     CONF_TEMPERATURE,
@@ -97,7 +104,7 @@ async def test_rebuild_of_a_year(
 
         monkeypatch.setattr(evidence, name, spy)
     publications: list[float] = []
-    original_publish = evaluation.publish
+    original_publish = publication.publish
 
     def publish(*args: Any) -> Any:
         begin = time.monotonic()
@@ -105,7 +112,7 @@ async def test_rebuild_of_a_year(
         publications.append(time.monotonic() - begin)
         return result
 
-    monkeypatch.setattr(evaluation, "publish", publish)
+    monkeypatch.setattr(publication, "publish", publish)
     computations: list[tuple[float, bool]] = []
     original_compute = balance.compute
 
@@ -118,7 +125,7 @@ async def test_rebuild_of_a_year(
 
     monkeypatch.setattr(balance, "compute", compute)
     jobs: list[float] = []
-    original_read = balance.async_read_rows
+    original_read = balance_rows.async_read_rows
 
     async def read_rows(runtime: Any, version: int) -> Any:
         original_query = runtime.async_query
@@ -136,7 +143,7 @@ async def test_rebuild_of_a_year(
             patch.setattr(runtime, "async_query", query)
             return await original_read(runtime, version)
 
-    monkeypatch.setattr(balance, "async_read_rows", read_rows)
+    monkeypatch.setattr(balance_rows, "async_read_rows", read_rows)
 
     started = time.monotonic()
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -172,6 +179,7 @@ async def test_rebuild_of_a_year(
     assert pages and max(pages) <= page_rows
     assert publications and len(publications) <= 3  # a discarded run may repeat
     assert incremental_rows < rebuild_rows // 20  # days, not the year
+    assert rss_rebuild < 150 * 1024  # KiB; PAR-116: far from the whole year
     segments = await rows(
         hass,
         entry,

@@ -14,7 +14,7 @@ the same as in a run over all evidence.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
 from .validation import Trip
@@ -65,6 +65,7 @@ class InputState:
     # Capture time of the newest observation: own evidence later than it comes
     # from a clock that was ahead. None: no limit.
     clock: int | None = None
+    until: int | None = None  # a part of a rebuild reads no later imported state
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +149,32 @@ def read_bindings(db: Database) -> list[RoleBinding]:
         roles,
     ).fetchall()
     return [RoleBinding(*row) for row in rows]
+
+
+def read_part(
+    db: Database, state: InputState, after_seq: int, rows: int
+) -> tuple[InputState, int | None]:
+    """The next part of a rebuild: at most `rows` observations after `after_seq`.
+
+    What a run would have read when the last of them was captured, and the
+    earliest capture time in it. The last part ends with the input state.
+    """
+    upper = after_seq + rows
+    if upper >= state.upper_seq:
+        part = state
+    else:
+        clock = db.conn.execute(
+            "SELECT captured_at FROM observation WHERE seq <= ?"
+            " ORDER BY seq DESC LIMIT 1",
+            (upper,),
+        ).fetchone()
+        at = None if clock is None else clock[0]
+        part = replace(state, upper_seq=upper, clock=at, until=at)
+    (earliest,) = db.conn.execute(
+        "SELECT min(captured_at) FROM observation WHERE seq > ? AND seq <= ?",
+        (after_seq, part.upper_seq),
+    ).fetchone()
+    return part, earliest
 
 
 def _value(state: str | None, value_num: float | None) -> tuple[float | None, ...]:
@@ -353,18 +380,26 @@ def read_imported_page(
     upper_import: int,
     limit: int,
     since_us: int | None = None,
+    until_us: int | None = None,
 ) -> list[Evidence]:
     """Imported history of a binding not covered by own recording (TRP-07).
 
     Only finished runs up to `upper_import`; rows with `own_coverage = 1`
     duplicate own evidence of higher rank and are not read. With `since_us`
-    only states at or after it (a window).
+    only states at or after it (a window), with `until_us` none later.
     """
     rows = db.conn.execute(
         _IMPORTED_COLUMNS + " WHERE s.binding_id = ? AND s.import_id > ?"
         " AND s.run_id <= ? AND r.status != 'running' AND s.own_coverage = 0"
-        " AND s.at >= ? ORDER BY s.import_id LIMIT ?",
-        (binding_id, after_id, upper_import, since_us or -(2**62), limit),
+        " AND s.at >= ? AND s.at <= ? ORDER BY s.import_id LIMIT ?",
+        (
+            binding_id,
+            after_id,
+            upper_import,
+            -(2**62) if since_us is None else since_us,
+            2**62 if until_us is None else until_us,
+            limit,
+        ),
     ).fetchall()
     return [
         Evidence(binding_id, at, *_value(state, num), "ha_history", f"i:{iid}", None)
@@ -460,6 +495,7 @@ async def async_read_binding(
                 state.upper_import,
                 page_rows,
                 None if window is None else window[0],
+                state.until,
             )
         )
         imported += page

@@ -24,7 +24,7 @@ from custom_components.skoda_analytics.const import (
     DOMAIN,
 )
 from custom_components.skoda_analytics.db import Database
-from custom_components.skoda_analytics.evaluation import Evaluator
+from custom_components.skoda_analytics.evaluator import Evaluator
 from custom_components.skoda_analytics.runtime import db_path
 from custom_components.skoda_analytics.writer import AddGap
 
@@ -322,10 +322,11 @@ async def test_unclear_commit_of_control_items(
     monkeypatch.setattr(Database, "commit", commit)
     runtime.writer.submit(AddGap("source_outage", None, 1, 2, None))
     await until(hass, lambda: not armed)
-    await flushed(hass, entry)
-    gaps = await rows(
-        hass, entry, "SELECT count(*) FROM gap WHERE cause = 'source_outage'"
-    )
+    count = "SELECT count(*) FROM gap WHERE cause = 'source_outage'"
+    for _ in range(200):  # queries are also answered before the retry
+        if (gaps := await rows(hass, entry, count)) != [(0,)]:
+            break
+        await asyncio.sleep(0.05)
     assert gaps == [(1,)]
 
 

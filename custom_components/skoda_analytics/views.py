@@ -19,12 +19,11 @@ from hashlib import blake2b
 from typing import TYPE_CHECKING, Any, Final
 
 from . import segments
-from .balance import BalanceParams
+from .balance import DEFAULT_PARAMS
 from .charging import ChargeFlag
 from .consumption import ConsumptionParams
 from .energy_model import ENERGY_VERSION, FLAGS
 from .entries import Logbooks, last_command, read_entries
-from .evaluation import config_hash
 from .evidence import mileage_evidence, read_bindings
 from .periods import (
     PeriodValue,
@@ -33,6 +32,7 @@ from .periods import (
     period_bounds,
     split_period,
 )
+from .publication import config_hash
 from .units import CHARGE_BEGIN, rounded, to_us
 
 if TYPE_CHECKING:
@@ -567,7 +567,7 @@ def has_evidence(
 
 
 _MODEL: Final = ConsumptionParams()
-_BALANCE: Final = BalanceParams()
+_BALANCE: Final = DEFAULT_PARAMS
 CHANGE_SHOWN: Final = 60 * 24 * 3_600_000_000  # PAR-97, µs
 
 

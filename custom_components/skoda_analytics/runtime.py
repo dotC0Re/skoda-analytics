@@ -45,10 +45,11 @@ from .const import (
 from .db import Database, StartState, now_us
 from .energy_model import EnergyResult
 from .entries import Logbooks
-from .evaluation import Evaluator, invalidate_imports
+from .evaluator import Evaluator
 from .evidence import INSTALLATION_ROLES, VEHICLE_ROLES
 from .history import close_interrupted
 from .monitor import Monitor
+from .publication import invalidate_imports
 from .roles import Consent
 from .writer import Activate, AddBinding, AddGap, AddVehicle, EndBinding, Writer
 

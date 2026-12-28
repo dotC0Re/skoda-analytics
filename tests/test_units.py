@@ -59,5 +59,5 @@ def test_a_parameter_has_one_value() -> None:
         }
         for name, number in names:
             values[number][path.stem] = defaults[name]
-    assert {"energy_evidence", "balance"} <= values["PAR-59"].keys()
+    assert {"energy_evidence", "balance_rows"} <= values["PAR-59"].keys()
     assert {n: v for n, v in values.items() if len(set(v.values())) > 1} == {}

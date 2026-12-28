@@ -3,10 +3,10 @@
 One fault at a time, in a temporary copy, never in the working tree: a
 comparison at its limit (`<` to `<=`, `==` to `!=`, `in` to `not in`), a sign
 (`+` and `-`, `-x` to `+x`), `min` and `max`, `and`, `or`, `not`, or a number.
-The tests are `tests/test_<module>.py`; a fault is found if they fail or
-exceed the time limit. Exit code 1 if a fault is not found and not listed in
-`EXCEPTIONS` with the reason why it changes no result, or if a listed one does
-not exist any more.
+The tests are `tests/test_<module>.py` or those that `TESTS` names; a fault is
+found if they fail or exceed the time limit. Exit code 1 if a fault is not found
+and not listed in `EXCEPTIONS` with the reason why it changes no result, or if a
+listed one does not exist any more.
 
 From Windows, in the repository root, with the test environment that
 `scripts/check.ps1` has built:
@@ -39,9 +39,11 @@ ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = Path("custom_components", "skoda_analytics")
 PURE = (
     "units", "energy", "segments", "charging", "periods", "spans", "comparison",
-    "validation", "estimate", "consumption", "energy_evidence", "balance",
-    "corrections",
+    "validation", "estimate", "consumption", "energy_evidence", "balance_rows",
+    "balance_chain", "balance", "corrections",
 )  # fmt: skip
+# Modules that are parts of one and share its tests.
+TESTS = {"balance_rows": "balance", "balance_chain": "balance"}
 MEMORY = 4 * 1024**3  # per test run, so that a runaway fault cannot take all
 
 # Faults that change no result: module -> source line -> change -> reason.
@@ -304,7 +306,7 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             " -> current.value is not None or earlier.value is not None": _ASSERT
         },
     },
-    "balance": {
+    "balance_rows": {
         "if meter < lo - p.meter_tolerance - EPS:": {
             "meter < lo - p.meter_tolerance - EPS"
             " -> meter <= lo - p.meter_tolerance - EPS": _EPS
@@ -313,20 +315,27 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "meter > hi + p.meter_tolerance + EPS"
             " -> meter >= hi + p.meter_tolerance + EPS": _EPS
         },
-        "_OPEN: Final = Anchor(0.0, 100.0, 50.0)": {
+    },
+    "balance_chain": {
+        "OPEN_ANCHOR: Final = Anchor(0.0, 100.0, 50.0)": {
             "Anchor(0.0, 100.0, 50.0) -> Anchor(0.0, 100.0, 100.0)": (
                 "no run begins or ends at a missing anchor"
             )
         },
         "CHARGE, row, row.start_lo, row.start_hi, row.end_lo, row.end_hi, 0.0": {
-            "_Node(CHARGE, row, row.start_lo, row.start_hi, row.end_lo, row.end_hi,"
-            " 0.0) -> _Node(CHARGE, row, row.start_lo, row.start_hi, row.end_lo,"
+            "Node(CHARGE, row, row.start_lo, row.start_hi, row.end_lo, row.end_hi,"
+            " 0.0) -> Node(CHARGE, row, row.start_lo, row.start_hi, row.end_lo,"
             " row.end_hi, 1.0)": _CHARGE
         },
         "item = Item(CHARGE, *limits, 0.0, c.wallbox, c.receipt)": {
             "Item(CHARGE, *limits, 0.0, c.wallbox, c.receipt)"
             " -> Item(CHARGE, *limits, 1.0, c.wallbox, c.receipt)": _CHARGE
         },
+        "if both[0] <= both[1] + EPS:": {
+            "both[0] <= both[1] + EPS -> both[0] < both[1] + EPS": _EPS
+        },
+    },
+    "balance": {
         "return drop >= self._p.point_min_drop - EPS": {
             "drop >= self._p.point_min_drop - EPS"
             " -> drop > self._p.point_min_drop - EPS": _EPS
@@ -338,9 +347,6 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
         "assert park.value is not None and park.range is not None": {
             "park.value is not None and park.range is not None"
             " -> park.value is not None or park.range is not None": _ASSERT
-        },
-        "if both[0] <= both[1] + EPS:": {
-            "both[0] <= both[1] + EPS -> both[0] < both[1] + EPS": _EPS
         },
         "if drop < self._p.point_min_drop - EPS:": {
             "drop < self._p.point_min_drop - EPS"
@@ -622,6 +628,10 @@ def faults(module: str) -> list[Fault]:
     return sorted(out, key=lambda f: (f.line, f.column))
 
 
+def _tests(module: str) -> str:
+    return TESTS.get(module, module)
+
+
 class Copy:
     """A temporary copy of the integration and its tests."""
 
@@ -647,7 +657,7 @@ class Copy:
         init = self.path / PACKAGE / "__init__.py"
         init.write_text("" if light else self.init, encoding="utf-8")
         env = os.environ | {"PYTHONDONTWRITEBYTECODE": "1"}
-        command = [sys.executable, "-m", "pytest", f"tests/test_{module}.py"]
+        command = [sys.executable, "-m", "pytest", f"tests/test_{_tests(module)}.py"]
         command += ["-x", "-q", "-p", "no:cacheprovider"]
         if light:
             env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
@@ -689,7 +699,10 @@ def main() -> int:
     args = parser.parse_args()
     modules = args.modules or PURE
     for module in modules:
-        for path in (PACKAGE / f"{module}.py", Path("tests", f"test_{module}.py")):
+        for path in (
+            PACKAGE / f"{module}.py",
+            Path("tests", f"test_{_tests(module)}.py"),
+        ):
             if not (ROOT / path).is_file():
                 parser.error(f"{path.as_posix()} is missing")
     if sys.platform != "win32":

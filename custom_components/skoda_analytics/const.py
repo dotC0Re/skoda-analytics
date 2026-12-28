@@ -71,6 +71,7 @@ class Params:
     eval_debounce: float = 60.0  # PAR-44
     eval_page_rows: int = 5_000  # PAR-45
     eval_interval: float = 900.0  # PAR-47
+    eval_part_rows: int = 250_000  # PAR-116
     api_page_days: int = 31  # PAR-50
 
 

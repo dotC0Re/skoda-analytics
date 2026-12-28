@@ -11,32 +11,31 @@ read a bounded window, and the rows must equal those of a full rebuild.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from custom_components.skoda_analytics import segments
+from custom_components.skoda_analytics import publication
 from custom_components.skoda_analytics.const import Params
 from custom_components.skoda_analytics.db import Database
-from custom_components.skoda_analytics.evaluation import (
-    Evaluator,
-    Scope,
-    compute,
-    config_hash,
-    invalidate,
-    invalidate_imports,
-    publish,
-    read_scope,
-)
+from custom_components.skoda_analytics.evaluation import Scope, compute
+from custom_components.skoda_analytics.evaluator import async_run_once
 from custom_components.skoda_analytics.evidence import (
     ENERGY_INSTALLATION_ROLES,
     ENERGY_VEHICLE_ROLES,
     INSTALLATION_ROLES,
     VEHICLE_ROLES,
-    async_read_trips,
     read_bindings,
     read_input_state,
+    window_start,
+)
+from custom_components.skoda_analytics.publication import (
+    config_hash,
+    invalidate,
+    invalidate_imports,
+    read_scope,
 )
 
 from .synthetic_polls import MIN, WALLBOX, Story, data_set, store
@@ -52,6 +51,7 @@ class _Runtime:
         self.db = db
         self.params = Params()
         self.rows_read = 0
+        self.computed: list[int] = []  # evidence of each computation
 
     async def async_query(self, fn: Any, wait: float = 30) -> Any:
         result = fn(self.db)
@@ -104,22 +104,29 @@ def _data_set(path: Path) -> Database:
 
 
 async def _run(rt: _Runtime) -> Scope | None:
-    """One evaluation run as `Evaluator._async_run` does it."""
-    db = rt.db
-    state = read_input_state(db)
-    bindings = read_bindings(db)
-    chash = config_hash(bindings)
-    scope = read_scope(db, state, chash, segments.Params().consolidate_after)
-    reader = Evaluator.__new__(Evaluator)
-    reader.runtime = rt
-    evidence = await reader._async_read(state, bindings, scope)
-    trips = await async_read_trips(rt, state, rt.params.eval_page_rows)
-    outcome = compute(bindings, evidence, trips, scope, state.clock)
-    kind = "rebuild" if scope is None else "incremental"
-    assert await rt.async_transaction(
-        lambda d, _s: publish(d, state, kind, chash, 0, outcome)
-    )
-    return scope
+    """One evaluation run; its scope, None for a rebuild."""
+
+    async def inline(fn: Any, *args: Any) -> Any:
+        if fn is compute:
+            rt.computed.append(sum(map(len, args[1].values())))
+        return fn(*args)
+
+    run = await async_run_once(rt, inline)
+    assert run is not None and run.run_id
+    return run.scope
+
+
+async def _same_rebuilt(rt: _Runtime, expected: dict[str, list]) -> None:
+    """A rebuild gives these rows, at once and in parts (PAR-116)."""
+    params, upper = rt.params, read_input_state(rt.db).upper_seq
+    for rows in (upper, upper // 2, upper // 5):
+        rt.params = replace(params, eval_part_rows=rows)
+        rt.computed.clear()
+        await rt.async_transaction(lambda db, _s: invalidate(db))
+        assert await _run(rt) is None
+        assert _rows(rt.db) == expected, rows
+        assert len(rt.computed) == -(-upper // rows)
+    rt.params = params
 
 
 def _rows(db: Database) -> dict[str, list]:
@@ -164,9 +171,7 @@ async def test_bounded_runs_equal_a_rebuild(tmp_path: Path) -> None:
     bounded = _rows(db)
     assert bounded["segment"] and bounded["charging"] and bounded["session"]
 
-    await rt.async_transaction(lambda d, _s: invalidate(d))
-    assert await _run(rt) is None
-    assert _rows(db) == bounded
+    await _same_rebuilt(rt, bounded)
     db.close()
 
 
@@ -198,17 +203,47 @@ async def test_wrong_clock(tmp_path: Path, days: float) -> None:
         store(db.conn, part)
         kinds.append(await _run(rt) is None)
     assert kinds.count(True) <= 3  # not every run anew while the clock is off
-    bounded = _rows(db)
-    trips = db.conn.execute(
-        "SELECT sum(odo_end - odo_start), count(*) FROM segment"
-        " WHERE class = 'candidate_trip'"
-    ).fetchone()
-    assert trips == (9 * 20, 9) or (days < -1 and trips[0] > 9 * 20)
-    await rt.async_transaction(lambda d, _s: invalidate(d))
-    await _run(rt)
     if days > -1:
-        assert _rows(db) == bounded
+        await _same_rebuilt(rt, _rows(db))
+    for part_rows in (10**6, len(rows) // 5):
+        trips = db.conn.execute(
+            "SELECT sum(odo_end - odo_start), count(*) FROM segment"
+            " WHERE class = 'candidate_trip'"
+        ).fetchone()
+        assert trips == (9 * 20, 9) or (days < -1 and trips[0] > 9 * 20)
+        rt.params = replace(rt.params, eval_part_rows=part_rows)
+        await rt.async_transaction(lambda d, _s: invalidate(d))
+        await _run(rt)
     db.close()
+
+
+async def test_window_too_large_for_the_memory(tmp_path: Path) -> None:
+    """ANA-05, PAR-116: an old invalid range is not read at once."""
+    path = tmp_path / "observations.db"
+    rt = _Runtime(_data_set(path))
+    fill_year(path, days=6)
+    await _run(rt)
+    expected = _rows(rt.db)
+    params, at = rt.params, YEAR_START_US + DAY_US
+
+    async def again(part_rows: int) -> Scope | None:
+        rt.params = replace(params, eval_part_rows=part_rows)
+        rt.computed.clear()
+        await rt.async_transaction(lambda db, _s: publication._mark_invalid(db, at))
+        scope = await _run(rt)
+        assert _rows(rt.db) == expected
+        return scope
+
+    scope = await again(10**6)
+    assert scope is not None and scope.cutoff <= at
+    upper = read_input_state(rt.db).upper_seq
+    window = upper - window_start(rt.db, scope.since)
+    assert await again(window + 1) is not None and len(rt.computed) == 1
+    assert await again(window) is None and len(rt.computed) == 2
+    assert await again(upper) is not None
+    assert await again(upper // 6) is None
+    assert max(rt.computed) < upper // 2  # a part and the day before it
+    rt.db.close()
 
 
 async def test_import_after_publication_and_same_input(tmp_path: Path) -> None:
@@ -250,14 +285,10 @@ async def test_import_after_publication_and_same_input(tmp_path: Path) -> None:
     )
     await rt.async_transaction(lambda d, _s: invalidate_imports(d))
     scope = await _run(rt)
-    assert (
-        scope is not None and scope.cutoff <= YEAR_START_US - DAY_US + 8 * 3_600_000_000
-    )
+    assert scope is not None and scope.cutoff <= YEAR_START_US - DAY_US + 480 * MIN
     imported = _rows(db)
     assert any(row[3] == "ha_history" for row in imported["segment"])
-    await rt.async_transaction(lambda d, _s: invalidate(d))
-    assert await _run(rt) is None
-    assert _rows(db) == imported
+    await _same_rebuilt(rt, imported)
 
     # Later runs begin at the last own value, not at an older imported one, and
     # a rebuild takes the temperature from both in the order of time.
@@ -268,9 +299,7 @@ async def test_import_after_publication_and_same_input(tmp_path: Path) -> None:
     bounded = _rows(db)
     evidence = [json.loads(row[18]) for row in bounded["segment"] if row[3] == "own"]
     assert evidence and all(e["energy"]["temp"] for e in evidence)
-    await rt.async_transaction(lambda d, _s: invalidate(d))
-    assert await _run(rt) is None
-    assert _rows(db) == bounded
+    await _same_rebuilt(rt, bounded)
 
     # T-ANA-02: another parameter value is another configuration hash.
     state = read_input_state(db)
@@ -327,7 +356,5 @@ async def test_window_that_begins_anywhere(
     expected = None if unplugged is None else unplugged * MIN
     assert all(row[3] == expected for row in bounded["session"])
     assert len(bounded["session"]) == (chains == 0)
-    await rt.async_transaction(lambda d, _s: invalidate(d))
-    assert await _run(rt) is None
-    assert _rows(db) == bounded
+    await _same_rebuilt(rt, bounded)
     db.close()

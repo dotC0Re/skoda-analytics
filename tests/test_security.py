@@ -19,7 +19,7 @@ from custom_components.skoda_analytics.const import CONF_TEMPERATURE, CONF_WALLB
 from custom_components.skoda_analytics.diagnostics import (
     async_get_config_entry_diagnostics,
 )
-from custom_components.skoda_analytics.evaluation import Evaluator
+from custom_components.skoda_analytics.evaluator import Evaluator
 from custom_components.skoda_analytics.runtime import db_path
 from custom_components.skoda_analytics.trips import parse, store
 

@@ -17,17 +17,16 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from custom_components.skoda_analytics.balance import (
-    _TABLES,
+from custom_components.skoda_analytics.balance import compute
+from custom_components.skoda_analytics.balance_chain import Builder
+from custom_components.skoda_analytics.balance_rows import (
+    TABLES,
     BalanceParams,
     ChargeRow,
-    Quantity,
     Rows,
     SegmentRow,
     SessionRow,
-    _Builder,
     async_read_rows,
-    compute,
     session_energy,
 )
 from custom_components.skoda_analytics.consumption import Consumption
@@ -35,6 +34,7 @@ from custom_components.skoda_analytics.energy_model import (
     Doubts,
     EnergyEntries,
     Part,
+    Quantity,
     VehicleEntries,
 )
 from custom_components.skoda_analytics.segments import CONTAINS_STOPS, MINUTE
@@ -204,13 +204,13 @@ def test_trip_anchors(args: dict, expected: tuple) -> None:
     """
     log = Log()
     log.trip(0, 20, 10, **({"soc": 50, "parked": 47} | args))
-    node = _Builder(C, {}, (), BalanceParams()).segment(log.rows.segments[0])
+    node = Builder(C, {}, (), BalanceParams()).segment(log.rows.segments[0])
     assert bands(node) == expected
 
 
 def _start_band(before_end: float | None, **charge: Any) -> tuple:
     log = Log()
-    builder = _Builder(C, {}, (), BalanceParams())
+    builder = Builder(C, {}, (), BalanceParams())
     before = None
     if before_end is not None:
         log.trip(before_end - 20, before_end, 10, 60, None)
@@ -290,7 +290,7 @@ def test_charge_end(charge: dict, expected, reason, near_full: bool) -> None:
         del log.rows.charges[0].energy["end"]
     else:
         log.rows.charges[0].energy["end"] = [us(x) for x in raw]
-    node = _Builder(C, {}, (), BalanceParams()).charge(log.rows.charges[0])
+    node = Builder(C, {}, (), BalanceParams()).charge(log.rows.charges[0])
     assert (bands(node)[1], node.no_value) == (expected, reason)
     assert ("near_full" in node.flags) is near_full
 
@@ -400,7 +400,7 @@ def test_limits() -> None:
     log.trip(300, 360, 10, 41, 38, unit="mi")
     log.trip(400, 460, 10, 38, 35, cls="combined_segment", start_lo=None)
     log.rows.segments[4] = log.rows.segments[4]._replace(start_lo=None)
-    builder = _Builder(C, {}, (), BalanceParams())
+    builder = Builder(C, {}, (), BalanceParams())
     nodes = [builder.segment(s) for s in log.rows.segments]
     limits = [tuple(round(x * P, 3) for x in n.limits) for n in nodes]
     assert limits[:4] == [
@@ -441,9 +441,9 @@ def test_weights() -> None:
     for end in (5, 7):  # at least 1 m
         log.trip(0, 0, 1, 50, 50)
         log.trip(end, end, 1, 50, 50)
-        nodes = [_Builder(C, {}, (), BalanceParams()).segment(x)
+        nodes = [Builder(C, {}, (), BalanceParams()).segment(x)
                  for x in log.rows.segments[-2:]]  # fmt: skip
-        item, *_ = _Builder(C, {}, (), BalanceParams()).parking(*nodes)
+        item, *_ = Builder(C, {}, (), BalanceParams()).parking(*nodes)
         assert item.weight == pytest.approx(max(0.001, end / 6000))
     # Ten days are 2.4 km beside two trips of 10 + 0.75 km: 6 points over 23.9.
     log = Log()
@@ -470,7 +470,7 @@ def test_rows_are_read_in_pages() -> None:
     conn = sqlite3.connect(":memory:")
     conn.execute("CREATE TABLE meta (key, value)")
     conn.execute("INSERT INTO meta VALUES ('eval_published_run', '1')")
-    for name, _type, table, key, columns in _TABLES:
+    for name, _type, table, key, columns in TABLES:
         conn.execute(f"CREATE TABLE {table} ({columns.replace(key, key + ' INTEGER')})")
         for row in getattr(log.rows, name):
             evidence = {"other": 1, "energy": row.energy}

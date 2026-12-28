@@ -185,6 +185,20 @@ class Database:
             raise
         return db, not exists
 
+    @classmethod
+    def in_memory(cls) -> Database:
+        """The empty tables of a data set, for rows that are not stored yet.
+
+        Without foreign keys, and for one thread at a time, not always the same.
+        """
+        conn = sqlite3.connect(":memory:", autocommit=True, check_same_thread=False)
+        db = cls(Path(":memory:"), conn)
+        db.begin()
+        for script in (SCHEMA, *MIGRATIONS.values()):
+            db._script(script)
+        db.commit()
+        return db
+
     def _configure(self, busy_timeout: float) -> None:
         self.conn.execute("PRAGMA journal_mode=DELETE")
         self.conn.execute("PRAGMA synchronous=EXTRA")
