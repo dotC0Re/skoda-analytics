@@ -4,7 +4,7 @@ A custom integration for Home Assistant that passively records the data of
 the official Škoda integration and of a wallbox into a local SQLite database,
 as the basis for a logbook, energy and charging analysis and statistics.
 
-**Status:** Release 0.5.1, a pilot release for the owner's own installation.
+**Status:** Release 0.5.2, a pilot release for the owner's own installation.
 It records vehicle, wallbox and outdoor temperature messages, imports the
 Home Assistant history and the MyŠkoda trip export, and derives trips,
 charging and their energy from them. Not yet recommended for general use.
