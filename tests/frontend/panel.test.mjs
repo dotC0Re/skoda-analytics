@@ -854,6 +854,14 @@ test("from a charge to the sessions that may belong to it", async () => {
   assert.equal(page.find(`sessions-${charge.key}`), null);
 });
 
+test("a page without a vehicle is not loading", async () => {
+  // LOG-06
+  const page = await open("trips", { vehicles: [] });
+  const [main] = page.root.all("main");
+  assert.equal(main.attributes["aria-busy"], "false");
+  assert.match(main.textContent, /No vehicle/);
+});
+
 test("an open list is not drawn over", async (t) => {
   // LOG-31.15
   const vehicles = [{ id: "car-a", label: "A" }, { id: "car-b", label: "B" }];

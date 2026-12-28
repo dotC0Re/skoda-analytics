@@ -3,19 +3,21 @@
 // an input is open, the page is not built anew (LOG-31.9): `#missed` notes what
 // was left out until `#close` makes up for it.
 
-import { lowerBar, OF_DRIVERS, resultText } from "./bar.js";
+import { Bar, lowerBar, OF_DRIVERS, resultText } from "./bar.js";
 import { charges } from "./charging.js";
 import { h, nodes } from "./dom.js";
 import { Entering } from "./entering.js";
 import { entries } from "./entries.js";
 import { createForm, formId } from "./forms.js";
-import { createFormat } from "./format.js";
-import { banner, header, showArea } from "./frame.js";
+import { Focus, OpenList } from "./focus.js";
+import { banner, header, showArea, Tip } from "./frame.js";
 import { trips } from "./logbook.js";
 import { pagesOf, readArea, readBeside, readStatistics, WAITING } from "./reading.js";
 import { sameRow, Selection } from "./selection.js";
 import { choice, statistics } from "./stats.js";
 import { CSS as STYLE } from "./style.js";
+import { Subscription } from "./subscription.js";
+import { Texts } from "./texts.js";
 import { vehicle } from "./vehicle.js";
 import { VERSION } from "./version.js";
 import { filters, overview, quality } from "./views.js";
@@ -28,8 +30,6 @@ const TIMELESS = ["vehicle", "entries", "quality"]; // without a period and its 
 const ASK = { kind: "year", date: null, to: null, filter: "", figure: "distance" };
 const NO_FILTER = { driver: null, hidden: false, sessions: false };
 const SMALL = 720;
-const TEXTS_AGAIN = 5000; // ms
-const LIST_OPEN = 30_000; // ms
 
 class SkodaAnalyticsPanel extends HTMLElement {
   #hass = null;
@@ -49,12 +49,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #tables = new Set(); // charts shown as a table
   #small = false;
   #narrow = false;
-  #texts = null;
-  #format = null;
-  #profile = "";
-  #unsubscribe = null;
   #run = 0;
-  #tip = null;
   #beside = {}; // the answer of the second command
   #drivers = []; // the latest ones, for texts in every area
   #from = null; // the button an entry was made with
@@ -62,8 +57,6 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #ask = { ...ASK };
   #energy = "ready"; // the last known state: which figures exist
   #form = null;
-  #choosing = false; // a list is open
-  #chosen = null; // timer: it counts as closed
   #missed = false; // a loading left out while an input is open
   #infoDue = false; // `info` is to be read with the next loading
   #extra = 0; // further pages asked for
@@ -77,24 +70,30 @@ class SkodaAnalyticsPanel extends HTMLElement {
     () => this.#onEntering(),
   );
   #page = h("div", { class: "page" });
-  #status = h("p");
-  #buttons = h("div", { class: "acts" });
-  #foot = h("div", { class: "foot", hidden: true }, this.#status, this.#buttons);
-  #voice = h("p", { class: "voice", role: "status" }); // reads the bar out
-  #said = null; // the answer and the text read out last
-  #root = h("div", {}, this.#voice, this.#page, this.#foot);
+  #texts = new Texts(DOMAIN, () => this.#render());
+  #subscription = new Subscription(`${DOMAIN}/subscribe`, {
+    start: () => this.#load(true),
+    event: (event) => this.#onEvent(event),
+    fail: (error) => this.#fail(error),
+  });
+  #bar = new Bar();
+  #root = h("div", {});
+  #tip;
+  #focus;
+  #list;
   #resize = new ResizeObserver(() => this.#measure());
-  #onReady = () => this.#start();
 
   constructor() {
     super();
     const style = document.createElement("style");
     style.textContent = STYLE;
-    this.attachShadow({ mode: "open" }).append(style, this.#root);
-    // before the handlers of the lists, which draw
-    for (const type of ["pointerdown", "keydown", "change", "focusout"]) {
-      this.#page.addEventListener(type, (event) => this.#onList(event), true);
-    }
+    const shadow = this.attachShadow({ mode: "open" });
+    const [voice, foot] = this.#bar.elements;
+    this.#root.append(voice, this.#page, foot);
+    shadow.append(style, this.#root);
+    this.#tip = new Tip(shadow);
+    this.#focus = new Focus(shadow, this.#page);
+    this.#list = new OpenList(shadow, this.#page, () => this.#render());
   }
 
   // -- properties set by Home Assistant ------------------------------------
@@ -103,18 +102,8 @@ class SkodaAnalyticsPanel extends HTMLElement {
     const first = this.#hass === null;
     this.#hass = hass;
     this.toggleAttribute("dark", Boolean(hass.themes?.darkMode));
-    // Called for every state change anywhere: only the profile matters here.
-    const profile = JSON.stringify([
-      hass.language,
-      hass.locale,
-      hass.config?.time_zone,
-      hass.dockedSidebar === "always_hidden",
-    ]);
-    if (profile !== this.#profile) {
-      this.#profile = profile;
-      this.#loadTexts();
-    }
-    if (first && this.isConnected) this.#connect();
+    this.#texts.update(hass);
+    if (first && this.isConnected) this.#subscription.connect(hass.connection);
   }
 
   get hass() {
@@ -146,49 +135,20 @@ class SkodaAnalyticsPanel extends HTMLElement {
   connectedCallback() {
     this.#resize.observe(this);
     this.#measure();
-    if (this.#hass) this.#connect();
+    if (this.#hass) this.#subscription.connect(this.#hass.connection);
   }
 
   disconnectedCallback() {
     this.#resize.disconnect();
-    this.#showTip(null);
-    this.#hass?.connection.removeEventListener("ready", this.#onReady);
-    this.#stop();
+    this.#tip.hide();
+    this.#subscription.disconnect();
     // Home Assistant removes the page after some minutes in the background and
     // puts it back later: an input and a selection stay (LOG-31.10).
     this.#run += 1;
     this.#loading = false;
   }
 
-  // -- connection -----------------------------------------------------------
-
-  #connect() {
-    const connection = this.#hass.connection;
-    connection.removeEventListener("ready", this.#onReady);
-    connection.addEventListener("ready", this.#onReady);
-    this.#start();
-  }
-
-  #stop() {
-    const unsubscribe = this.#unsubscribe;
-    this.#unsubscribe = null;
-    unsubscribe?.then((end) => end()).catch(() => {});
-  }
-
-  /** Subscribe and load; again after every reconnection. */
-  async #start() {
-    this.#stop();
-    const pending = this.#hass.connection.subscribeMessage(
-      (event) => this.#onEvent(event),
-      { type: `${DOMAIN}/subscribe` },
-      { resubscribe: false },
-    );
-    this.#unsubscribe = pending;
-    pending.catch((error) => {
-      if (this.#unsubscribe === pending) this.#fail(error);
-    });
-    await this.#load(true);
-  }
+  // -- content --------------------------------------------------------------
 
   #onEvent(event) {
     if (event.type === "published") {
@@ -214,8 +174,6 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #call = (name, data = {}) =>
     this.#hass.callWS({ type: `${DOMAIN}/${name}`, ...data });
 
-  // -- content --------------------------------------------------------------
-
   #request() {
     const request = { vehicle: this.#vehicle };
     if (!TIMELESS.includes(this.#area)) {
@@ -230,7 +188,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
   }
 
   #readStatistics() {
-    const today = this.#format.iso(Date.now() * 1000);
+    const today = this.#texts.format.iso(Date.now() * 1000);
     const known = (energy) => (this.#energy = energy);
     return readStatistics(
       this.#call, this.#vehicle, this.#ask, today, this.#energy, known,
@@ -371,7 +329,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #act(action) {
     const form = this.#form;
     if ((form?.changed && !form.local) || form?.locked) {
-      form.warn(this.#t("entry.first_save"));
+      form.warn(this.#texts.t("entry.first_save"));
       form.element.scrollIntoView({ block: "center" });
       return;
     }
@@ -448,7 +406,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
     const here = area === this.#area && vehicle === this.#vehicle;
     const found = here ? this.#rows.find(same) : undefined;
     const there = found && (!kind || this.#edit(kind, found, values));
-    const says = this.#t(there || !here ? "entry.check" : "entry.gone");
+    const says = this.#texts.t(there || !here ? "entry.check" : "entry.gone");
     this.#message = there || !text ? says : `${says}: ${text}`;
     this.#drawFoot();
   }
@@ -538,9 +496,8 @@ class SkodaAnalyticsPanel extends HTMLElement {
 
   // -- the lower bar ----------------------------------------------------------
 
-  /** The bar changes in place, so that its text is announced (LOG-31.15). */
   #drawFoot() {
-    if (!this.#texts || !this.#format) return;
+    if (!this.#texts.ready) return;
     // The last result stays until there is an answer to the next entry.
     if (this.#entering.busy && !this.#entering.unclear && !this.#selection) return;
     const bar = lowerBar(this.#context(), this.#entering, this.#message, {
@@ -553,56 +510,11 @@ class SkodaAnalyticsPanel extends HTMLElement {
         this.#entering.close();
       },
     });
-    const active = this.shadowRoot.activeElement;
-    const id = this.#buttons.contains(active) ? active.dataset.id : null;
-    const text = bar?.text ?? "";
-    if (this.#status.textContent !== text) this.#status.textContent = text;
-    this.#say(text);
-    this.#buttons.replaceChildren(...nodes(bar?.buttons ?? []));
-    this.#foot.hidden = !bar;
-    if (!id || this.#focus(this.#buttons, id)) return;
-    if (this.#form) this.#form.focus(); // drawing finds its button if it closes
-    else this.#find({ id: this.#from });
-  }
-
-  /** Read out what the bar says, the same text again for another result. */
-  #say(text) {
     const answer = this.#entering.result ?? this.#entering.running;
-    if (this.#said?.text === text && this.#said.answer === answer) return;
-    this.#said = { text, answer };
-    this.#voice.textContent = "";
-    setTimeout(() => {
-      if (this.#said.text === text) this.#voice.textContent = text;
-    }, 100);
+    if (this.#bar.show(bar, answer, this.#focus)) return;
+    if (this.#form) this.#form.focus(); // drawing finds its button if it closes
+    else this.#focus.find({ id: this.#from });
   }
-
-  // -- texts ----------------------------------------------------------------
-
-  async #loadTexts() {
-    const hass = this.#hass;
-    const profile = this.#profile;
-    this.#format = createFormat(
-      { ...hass.locale, language: hass.locale?.language || hass.language },
-      hass.config?.time_zone,
-    );
-    let localize;
-    try {
-      await hass.loadBackendTranslation("issues", DOMAIN);
-      localize = await hass.loadBackendTranslation("config_panel", DOMAIN);
-    } catch {
-      // The connection was lost: without texts there would be no page at all.
-      setTimeout(() => {
-        if (profile === this.#profile) this.#loadTexts();
-      }, TEXTS_AGAIN);
-      return;
-    }
-    if (profile !== this.#profile) return;
-    this.#texts = localize;
-    this.#render();
-  }
-
-  #t = (key, values) =>
-    this.#texts(`component.${DOMAIN}.config_panel.${key}`, values);
 
   // -- rendering ------------------------------------------------------------
 
@@ -615,8 +527,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
   }
 
   #context() {
-    const t = this.#t;
-    const f = this.#format;
+    const { t, format: f, issue } = this.#texts;
     const act = (action) => (...args) => this.#act(() => action(...args));
     const drivers = this.#beside.drivers ?? this.#pages?.[0].drivers ?? this.#drivers;
     this.#drivers = drivers;
@@ -625,8 +536,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
       f,
       tv: (group, value, values) => t(`${group}.${value}`, values),
       tn: (key, n) => t(`${key}.${f.plural(n)}`, { count: f.number(n) }),
-      issue: (key) =>
-        this.#texts(`component.${DOMAIN}.issues.${key}.title`) || key,
+      issue,
       now: () => Date.now() * 1000,
       loadedAt: this.#loadedAt,
       live: this.#live,
@@ -636,7 +546,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
       open: this.#open,
       tables: this.#tables,
       small: this.#small,
-      tip: (target, value, label) => this.#showTip(target, value, label),
+      tip: (target, value, label) => this.#tip.show(target, value, label),
       go: act((area) => this.#go(area)),
       toggle: act((key) => this.#toggle(this.#open, key)),
       toggleTable: act((id) => this.#toggle(this.#tables, id)),
@@ -724,80 +634,23 @@ class SkodaAnalyticsPanel extends HTMLElement {
     );
   }
 
-  #showTip(target, value, label) {
-    this.#tip?.remove();
-    this.#tip = null;
-    if (!target) return;
-    this.#tip = h("div", { class: "tip", role: "presentation" }, h("b", {}, value), label);
-    this.shadowRoot.append(this.#tip);
-    const box = target.getBoundingClientRect();
-    const { offsetWidth: w, offsetHeight: height } = this.#tip;
-    const x = box.x + box.width / 2 - w / 2;
-    this.#tip.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, x))}px`;
-    this.#tip.style.top = `${Math.max(8, box.y - height - 8)}px`;
-  }
-
   #render() {
     // An open list would close; leaving it or choosing draws.
-    if (this.#choosing && this.shadowRoot.activeElement?.matches("select")) return;
+    if (this.#list.open) return;
     if (!this.#form) this.#draw(); // closing it draws in any case
   }
 
-  /** Whether a list of the page may be open: no event tells when it closes. */
-  #onList(event) {
-    if (!event.target.matches?.("select")) return;
-    const opens = event.type === "pointerdown" || event.type === "keydown";
-    this.#choosing = opens && !["Escape", "Tab"].includes(event.key);
-    clearTimeout(this.#chosen);
-    if (this.#choosing) {
-      // closed without a choice: no event, but the page must go on
-      this.#chosen = setTimeout(() => {
-        this.#choosing = false;
-        this.#render();
-      }, LIST_OPEN);
-    }
-    if (event.type === "focusout") this.#render();
-  }
-
   #draw() {
-    if (!this.#texts || !this.#format) return;
+    if (!this.#texts.ready) return;
     const c = this.#context();
-    const active = this.shadowRoot.activeElement;
-    const place = this.#page.contains(active) ? this.#place(active) : null;
-    this.#showTip(null);
+    const place = this.#focus.place();
+    this.#tip.hide();
     this.#root.className = this.#small ? "root small" : "root";
     const scrolled = this.#page.querySelector("nav")?.scrollLeft ?? 0;
     this.#page.replaceChildren(this.#header(c), this.#main(c));
     showArea(this.#page.querySelector("nav"), scrolled);
-    if (place) this.#find(place);
+    if (place) this.#focus.find(place);
     this.#drawFoot();
-  }
-
-  // -- focus (LOG-31.15) ------------------------------------------------------
-
-  /** Where an element stands, to find it or what took its place. */
-  #place(element) {
-    const row = element.closest("[data-row]");
-    return {
-      id: element.dataset.id,
-      from: element.closest("[data-from]")?.dataset.from,
-      row: row?.dataset.row,
-      index: row ? [...this.#page.querySelectorAll("[data-row]")].indexOf(row) : -1,
-    };
-  }
-
-  #focus(within, id) {
-    const found = id && within.querySelector(`[data-id="${CSS.escape(id)}"]`);
-    found?.focus({ preventScroll: true });
-    return Boolean(found) && this.shadowRoot.activeElement === found;
-  }
-
-  #find({ id, from, row, index = -1 }) {
-    if (this.#focus(this.#page, id) || this.#focus(this.#page, from)) return;
-    const rows = [...this.#page.querySelectorAll("[data-row]")];
-    const found = rows.find((r) => r.dataset.row === row) ?? rows[Math.min(index, rows.length - 1)];
-    const target = found?.querySelector("button") ?? found ?? this.#page.querySelector("main .area");
-    target?.focus({ preventScroll: true });
   }
 
   #header(c) {
@@ -829,9 +682,10 @@ class SkodaAnalyticsPanel extends HTMLElement {
       return h("main", { "aria-busy": "false" }, heading, card);
     }
     const ready = this.#pages && this.#shown.startsWith(`["${area}"`);
+    const none = this.#info && !this.#info.vehicles.length;
     let content = null;
     if (ready) content = AREAS[area](c);
-    else if (this.#info && !this.#info.vehicles.length) {
+    else if (none) {
       content = h("section", { class: "card" }, c.t("no_vehicle"));
     } else if (!this.#error) {
       content = h("section", { class: "card" }, c.t("loading"));
@@ -839,13 +693,13 @@ class SkodaAnalyticsPanel extends HTMLElement {
     const bar = area === "statistics" ? choice : TIMELESS.includes(area) ? null : filters;
     return h(
       "main",
-      { "aria-busy": String(!ready && !this.#error) },
+      { "aria-busy": String(!ready && !none && !this.#error) },
       nodes([
         heading,
         banner(c, {
           outdated: this.#outdated,
           error: this.#error,
-          retry: () => this.#start(),
+          retry: () => this.#subscription.start(),
         }),
         bar && this.#error !== "unauthorized" && this.#vehicle
           ? bar(ready ? c : { ...c, period: null, pages: null })

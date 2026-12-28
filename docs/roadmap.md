@@ -426,6 +426,24 @@ corrected before the release:
 320 random synthetic recordings with outages, spikes, imports and changed
 entities give the same rows at once and in parts.
 
+### Restructuring, second part (0.5.5)
+
+What the reviews of 0.5.2 had left open of the structure; no change of values:
+
+- The energy balance is solved first (`balance_solve.py`, steps in one named
+  order) and answered from the solution (`balance.py`), which nothing changes
+  any more. Tests read the solution instead of private fields.
+- The expressions for begin and end of the published rows stand in
+  `published.py` only; a test forbids others. The queries themselves stay with
+  their readers: each asks for other columns.
+- `panel.js` gave the texts to `texts.js`, the subscription to
+  `subscription.js`, focus and open lists to `focus.js`, showing the lower bar
+  to `bar.js` and the tooltips to `frame.js`. Inputs, loading and storing stay
+  together, because each of them decides whether the others may go on.
+- `scripts/copy_texts.py` writes `translations/en.json` and names German texts
+  that are missing.
+- A page without a vehicle no longer counts as loading for screen readers.
+
 ## First installation on R
 
 Release 0.1.0 was installed on R on 2026-12-12 through the built-in

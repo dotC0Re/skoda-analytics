@@ -29,11 +29,11 @@
     frame.src = `index.html?${new URLSearchParams(query)}`;
     await new Promise((done) => frame.addEventListener("load", done, { once: true }));
     const page = frame.contentWindow;
-    for (let i = 0; i < 500; i += 1) {
-      if (page.panel?.shadowRoot.querySelector("main[aria-busy=false]")) break;
+    for (let i = 0; i < 2000; i += 1) {
+      if (page.panel?.shadowRoot.querySelector("main[aria-busy=false]")) return page;
       await sleep(10);
     }
-    return page;
+    throw new Error(`${frame.src} was not ready in 20 s`);
   }
   const all = (page, selector) => [...page.panel.shadowRoot.querySelectorAll(selector)];
   const one = (page, id) => all(page, `[data-id="${id}"]`)[0];

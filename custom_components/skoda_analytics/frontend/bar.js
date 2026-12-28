@@ -1,7 +1,7 @@
 // The lower bar: what became of an entry, and what can be done now (LOG-31.5
-// to LOG-31.8). It draws nothing; `panel.js` shows the text and the buttons.
+// to LOG-31.8). `lowerBar` says what it holds, `Bar` shows it.
 
-import { h } from "./dom.js";
+import { h, nodes } from "./dom.js";
 import { described } from "./entries.js";
 import { selectionBar } from "./logbook.js";
 import { errorText, WAITING } from "./reading.js";
@@ -98,4 +98,42 @@ export function lowerBar(c, e, note, on) {
       close,
     ],
   };
+}
+
+/** It changes in place, so that its text is announced (LOG-31.15). */
+export class Bar {
+  #status = h("p");
+  #buttons = h("div", { class: "acts" });
+  #foot = h("div", { class: "foot", hidden: true }, this.#status, this.#buttons);
+  #voice = h("p", { class: "voice", role: "status" }); // reads it out
+  #said = null; // the answer and the text read out last
+
+  /** What stands before and after the page. */
+  get elements() {
+    return [this.#voice, this.#foot];
+  }
+
+  /**
+   * Show text and buttons, or nothing for null. `answer` tells one result from
+   * another. False if a button had the focus and is gone.
+   */
+  show(bar, answer, focus) {
+    const id = focus.within(this.#buttons);
+    const text = bar?.text ?? "";
+    if (this.#status.textContent !== text) this.#status.textContent = text;
+    this.#say(text, answer);
+    this.#buttons.replaceChildren(...nodes(bar?.buttons ?? []));
+    this.#foot.hidden = !bar;
+    return !id || focus.set(id, this.#buttons);
+  }
+
+  /** Read out what the bar says, the same text again for another result. */
+  #say(text, answer) {
+    if (this.#said?.text === text && this.#said.answer === answer) return;
+    this.#said = { text, answer };
+    this.#voice.textContent = "";
+    setTimeout(() => {
+      if (this.#said.text === text) this.#voice.textContent = text;
+    }, 100);
+  }
 }

@@ -74,6 +74,34 @@ export function showArea(nav, scrolled) {
   else if (own.right > row.right) nav.scrollLeft += own.right - row.right;
 }
 
+/** The value of a bar of a chart, above it. */
+export class Tip {
+  #root;
+  #element = null;
+
+  constructor(root) {
+    this.#root = root;
+  }
+
+  hide() {
+    this.#element?.remove();
+    this.#element = null;
+  }
+
+  /** Without a target it only hides. */
+  show(target, value, label) {
+    this.hide();
+    if (!target) return;
+    const tip = h("div", { class: "tip", role: "presentation" }, h("b", {}, value), label);
+    this.#element = tip;
+    this.#root.append(tip);
+    const box = target.getBoundingClientRect();
+    const x = box.x + box.width / 2 - tip.offsetWidth / 2;
+    tip.style.left = `${Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, x))}px`;
+    tip.style.top = `${Math.max(8, box.y - tip.offsetHeight - 8)}px`;
+  }
+}
+
 /** What the page needs to say about itself, at most one message. */
 export function banner(c, { outdated, error, retry }) {
   const button = (key, onclick) =>
