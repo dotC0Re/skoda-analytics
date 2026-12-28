@@ -805,6 +805,17 @@ def test_range_of_a_series() -> None:
         assert (day.driving.hi != 0) == bool(km)
 
 
+def test_series_across_a_rise() -> None:
+    """T-ENE-02: ENE-24.2, 30.3: what the display gains while parked was driven."""
+    log = Log()
+    log.trip(0, 20, 20, 80, 77)
+    log.trip(100, 120, 20, 78, 74)
+    # 80 ± 0.5 to 74 - 2.5 or + 0.5, and one point more
+    assert rng(log.vehicle().total().driving) == (
+        near(5 * P, 1e-3), near(10 * P, 1e-3)
+    )  # fmt: skip
+
+
 def test_two_series_in_a_run() -> None:
     """T-ENE-02: ENE-30.3: a trip outside of the period splits the series."""
     log = Log()
@@ -1439,14 +1450,22 @@ def test_efficiency_and_meter_conflict() -> None:
         assert "meter_conflict" in c.flags
         w = (near(0.92 * gain), near(0.92 * gain + 0.2))
         assert c.wallbox == w
-        # Never more than 1, although 11 points of SoC would fit 0.92 kWh.
-        expected = (
-            (gain - 1) * P / (0.92 * gain + 0.2),
-            min((gain + 1) * P / 0.92 / gain, 1),
-        )
+        expected = ((gain - 1) * P / (0.92 * gain + 0.2), (gain + 1) * P / 0.92 / gain)
         assert c.efficiency == (
             None if gain < 10 else tuple(near(x, 1e-6) for x in expected)
         )
+
+
+def test_efficiency_is_at_most_1() -> None:
+    """T-ENE-08: ENE-28.7: 14 points are 13 to 15 between the bands."""
+    for high, expected in (
+        (15 * P + 0.01, (13 * P / (15 * P + 0.01), 15 * P / (15 * P + 0.01))),
+        (15 * P - 0.01, (13 * P / (15 * P - 0.01), 1)),
+        (13 * P, (1, 1)),
+        (13 * P - 0.01, None),  # more in the battery than was drawn
+    ):
+        found = _ene_10(high=high).vehicle().charges[1].efficiency
+        assert found == (expected and tuple(near(x, 1e-9) for x in expected)), high
 
 
 # ------------------------------------------------------------ T-ENE-22
@@ -2174,7 +2193,7 @@ def test_wrong_capacity(real: float, doubtful: bool) -> None:
     assert got.charges == 6  # although every one can have a conflict
     assert ("source_conflict" in v.charges[1].flags) is not (C / 1.1 < real <= C)
     assert got.efficiency.value == near(min(0.9 * C / real, 1), 0.005)
-    assert got.efficiency.hi <= 1
+    assert got.efficiency.lo <= got.efficiency.value <= got.efficiency.hi <= 1
     assert got.wallbox_full == near(real / 0.9, 0.4)
     assert got.capacity_doubtful is doubtful
     # 38.4: the whole range outside, its limits included in PAR-64.

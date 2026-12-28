@@ -385,11 +385,6 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "low > eta_hi + EPS -> low >= eta_hi + EPS": _EPS,
             "high < eta_lo - EPS -> high <= eta_lo - EPS": _EPS,
         },
-        "if run.last < start or run.first >= end:": {
-            "run.last < start or run.first >= end"
-            " -> run.last < start and run.first >= end": _SKIP,
-            "run.first >= end -> run.first > end": _SKIP,
-        },
     },
     "segments": {
         "_RANK: Final = {OWN: 0, HA_HISTORY: 1, MYSKODA: 2}": {
