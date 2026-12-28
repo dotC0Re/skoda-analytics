@@ -1720,6 +1720,10 @@
       "title": "Recording stopped",
       "description": "The database cannot be read. Check the disk and the access rights, then restart Home Assistant.\n\nNothing is recorded until then. Your data is never overwritten automatically."
     },
+    "writer_error_migration": {
+      "title": "Recording stopped",
+      "description": "The database could not be updated and is unchanged. Restart Home Assistant. If that does not help, install the version used before.\n\nNothing is recorded until then. Your data is never overwritten automatically."
+    },
     "writer_error_stopped": {
       "title": "Recording stopped",
       "description": "Saving does not respond any more. Restart Home Assistant.\n\nNothing is recorded until then. Your data is never overwritten automatically."

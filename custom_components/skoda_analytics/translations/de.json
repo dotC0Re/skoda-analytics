@@ -1720,6 +1720,10 @@
       "title": "Aufzeichnung gestoppt",
       "description": "Die Datenbank ist nicht lesbar. Prüfe Datenträger und Zugriffsrechte und starte Home Assistant neu.\n\nBis dahin wird nichts aufgezeichnet. Deine Daten werden nie automatisch überschrieben."
     },
+    "writer_error_migration": {
+      "title": "Aufzeichnung gestoppt",
+      "description": "Die Datenbank konnte nicht aktualisiert werden und ist unverändert. Starte Home Assistant neu. Hilft das nicht, installiere die vorige Version.\n\nBis dahin wird nichts aufgezeichnet. Deine Daten werden nie automatisch überschrieben."
+    },
     "writer_error_stopped": {
       "title": "Aufzeichnung gestoppt",
       "description": "Das Speichern reagiert nicht mehr. Starte Home Assistant neu.\n\nBis dahin wird nichts aufgezeichnet. Deine Daten werden nie automatisch überschrieben."

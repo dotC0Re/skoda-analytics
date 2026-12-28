@@ -57,6 +57,8 @@ _REASONS = {
     "schema": "writer_error_version",
     "sqlite_version": "writer_error_version",
     "unreadable": "writer_error_unreadable",
+    "pragmas": "writer_error_unreadable",
+    "migration": "writer_error_migration",
     "hanging": "writer_error_stopped",
     "stopped": "writer_error_stopped",
     "internal": "writer_error_stopped",

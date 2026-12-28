@@ -10,10 +10,14 @@ read a bounded window, and the rows must equal those of a full rebuild.
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
+import sqlite3
+import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -214,6 +218,145 @@ async def test_wrong_clock(tmp_path: Path, days: float) -> None:
         rt.params = replace(rt.params, eval_part_rows=part_rows)
         await rt.async_transaction(lambda d, _s: invalidate(d))
         await _run(rt)
+    db.close()
+
+
+async def test_spike_does_not_hold_the_window(tmp_path: Path) -> None:
+    """ANA-05, PAR-116, TRP-10: a spike of the SoC is never resolved; the
+    window leaves it behind, and the next runs stay bounded."""
+    story = Story(12 * 24 * 60, step=10)
+    for day in range(12):
+        story.drive(day * 24 * 60 + 600, 78 - day, 20, 20)
+    story.at(24 * 60, soc=40).at(24 * 60 + 10, soc=78)
+    rows = story.observations()
+    rt = _Runtime(data_set(tmp_path / "o.db"))
+    n = sum(at < 10 * DAY_US for _, at, *_ in rows)
+    store(rt.db.conn, rows[:n])
+    rt.params = replace(rt.params, eval_part_rows=n // 5)
+    assert await _run(rt) is None
+    assert len(rt.computed) == 5 and max(rt.computed) < n // 2
+    store(rt.db.conn, rows[n:])
+    scope = await _run(rt)
+    assert scope is not None and scope.since > 7 * DAY_US
+    bounded = _rows(rt.db)
+    assert [row[1] for row in bounded["finding"]] == ["soc_spike"]
+    await _same_rebuilt(rt, bounded)
+    rt.db.close()
+
+
+@pytest.mark.parametrize(
+    ("outage", "imported"),
+    [(40, False), (125, False), (600, False), (2000, False), (3000, True)],
+)
+async def test_departure_after_an_outage(
+    tmp_path: Path, outage: int, imported: bool
+) -> None:
+    """TRP-09, ANA-05: the parking proof before an outage keeps the departure
+    of a trip right after it, in every later run and in a rebuild; so does one
+    from the imported history of the time without recording."""
+    at = 2 * 24 * 60 + 600
+    story = Story(5 * 24 * 60, step=5, **WALLBOX)
+    story.drive(600, 75, 20, 30).drive(at, 70, 20, 30)
+    story.down(at - 5 - outage, at - 5)
+    rows = story.observations()
+    rt = _Runtime(data_set(tmp_path / "o.db"))
+    if imported:
+        rows = [r for r in rows if r[1] >= (at - 5) * MIN]
+        store(rt.db.conn, rows[:1])
+        rt.db.conn.execute(
+            "INSERT INTO import_run (run_id, kind, session_no, started_at, status, tz)"
+            " SELECT 1, 'ha_history', min(session_no), 0, 'done', 'UTC' FROM session"
+        )
+        rt.db.conn.executemany(
+            "INSERT INTO imported_state (run_id, binding_id, kind, at, state,"
+            " value_num, own_coverage) SELECT 1, binding_id, 'changed', ?, ?, ?, 0"
+            " FROM binding WHERE role = 'sensor.mileage'",
+            [((at - m) * MIN, "1020", 1020.0) for m in (3000, 2800, 200)],
+        )
+        rows = rows[1:]
+    found, after = [], 0
+    for end in range(at + 60, 5 * 24 * 60, 60):
+        part = [r for r in rows if after <= r[1] < end * MIN]
+        store(rt.db.conn, part)
+        after = end * MIN
+        await _run(rt)
+        found += rt.db.conn.execute(
+            "SELECT start_basis, start_hi FROM segment ORDER BY start_hi DESC LIMIT 1"
+        ).fetchall()
+    assert found[0][0] == "departure_report"
+    assert set(found) == {found[0]}
+    await _same_rebuilt(rt, _rows(rt.db))
+    rt.db.close()
+
+
+async def test_odometer_replaced(tmp_path: Path) -> None:
+    """TRP-08, ANA-05: a rebuild in parts names the chain by the first value of
+    all, also when it came from an entity that is no longer used."""
+    story = Story(6 * 24 * 60, step=10).drive(5 * 24 * 60, 70)
+    db = data_set(tmp_path / "o.db")
+    store(db.conn, story.observations())
+    columns = [row[1] for row in db.conn.execute("PRAGMA table_info(binding)")]
+    changed = {"binding_id": "99", "valid_from": str(2 * DAY_US)}
+    (old,) = db.conn.execute(
+        "SELECT binding_id FROM binding WHERE role = 'sensor.mileage'"
+    ).fetchone()
+    db.conn.execute(
+        f"INSERT INTO binding ({', '.join(columns)})"  # noqa: S608
+        f" SELECT {', '.join(changed.get(c, c) for c in columns)}"
+        " FROM binding WHERE binding_id = ?",
+        (old,),
+    )
+    db.conn.execute(
+        "UPDATE binding SET valid_to = ? WHERE binding_id = ?", (2 * DAY_US, old)
+    )
+    db.conn.execute(
+        "UPDATE observation SET binding_id = 99 WHERE binding_id = ?"
+        " AND captured_at >= ?",
+        (old, 2 * DAY_US),
+    )
+    rt = _Runtime(db)
+    await _run(rt)
+    rows = _rows(db)
+    assert [row[5] for row in rows["segment"]]
+    await _same_rebuilt(rt, rows)
+    db.close()
+
+
+def test_parts_are_closed_after_their_job(tmp_path: Path) -> None:
+    """ANA-05, PAR-116: a run that is cancelled while a thread still works on
+    its rows frees them only after it: closing them earlier ends the process."""
+    db = _data_set(tmp_path / "o.db")
+    bindings = read_bindings(db)
+    state = read_input_state(db)
+    chash = config_hash(bindings)
+    empty = compute(bindings, {}, [], None, None)
+    parts = publication.Parts(bindings)
+    entered, go_on = threading.Event(), threading.Event()
+    finish = publication._finish
+
+    def held(*args: Any) -> None:
+        entered.set()
+        assert go_on.wait(10)
+        finish(*args)
+
+    with (
+        patch.object(publication, "_finish", held),
+        concurrent.futures.ThreadPoolExecutor(1) as pool,
+    ):
+        job = pool.submit(parts.add, state, chash, empty)
+        assert entered.wait(10)
+        parts.close()
+        assert parts._db.conn.execute("SELECT 1").fetchone() == (1,)
+        go_on.set()
+        job.result(10)
+    with pytest.raises(sqlite3.ProgrammingError):
+        parts._db.conn.execute("SELECT 1")
+    with pytest.raises(RuntimeError):
+        parts.scope(state, chash, 0)
+    idle = publication.Parts(bindings)
+    idle.close()
+    with pytest.raises(sqlite3.ProgrammingError):
+        idle._db.conn.execute("SELECT 1")
     db.close()
 
 

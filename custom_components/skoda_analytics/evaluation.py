@@ -11,12 +11,13 @@ Interpretations, each with its reason:
   published run, before every unsettled row and outside every row: each
   published row either ends before `C` (it is settled and kept) or begins
   (upper start bound) at or after it (it is computed again); a lower bound
-  before `C` comes from the last state before the window. Raw evidence is read only from
-  `C - WINDOW_MARGIN` on, plus the boundary states before it; the settled
-  movement sections come from the published rows (with their raw bounds), so
-  the MyŠkoda link still sees every section. Nothing published, an invalid
-  range `all`, another generation or another configuration hash is a full
-  rebuild.
+  before `C` comes from the last state before the window. Raw evidence is read
+  only from `C - WINDOW_MARGIN` on, or from the last parking proof before it if
+  the recording was interrupted since (`evidence.proof_start`), plus the
+  boundary states before it; the settled movement sections come from the
+  published rows (with their raw bounds), so the MyŠkoda link still sees every
+  section. Nothing published, an invalid range `all`, another generation or
+  another configuration hash is a full rebuild.
 * `as_of` (the horizon for `open`, `provisional` and `consolidated`) is the
   newest evidence time of the input state, never the wall clock (ANA-05:
   the same input state gives identical rows). Heartbeat reports advance it.
@@ -87,11 +88,10 @@ class Scope:
     outliers: set[str] = field(default_factory=set)
     tails: dict[str, energy_evidence.Tail] = field(default_factory=dict)
     session: energy_evidence.PreviousSession | None = None
+    since: int = 0  # start of the raw evidence, at least WINDOW_MARGIN before
 
-    @property
-    def since(self) -> int:
-        """Start of the raw evidence window."""
-        return self.cutoff - WINDOW_MARGIN
+    def __post_init__(self) -> None:
+        self.since = self.cutoff - WINDOW_MARGIN
 
 
 def _sample(e: Evidence, unit: str | None = None) -> charging.Sample:

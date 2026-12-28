@@ -17,6 +17,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
+from . import segments
 from .validation import Trip
 
 if TYPE_CHECKING:
@@ -199,6 +200,7 @@ _IMPORTED_COLUMNS = (
     " JOIN import_run r ON r.run_id = s.run_id"
 )
 _BOUNDARY_PAGE = 50
+_PROOF_ROWS = 3_200  # searched for a parking proof, ten days
 _CLOCK_ROWS = 20_000  # searched before the start of a window, a few days
 
 
@@ -242,6 +244,63 @@ def window_start(db: Database, at_us: int) -> int:
         if earlier is None:
             return first
         first = earlier
+
+
+def proof_start(
+    db: Database, bindings: Sequence[RoleBinding], before_us: int, upper_import: int
+) -> int:
+    """Begin of the last parking proof by the odometer before `before_us` (TRP-09).
+
+    A trip after it needs one: the start of its window must not cut it off when
+    outages or restarts have interrupted the recording since. The earliest one
+    of all vehicles, or `before_us` where none is found.
+    """
+    found: dict[str | None, int] = {}
+    before_seq = seq_at(db, before_us)
+    for b in bindings:
+        if b.role == "sensor.mileage" and b.valid_from < before_us:
+            at = _last_proof(db, b.binding_id, before_seq, before_us, upper_import)
+            if at is not None:
+                found[b.vehicle_id] = max(at, found.get(b.vehicle_id, at))
+    return min(found.values(), default=before_us)
+
+
+def _last_proof(
+    db: Database, binding_id: int, before_seq: int, before_us: int, upper_import: int
+) -> int | None:
+    params, limit = segments.Params(), _BOUNDARY_PAGE
+    while True:
+        imported = [
+            _imported_row(row, binding_id)
+            for row in db.conn.execute(
+                _IMPORTED_COLUMNS + " WHERE s.binding_id = ? AND s.at < ?"
+                " AND s.run_id <= ? AND r.status != 'running' AND s.own_coverage = 0"
+                " ORDER BY s.at DESC LIMIT ?",
+                (binding_id, before_us, upper_import, limit),
+            )
+        ]
+        rows = _own_rows(
+            db.conn.execute(
+                _OWN_COLUMNS + " WHERE binding_id = ? AND seq < ?"
+                " ORDER BY seq DESC LIMIT ?",
+                (binding_id, before_seq, limit),
+            ).fetchall(),
+            binding_id,
+        )
+        full = [found for found in (rows, imported) if len(found) == limit]
+        # Before it, one of the two sources is not read yet.
+        whole = max((found[-1].at for found in full), default=0)
+        readings = [
+            segments.Reading(e.at, e.value, "", e.key, e.source, e.session_no)
+            for e in sorted(rows + imported, key=lambda e: (e.at, e.key))
+            if e.at >= whole
+        ]
+        for lo, hi in reversed(segments.coverage(readings, 0, params)):
+            if hi - lo >= params.park_min:
+                return max(r.at for r in readings if r.at <= hi - params.park_min)
+        if not full or limit >= _PROOF_ROWS:
+            return None
+        limit *= 4
 
 
 def _boundary(rows: list[Evidence]) -> list[Evidence]:
@@ -289,10 +348,8 @@ def read_imported_boundary(
         (binding_id, before_us, upper_import),
     )
     picked: list[Evidence] = []
-    for iid, at, state, num in rows:
-        e = Evidence(
-            binding_id, at, *_value(state, num), "ha_history", f"i:{iid}", None
-        )
+    for row in rows:
+        e = _imported_row(row, binding_id)
         picked.append(e)
         if e.has_value:
             break
@@ -373,6 +430,12 @@ def _own_rows(rows: list[tuple], binding_id: int) -> list[Evidence]:
     return result
 
 
+def _imported_row(row: tuple, binding_id: int) -> Evidence:
+    iid, at, state, num = row
+    value, text = _value(state, num)
+    return Evidence(binding_id, at, value, text, "ha_history", f"i:{iid}", None)
+
+
 def read_imported_page(
     db: Database,
     binding_id: int,
@@ -401,10 +464,7 @@ def read_imported_page(
             limit,
         ),
     ).fetchall()
-    return [
-        Evidence(binding_id, at, *_value(state, num), "ha_history", f"i:{iid}", None)
-        for iid, at, state, num in rows
-    ]
+    return [_imported_row(row, binding_id) for row in rows]
 
 
 def read_trips_page(

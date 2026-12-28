@@ -854,7 +854,7 @@ test("from a charge to the sessions that may belong to it", async () => {
   assert.equal(page.find(`sessions-${charge.key}`), null);
 });
 
-test("an open list is not drawn over", async () => {
+test("an open list is not drawn over", async (t) => {
   // LOG-31.15
   const vehicles = [{ id: "car-a", label: "A" }, { id: "car-b", label: "B" }];
   const page = await open("trips", { vehicles });
@@ -879,6 +879,15 @@ test("an open list is not drawn over", async () => {
   last.fire("keydown", { key: "ArrowDown" });
   await choose(page, "vehicle", "car-b");
   assert.equal(page.find("vehicle").all("option")[1].attributes.selected, "");
+  // closed without a choice: nothing tells, the page goes on after a while
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const shut = page.find("vehicle");
+  shut.focus();
+  shut.fire("pointerdown");
+  t.mock.timers.tick(29_999);
+  assert.equal(page.find("vehicle"), shut);
+  t.mock.timers.tick(1);
+  assert.notEqual(page.find("vehicle"), shut);
 });
 
 test("texts that did not arrive are asked for again", async (t) => {

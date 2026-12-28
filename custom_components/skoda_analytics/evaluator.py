@@ -41,6 +41,7 @@ from .evidence import (
     RoleBinding,
     async_read_binding,
     async_read_trips,
+    proof_start,
     read_bindings,
     read_first_valued,
     read_input_state,
@@ -93,11 +94,11 @@ async def async_run_once(
     scope = await runtime.async_query(
         lambda db: publication.read_scope(db, state, chash, _CONSOLIDATE_AFTER)
     )
-    if scope is not None:
+    if scope is not None and state.invalid_from:
         since = scope.since
         first = await runtime.async_query(lambda db: window_start(db, since))
         if state.upper_seq - first >= runtime.params.eval_part_rows:
-            scope = None  # a window too large for the memory, after an import
+            scope = None  # old history was imported: too much to read at once
     parts = None
     try:
         if scope is not None:
@@ -171,16 +172,14 @@ async def _async_read(
             b.binding_id: await async_read_binding(runtime, b.binding_id, state, rows)
             for b in bindings
         }
-    since = scope.since
+    cutoff = scope.cutoff
+    proof = await runtime.async_query(
+        lambda db: proof_start(db, bindings, cutoff, state.upper_import)
+    )
+    since = scope.since = min(scope.since, proof)
     first_seq = await runtime.async_query(lambda db: window_start(db, since))
     evidence = {}
     for b in bindings:
-        ended = b.valid_to is not None and b.valid_to < since
-        if ended and b.role == "sensor.mileage":
-            continue  # ended before the window: nothing to continue
-        evidence[b.binding_id] = await async_read_binding(
-            runtime, b.binding_id, state, rows, (since, first_seq)
-        )
         if b.role == "sensor.mileage" and b.vehicle_id:
             first = await runtime.async_query(
                 lambda db, bid=b.binding_id: read_first_valued(db, bid)
@@ -190,6 +189,12 @@ async def _async_read(
                 known is None or (first.at, first.key) < (known.at, known.key)
             ):
                 scope.first[b.vehicle_id] = first
+        ended = b.valid_to is not None and b.valid_to < since
+        if ended and b.role == "sensor.mileage":
+            continue  # ended before the window: nothing to continue
+        evidence[b.binding_id] = await async_read_binding(
+            runtime, b.binding_id, state, rows, (since, first_seq)
+        )
     return evidence
 
 

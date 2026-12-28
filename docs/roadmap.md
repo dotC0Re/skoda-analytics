@@ -411,6 +411,21 @@ No visible change, for maintenance and for long recordings:
 - Units, times and texts that several modules need stand in `units.py`; tests
   compare what page and program both state, and that a parameter has one value.
 
+An independent review of all changes since 0.5.2 found seven faults, all
+corrected before the release:
+
+- Ending Home Assistant during a rebuild in parts could crash its process.
+- A SoC spike held the window of every later run, which made each a rebuild in
+  long recordings.
+- A trip right after an outage of two hours or more lost its departure report a
+  day later (already in 0.5.2).
+- Another chain name after a change of the odometer entity, form fields light in
+  the dark theme, the page waiting for a list closed without a choice, and a
+  failed migration reported as a damaged database.
+
+320 random synthetic recordings with outages, spikes, imports and changed
+entities give the same rows at once and in parts.
+
 ## First installation on R
 
 Release 0.1.0 was installed on R on 2026-12-12 through the built-in

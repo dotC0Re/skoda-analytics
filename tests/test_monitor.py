@@ -5,9 +5,12 @@ Deadlines are shortened with `set_params`; the check is triggered directly.
 
 from __future__ import annotations
 
+import json
+import re
 import threading
 import time
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
@@ -385,3 +388,18 @@ async def test_version_and_self_check(
     assert entry.state is ConfigEntryState.SETUP_ERROR
     writers = [t for t in threading.enumerate() if t.name == "skoda_analytics_writer"]
     assert not writers
+
+
+def test_every_stop_of_the_writer_has_its_text() -> None:
+    """OPS-02: only a damaged database is called damaged; each other reason why
+    the recording does not start names its own remedy."""
+    root = Path(monitor.__file__).parent
+    texts = json.loads((root / "strings.json").read_text("utf-8"))["issues"]
+    source = "".join(
+        (root / name).read_text("utf-8")
+        for name in ("db.py", "writer.py", "runtime.py")
+    )
+    reasons = set(re.findall(r'(?:DataSetError\(|_fail\(|fatal = )\s*"(\w+)"', source))
+    assert {"missing", "migration", "internal"} <= reasons
+    assert reasons - set(monitor._REASONS) == {"damaged"}
+    assert set(monitor._REASONS.values()) <= set(texts)

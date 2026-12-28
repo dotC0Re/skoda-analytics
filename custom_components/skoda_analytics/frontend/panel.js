@@ -29,6 +29,7 @@ const ASK = { kind: "year", date: null, to: null, filter: "", figure: "distance"
 const NO_FILTER = { driver: null, hidden: false, sessions: false };
 const SMALL = 720;
 const TEXTS_AGAIN = 5000; // ms
+const LIST_OPEN = 30_000; // ms
 
 class SkodaAnalyticsPanel extends HTMLElement {
   #hass = null;
@@ -62,6 +63,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #energy = "ready"; // the last known state: which figures exist
   #form = null;
   #choosing = false; // a list is open
+  #chosen = null; // timer: it counts as closed
   #missed = false; // a loading left out while an input is open
   #infoDue = false; // `info` is to be read with the next loading
   #extra = 0; // further pages asked for
@@ -746,6 +748,14 @@ class SkodaAnalyticsPanel extends HTMLElement {
     if (!event.target.matches?.("select")) return;
     const opens = event.type === "pointerdown" || event.type === "keydown";
     this.#choosing = opens && !["Escape", "Tab"].includes(event.key);
+    clearTimeout(this.#chosen);
+    if (this.#choosing) {
+      // closed without a choice: no event, but the page must go on
+      this.#chosen = setTimeout(() => {
+        this.#choosing = false;
+        this.#render();
+      }, LIST_OPEN);
+    }
     if (event.type === "focusout") this.#render();
   }
 

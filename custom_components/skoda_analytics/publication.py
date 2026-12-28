@@ -12,7 +12,9 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
-from collections.abc import Sequence
+import threading
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any, Final
 
@@ -69,6 +71,11 @@ def _counts(db: Database) -> dict[str, Any]:
     return counts
 
 
+# The published rows, in the order in which references allow to insert them.
+_TABLES: Final = (
+    "segment", "segment_link", "wallbox_session", "charging_segment", "finding",
+)  # fmt: skip
+_SPIKE_REACH: Final = evaluation.WINDOW_MARGIN + charging.ChargingParams().soc_spike_max
 # Begin of a row: settled rows start before the cutoff, all others after it.
 _SEGMENT_BEGIN: Final = "start_hi"
 _SESSION_BEGIN: Final = "start_hi"
@@ -86,8 +93,11 @@ _SCOPE_QUERIES: Final = (
     f"SELECT min({_SESSION_BEGIN}) FROM wallbox_session WHERE {_SESSION_BEGIN} < :c"
     " AND (state NOT IN ('consolidated','revised') OR end_hi IS NULL"
     " OR end_hi >= :c)",
-    f"SELECT min({_FINDING_BEGIN}) FROM finding"
-    f" WHERE state = 'quarantined' AND {_FINDING_BEGIN} < :c",
+    # A spike is never resolved; it matters while the window can cut it off from
+    # the values beside it.
+    f"SELECT min({_FINDING_BEGIN}) FROM finding WHERE state = 'quarantined'"
+    f" AND {_FINDING_BEGIN} < :c"
+    f" AND (kind != 'soc_spike' OR {_FINDING_BEGIN} >= :c - {_SPIKE_REACH})",
     # A charging segment and its wallbox session are kept or replaced together.
     "SELECT min(min(coalesce(c.start_hi, c.start_lo, c.end_lo, c.end_hi),"
     " s.start_hi)) FROM charging_segment c JOIN wallbox_session s"
@@ -273,19 +283,43 @@ class Parts:
         )
         self.as_of = 0
         self.counts: dict[str, Any] = {}
+        # A run can be cancelled while one of its jobs still runs in a thread:
+        # closing a connection in use ends the process.
+        self._in_use = threading.Lock()
+        self._closed = False
+
+    @contextmanager
+    def _use(self) -> Iterator[None]:
+        with self._in_use:
+            if self._closed:
+                raise RuntimeError("closed")
+            try:
+                yield
+            finally:
+                if self._closed:
+                    self._db.close()
+
+    def close(self) -> None:
+        """Free the memory, now or when the job that uses it ends."""
+        self._closed = True
+        if self._in_use.acquire(blocking=False):
+            self._db.close()
+            self._in_use.release()
 
     def scope(
         self, state: InputState, chash: str, consolidate_after: int
     ) -> Scope | None:
         """Where the next part begins; None before the first one."""
-        return read_scope(self._db, self._own(state), chash, consolidate_after)
+        with self._use():
+            return read_scope(self._db, self._own(state), chash, consolidate_after)
 
     def add(self, state: InputState, chash: str, outcome: Outcome) -> None:
         """Take over the rows of a part."""
-        self._db.begin()
-        run_id = _store(self._db, self._own(state), "rebuild", chash, 0, outcome)
-        _finish(self._db, run_id, outcome.counts)
-        self._db.commit()
+        with self._use():
+            self._db.begin()
+            run_id = _store(self._db, self._own(state), "rebuild", chash, 0, outcome)
+            _finish(self._db, run_id, outcome.counts)
+            self._db.commit()
         self.as_of, self.counts = outcome.as_of, outcome.counts
 
     def _own(self, state: InputState) -> InputState:
@@ -295,22 +329,17 @@ class Parts:
 
     def copy(self, db: Database, run_id: int) -> None:
         """Insert all rows into the data set, as rows of this run."""
-        for table in (
-            "segment", "segment_link", "wallbox_session", "charging_segment", "finding",
-        ):  # fmt: skip
-            cursor = self._db.conn.execute(f"SELECT * FROM {table}")  # noqa: S608
-            names = [column[0] for column in cursor.description]
-            values = ["?" if n != "run_id" else str(run_id) for n in names]
-            at = names.index("run_id") if "run_id" in names else len(names)
-            db.conn.executemany(
-                f"INSERT INTO {table} ({', '.join(names)})"  # noqa: S608
-                f" VALUES ({', '.join(values)})",
-                (row[:at] + row[at + 1 :] for row in cursor),
-            )
-
-    def close(self) -> None:
-        """Free the memory."""
-        self._db.close()
+        with self._use():
+            for table in _TABLES:
+                cursor = self._db.conn.execute(f"SELECT * FROM {table}")  # noqa: S608
+                names = [column[0] for column in cursor.description]
+                values = ["?" if n != "run_id" else str(run_id) for n in names]
+                at = names.index("run_id") if "run_id" in names else len(names)
+                db.conn.executemany(
+                    f"INSERT INTO {table} ({', '.join(names)})"  # noqa: S608
+                    f" VALUES ({', '.join(values)})",
+                    (row[:at] + row[at + 1 :] for row in cursor),
+                )
 
 
 def _store(

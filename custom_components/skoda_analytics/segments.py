@@ -265,7 +265,7 @@ def evaluate(
         vehicle_id,
         params,
         now,
-        _coverage(ordered, now, params),
+        coverage(ordered, now, params),
         _merge((i.lo, i.hi) for i in parking),
         deps,
         [c.at for c in deps],
@@ -385,7 +385,7 @@ def _continuous(a: Reading, b: Reading, p: Params) -> bool:
     return a.source == HA_HISTORY and b.source == HA_HISTORY
 
 
-def _coverage(ordered: Sequence[Reading], now: int, p: Params) -> list[tuple[int, int]]:
+def coverage(ordered: Sequence[Reading], now: int, p: Params) -> list[tuple[int, int]]:
     """Intervals in which the mileage is continuously observed (TRP-07)."""
     pieces: list[tuple[int, int]] = []
     prev: Reading | None = None
