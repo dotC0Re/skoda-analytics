@@ -81,11 +81,13 @@ export function periodName(c, period) {
   return from === to ? from : `${from} – ${to}`;
 }
 
-/** The years of a mean, so many years before: "2024 and 2025", "5 years". */
-function yearsName(c, period, backs) {
+/** The years of a mean, so many years before: "2024 and 2025", "5 years"; the
+ *  number stands in a sentence or `alone`. */
+function yearsName(c, period, backs, alone = false) {
   if (backs.length === 1) return yearName(c, period, backs[0]);
   if (backs.length > 2 || period.kind === "range") {
-    return c.t("stats.years", { count: c.f.number(backs.length) });
+    const count = c.f.number(backs.length);
+    return alone ? c.t("stats.of_years", { count }) : c.t("stats.years", { count });
   }
   const [b, a] = backs.map((back) => yearName(c, period, back));
   return c.t("stats.two_years", { a, b });
@@ -111,7 +113,8 @@ const until = (c, p) => c.t("stats.until", { time: moment(c, p.compared_until) }
 
 /** A value of a figure; `bare` leaves out the unit where it stands beside. */
 function amount(c, name, unit, value, bare = false) {
-  if (COUNTS.includes(name)) return c.f.number(value);
+  // a mean of numbers is not a whole one
+  if (COUNTS.includes(name)) return c.f.number(value, Number.isInteger(value) ? 0 : 1);
   const length = LENGTHY.includes(name);
   const far = length && value >= 100 ? Math.round(value) : value; // also of a mean
   if (bare) return length ? c.f.number(far, 1) : c.f.tenth(value);
@@ -120,6 +123,10 @@ function amount(c, name, unit, value, bare = false) {
 }
 /** A number stays on one line with its unit. */
 const firm = (text) => text.replace(" ", "\u00a0");
+
+/** For a driver every row of the logbook counts, not only single trips (STA-11.2). */
+const figureName = (c, name, filter) =>
+  name === "trips" && filter?.driver ? c.tv("area", "trips") : c.tv("stats_figure", name);
 
 const unitOf = (name, unit) => {
   if (COUNTS.includes(name)) return "";
@@ -141,7 +148,9 @@ const reasonText = (c, reason) =>
 function why(c, side) {
   const { obstacle = null, reason, value } = side;
   if (obstacle !== null && obstacle !== "no_value") return reasonText(c, obstacle);
-  return value === null || obstacle ? reasonText(c, reason ?? "no_value") : "";
+  if (value === null) return reasonText(c, reason ?? "no_value");
+  // the car only stood: it is the odometer that says nothing (STA-09.1)
+  return obstacle ? reasonText(c, reason ?? "no_evidence") : "";
 }
 
 /** For which part there is energy, unless it is written as 100% (LOG-39.8). */
@@ -230,14 +239,12 @@ function earlier(c, name, { unit, period, comparisons }) {
   const { previous, mean } = comparisons?.[name] ?? {};
   const backs = mean?.years.map((year) => period.year - year) ?? [];
   const value = (q) => amount(c, name, unit, q.value);
-  return [
-    previous && previous.obstacle === null
-      ? `${capital(yearName(c, period, 1))}: ${value(previous)}`
-      : "",
-    backs.some((back) => back > 1)
-      ? `${c.t("stats.mean_of", { years: yearsName(c, period, backs) })}: ${value(mean)}`
-      : "",
-  ];
+  const one = (back, q) => `${capital(yearName(c, period, back))}: ${value(q)}`;
+  let further = "";
+  if (backs.length > 1) {
+    further = `${c.t("stats.mean_of", { years: yearsName(c, period, backs) })}: ${value(mean)}`;
+  } else if (backs[0] > 1) further = one(backs[0], mean);
+  return [previous && previous.obstacle === null ? one(1, previous) : "", further];
 }
 
 // ------------------------------------------------------------------- filter
@@ -318,7 +325,7 @@ export function choice(c) {
             ask.filter,
           ),
         ),
-        drivers.length ? option("driver:open", c.t("entry.without"), ask.filter) : null,
+        drivers.length || ask.filter === "driver:open" ? option("driver:open", c.t("entry.without"), ask.filter) : null,
         LENGTHS.map((l) => option(`length:${l}`, lengthName(c, l, c.pages?.[0].unit), ask.filter)),
       ),
     ),
@@ -382,7 +389,7 @@ function figureTile(c, name, data) {
       ]
     : [modelled, c.t("stats.no_data_yet"), ...earlier(c, name, data)];
   return tile(
-    c.tv("stats_figure", name),
+    figureName(c, name, filter),
     none ? "–" : amount(c, name, unit, q.value, true),
     none ? "" : unitOf(name, unit),
     lines,
@@ -429,7 +436,7 @@ function cells(c, name, unit, period, part) {
   if (part.kind !== "day") {
     const backs = part.mean?.years.map((year) => part.year - year);
     found.push(
-      backs ? [...of(part.mean), yearsName(c, period, backs)] : ["–", c.t("stats.no_year")],
+      backs ? [...of(part.mean), yearsName(c, period, backs, true)] : ["–", c.t("stats.no_year")],
     );
   }
   return found.map((lines) => lines.filter(Boolean));
@@ -437,11 +444,12 @@ function cells(c, name, unit, period, part) {
 
 function chart(c, { figure: name, parts }, { unit, period, filter, energy_state: energy }) {
   const all = period.kind === "all";
+  const text = figureName(c, name, filter);
   const heads = [
     { day: c.t("chart.day"), month: c.t("chart.month"), year: c.tv("granularity", "year") }[
       parts[0].kind
     ],
-    all ? c.tv("stats_figure", name) : yearName(c, period),
+    all ? text : yearName(c, period),
   ];
   if (!all) heads.push(yearName(c, period, 1), c.t("stats.difference"));
   if (!all && parts[0].kind !== "day") heads.push(c.t("stats.mean"));
@@ -451,7 +459,7 @@ function chart(c, { figure: name, parts }, { unit, period, filter, energy_state:
   const group = (label, names) => {
     const offered = names.filter((n) => exists(n, filter, energy));
     return offered.length
-      ? h("optgroup", { label }, offered.map((n) => option(n, c.tv("stats_figure", n), name)))
+      ? h("optgroup", { label }, offered.map((n) => option(n, figureName(c, n, filter), name)))
       : null;
   };
   const cell = ([value, ...more]) => [value, more.map((text) => h("div", { class: "sub" }, text))];
@@ -481,17 +489,17 @@ function chart(c, { figure: name, parts }, { unit, period, filter, energy_state:
       ),
     ),
     table: () => table(heads, rows.map((r) => r.map(cell))),
-    svg: () => drawing(c, name, parts, period, heads, rows),
+    svg: () => drawing(c, name, text, parts, period, heads, rows),
   });
 }
 
-function drawing(c, name, parts, period, heads, rows) {
+function drawing(c, name, text, parts, period, heads, rows) {
   const drawn = parts.map(bars);
   const color = CHARGING.includes(name) ? "charge" : "trip";
   const all = period.kind === "all";
   const left = 48;
   const { svg, y, width: W, height: H, base } = plot(c, {
-    label: c.t("stats.chart_label", { figure: c.tv("stats_figure", name) }),
+    label: c.t("stats.chart_label", { figure: text }),
     left,
     axis: axis(drawn.flatMap((d) => [d.now?.value, d.before, d.mean])),
   });
@@ -580,14 +588,12 @@ function card(c, group, names, data) {
     rows.splice(1, 0, further("unexplained_distance"));
     if (charges) rows.push(chargesRow(c, charges));
   } else if (figures?.estimated.value) rows.push(further("estimated"));
-  if (readings && figures) {
+  if (readings && figures && !data.filter) { // they are about the whole period
     below = [
       share("stats.imported", period.myskoda),
       share("stats.assumed", data.energy_state === "ready" ? period.assumed_uncharged : 0),
-      period.charge_possible && !data.filter ? note(reasonText(c, "charging_possible")) : null,
-      period.charge_assumed_absent && !data.filter
-        ? note(named(c, "energy_flag", "assumed_uncharged"))
-        : null,
+      period.charge_possible ? note(reasonText(c, "charging_possible")) : null,
+      period.charge_assumed_absent ? note(named(c, "energy_flag", "assumed_uncharged")) : null,
     ];
   }
   const energies = names.some(isEnergy);
@@ -616,7 +622,7 @@ function figureRow(c, name, data) {
     c,
     `stats-row-${name}`,
     [
-      h("span", {}, c.tv("stats_figure", name)),
+      h("span", {}, figureName(c, name, data.filter)),
       h("b", { class: "n" }, value),
       h("span", { class: "s opt" }, first),
     ],

@@ -226,6 +226,12 @@ Found while building; the rules are to be read with it:
 | LOG-39.5 | For a range the mean of two years is "Mean of 2 years"; the single years are marked | Its earlier years have no names that fit into the sentence |
 | LOG-40.8 | The legend and the table name the period by its year as well, for example "2030" and "2031" also for a month | The name of the period stands at the top; both names are read together |
 | LOG-40.9, 40.10 | A consumption stands without its unit, which the card names above | "kWh/100 km" wrapped in every cell on a phone |
+| LOG-38.6 | "Without driver" stays in the list while it is chosen, also when the last driver is gone | The list would name another filter than the one that applies |
+| LOG-38.10 | If another period or filter cannot be loaded, the figures shown before disappear; if only the same ones cannot be read again, they stay | The new filter stood above the old figures |
+| LOG-39.1, 40.1, 42.5 | With a driver as filter the number is called "Trips", not "Single trips" | It counts every row of the logbook (STA-11.2), also those that may be several trips |
+| LOG-39.4 | A value whose period has no odometer value has the reason "No records" | "No data" stood beside a value |
+| LOG-39.7 | A mean of numbers of trips has a decimal place | "0" stood there for one trip in three years |
+| LOG-41.6, 42.5 | With a filter all these notes are missing | They are about the whole period, not about the driver or the length |
 | LOG-41.1 | "Also estimated" is missing if nothing was estimated | "Energy unknown" would be wrong |
 | LOG-41.3 | An opened figure also names its origin ("Based on") | The API delivers it; STA-04 asks for the provenance |
 | LOG-42.1 | "Without driver" and "Maybe several trips" are missing without such trips | A row of zeros |

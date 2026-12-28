@@ -352,6 +352,11 @@ recommended.
 Built in place P on 2026-12-28: `frontend/stats.js` and additions to the page.
 Its tests use answers that the program computes from a simulated history of
 three and a half years (`tests/test_examples.py`), not invented ones.
+The independent review of the code found three faults (a share of the whole
+period beside a filter, the name of a mean of one year, "No data" beside a
+value) and five smaller points; all are corrected. Of 32 faults put into the
+page on trial its tests find 31, the last one only changes the rounding of very
+low bars.
 
 ## First installation on R
 

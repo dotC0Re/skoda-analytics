@@ -2268,6 +2268,7 @@
         "other": "{count} years earlier"
       },
       "years": "{count} years",
+      "of_years": "from {count} years",
       "two_years": "{a} and {b}",
       "mean_of": "Mean of {years}",
       "mean": "Mean",

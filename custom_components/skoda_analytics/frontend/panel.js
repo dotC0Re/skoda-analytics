@@ -70,6 +70,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #from = null; // the button an entry was made with
   #filter = { ...NO_FILTER };
   #ask = { ...ASK };
+  #energy = "ready"; // the last known state: which figures exist
   #form = null;
   #missed = false; // a loading left out while an input is open
   #infoDue = false; // `info` is to be read with the next loading
@@ -265,17 +266,16 @@ class SkodaAnalyticsPanel extends HTMLElement {
       ...requestOf(asked, this.#format.iso(Date.now() * 1000)),
     };
     const parts = PARTS[asked.kind];
-    let energy = "ready";
     for (let attempt = 1; ; attempt += 1) {
-      const figure = figureOf(asked, energy);
+      const figure = figureOf(asked, this.#energy);
       const [whole, divided] = await Promise.all([
         this.#call("statistics", request),
         parts ? this.#call("statistics_parts", { ...request, parts, figure }) : null,
       ]);
       const same = (name) => !divided || whole[name] === divided[name];
-      energy = whole.energy_state;
+      this.#energy = whole.energy_state;
       if (same("revision") && same("energy_state")) {
-        if (!divided || figureOf(asked, energy) === figure) return [whole, divided];
+        if (!divided || figureOf(asked, this.#energy) === figure) return [whole, divided];
       }
       if (attempt === ATTEMPTS) throw { code: "changing" };
     }
@@ -347,8 +347,13 @@ class SkodaAnalyticsPanel extends HTMLElement {
       this.#render();
     } catch (error) {
       if (run !== this.#run) return;
-      if (this.#withoutDriver(error)) this.#load();
-      else this.#fail(error);
+      if (this.#withoutDriver(error)) {
+        this.#load();
+        return;
+      }
+      // other figures than those chosen would stand below the choice
+      if (area === "statistics" && this.#shown !== JSON.stringify([area, this.#ask])) this.#pages = null;
+      this.#fail(error);
     }
   }
 
@@ -417,12 +422,15 @@ class SkodaAnalyticsPanel extends HTMLElement {
       form.element.scrollIntoView({ block: "center" });
       return;
     }
-    this.#close();
+    const missed = form && this.#missed;
+    const run = this.#run;
+    this.#close(false);
     action();
+    if (missed && run === this.#run) this.#load(); // else the action has loaded
   }
 
-  /** Close the input and make up for what it held back. */
-  #close() {
+  /** Close the input and make up for what it held back, unless told not to. */
+  #close(load = true) {
     const form = this.#form;
     if (!form) return;
     const missed = this.#missed;
@@ -430,7 +438,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
     this.#missed = false;
     // "Save anyway" would store what was just given up
     if (this.#entering.result?.about.form === form) this.#entering.close();
-    if (missed) this.#load();
+    if (missed && load) this.#load();
     else this.#render();
   }
 

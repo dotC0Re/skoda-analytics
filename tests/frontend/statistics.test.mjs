@@ -178,6 +178,9 @@ test("the filter bar", async () => {
     assert.deepEqual(found.chosen, [kind, "length:long"]);
     assert.equal(found.change, kind === "range" ? 1 : 0);
   }
+  // the choice stays visible when the last driver is gone
+  const left = await bar({ drivers: [] }, { filter: "driver:open" });
+  assert.deepEqual([left.filters[1], left.chosen[1]], ["Without driver", "driver:open"]);
   const none = await bar({ drivers: [], pages: [{ unit: "mi" }, null] });
   assert.deepEqual(none.filters, ["All trips", "Below 6.2 mi", "6.2 to 31.1 mi", "From 31.1 mi"]);
 });
@@ -213,20 +216,31 @@ test("the tiles of a year", async () => {
   const all = await show(example("all"));
   assert.ok(!all.notes.some((n) => n.startsWith("Compared until")));
   assert.deepEqual(all.tiles.Distance.lines, []); // LOG-39.6
+  const ended = example("all");
+  ended.period.compared_until = ended.period.end - 1; // silent before its last year ended
+  assert.ok(!(await show(ended)).notes.some((n) => n.startsWith("Compared until")));
   assert.ok(Object.values(all.tiles).every((t) => !t.lines.some((l) => / to 20|mean/.test(l))));
 });
 
 test("the tiles with a filter", async () => {
   // LOG-39.1, LOG-42.5
   const { tiles, page, rows, notes } = await show(example("year driver-a"), example("year driver-a distance"));
-  assert.deepEqual(Object.keys(tiles), ["Distance", "Single trips", "Consumption while driving", "Driving energy"]);
+  assert.deepEqual(Object.keys(tiles), ["Distance", "Trips", "Consumption while driving", "Driving energy"]);
   const modelled = Object.keys(tiles).filter((n) => tiles[n].lines[0] === "Distributed by the model");
   assert.deepEqual(modelled, ["Consumption while driving", "Driving energy"]);
   assert.deepEqual(rows.map((r) => r.split(" | ")[0]), [
-    "Distance", "Single trips", "Driving energy", "Consumption while driving",
+    "Distance", "Trips", "Driving energy", "Consumption while driving",
   ]);
   assert.ok(notes.includes("66 km not assignable"));
   assert.equal(page.all("groups").length, 0);
+  // what applies to the whole period says nothing about the filter (LOG-41.6)
+  const whole = example("year driver-a");
+  Object.assign(whole.period, {
+    myskoda: 0.4, assumed_uncharged: 0.2, charge_possible: true, charge_assumed_absent: true,
+  });
+  assert.deepEqual((await show(whole)).notes, (await show(example("year driver-a"))).notes);
+  // only a driver has rows that may be several trips; a length has none
+  assert.ok((await show(example("year middle"))).tiles["Single trips"]);
   for (const [value, says] of [[0, false], [0.04, false], [0.06, true], [null, false]]) {
     const data = example("year driver-a");
     data.unassigned = value;
@@ -265,7 +279,12 @@ test("differences, certain or not", async () => {
   }
   // numbers of trips have no range and no mark
   const { tiles } = await show(example("year driver-a"));
-  assert.equal(tiles["Single trips"].lines[0], "+4% to 2030 (82)");
+  assert.equal(tiles.Trips.lines[0], "+4% to 2030 (82)");
+  // the mean of numbers is not 0 where there were some (LOG-39.7)
+  const several = example("year");
+  Object.assign(several.comparisons.combined, { mean: mean([2030, 2029, 2028], 1 / 3), to_mean: off(5 / 3, 5) });
+  const opened = await show(several, null, { open: new Set(["stats-row-combined"]) });
+  assert.match(plain(opened.page.all("dd").map((d) => d.text).join(" ")), /\+500% to the mean of 3 years \(0\.3\)/);
   // the compared value first, but only if it is written differently
   for (const [value, starts] of [[4224.04, ""], [4100, "4,100 km · "]]) {
     const data = example("year");
@@ -339,6 +358,14 @@ test("why there is no comparison", async () => {
     const figure = { ...NONE, reason: reason || null };
     assert.deepEqual(await linesOf("distance", { ...none, current: q, figure }), [says]);
   }
+  // another reason than the one of the missing value is said beside it
+  const missing = { ...none, current: side({ obstacle: "boundary" }), figure: { ...NONE, reason: "no_energy" } };
+  assert.deepEqual(await linesOf("distance", missing), [
+    "Energy unknown", "No comparison: Trip across the boundary",
+  ]);
+  // a car that only stood: a value, but no odometer to compare by
+  const stood = { ...none, current: side({ value: 0.1, obstacle: "no_value" }) };
+  assert.deepEqual(await linesOf("distance", stood), ["No comparison: No records"]);
 });
 
 test("no value, 0 and shares", async () => {
@@ -382,6 +409,21 @@ test("a period without figures yet", async () => {
   assert.equal(rows[0], "Distance | – | No data yet");
   assert.ok(!rows.some((r) => /^(Unexplained|Charges|Also)/.test(r)));
   assert.equal(page.all("groups").length, 0);
+  // LOG-39.4, LOG-39.5: a refused year is not shown, a single one has its name
+  const range = { kind: "range", first: "2032-01-01", last: "2032-02-01", year: 2032 };
+  const refused = side({ value: 7, obstacle: "coverage" });
+  for (const [years, period, previous, lines] of [
+    [[2030, 2029], {}, refused, ["Mean of 2029 and 2030: 100 km"]],
+    [[2029], {}, refused, ["2029: 100 km"]],
+    [[2029], range, refused, ["3 years earlier: 100 km"]],
+    [[2030], {}, side({ value: 7 }), ["2030: 7 km"]], // the mean is that year
+    [[2031], range, side({ value: 7 }), ["One year earlier: 7 km"]],
+  ]) {
+    const one = example("future");
+    Object.assign(one.period, period);
+    Object.assign(one.comparisons.distance, { previous, mean: mean(years) });
+    assert.deepEqual((await show(one)).tiles.Distance.lines, ["No data yet", ...lines]);
+  }
   const { own, before } = await drawnOf(example("future"), example("future distance"));
   assert.equal(own, 0);
   assert.ok(before > 5);
@@ -443,9 +485,12 @@ test("the chart of a year", async () => {
   assert.deepEqual(legend, ["2030", "2031", "Mean of earlier years"]);
   assert.ok(names.includes("0") && names.includes("Jan") && names.includes("Dec"));
   assert.equal(targets.length, 12);
-  // the axis covers means above all bars
-  parts.parts[0].mean.value = 4000;
-  assert.ok((await drawnOf(data, parts)).names.includes("4,000"));
+  // the axis covers the year before and means above all bars
+  for (const side_ of ["previous", "mean"]) {
+    const high = example("year distance");
+    high.parts[0][side_].value = 4000;
+    assert.ok((await drawnOf(data, high)).names.includes("4,000"), side_);
+  }
   // energy into the battery has the colour of charging
   const charged = await drawnOf(data, example("year charged"));
   assert.ok(charged.charge > 0 && charged.charge === charged.own);
@@ -459,6 +504,40 @@ test("the chart of a year", async () => {
   assert.equal((await drawnOf(example("week"), zero)).own, drawn.length);
   drawn.forEach((p) => Object.assign(p.current, { value: null }) && Object.assign(p.figure, { value: null }));
   assert.equal((await drawnOf(example("week"), zero)).own, 0);
+});
+
+test("bars and means stand where their values are", async () => {
+  // LOG-40.2, LOG-40.3, LOG-40.5
+  const parts = example("year distance");
+  parts.parts = parts.parts.slice(0, 2);
+  const values = [[400, 800, 600], [1000, 500, 250]]; // year before, period, mean
+  parts.parts.forEach((p, i) => {
+    const [before, now, line] = values[i];
+    Object.assign(p, {
+      figure: { ...NONE, value: now }, current: side({ value: now }), compared_until: p.end,
+      previous: side({ value: before }), mean: mean([2030], line),
+    });
+  });
+  const { page } = await show(example("year"), parts);
+  const [svg] = page.all("svg");
+  const marks = (color) =>
+    svg.all("path").filter((p) => p.attributes.style === `fill:var(--${color})`).map((p) => {
+      const [, x, base, start, r] = p.attributes.d.match(/^M([\d.]+) ([\d.]+)V([\d.]+)q0 -([\d.]+)/).map(Number);
+      return { x, base, height: base - (start - r) };
+    });
+  const [before, now] = [marks("other"), marks("trip")];
+  const means = svg.querySelectorAll("line.mean").map(({ attributes: a }) => a);
+  const scale = before[1].height / 1000;
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 0.01, `${a} ${b}`);
+  values.forEach(([a, b, line], i) => {
+    near(before[i].height, a * scale);
+    near(now[i].height, b * scale);
+    near(now[i].base - Number(means[i].y1), line * scale);
+    near(Number(means[i].y1), Number(means[i].y2));
+    assert.ok(before[i].x < now[i].x); // the earlier one first
+    assert.ok(Number(means[i].x1) < before[i].x && Number(means[i].x2) > now[i].x);
+  });
+  assert.ok(now[0].x < before[1].x);
 });
 
 test("days, seasons and all years", async () => {
@@ -482,6 +561,10 @@ test("days, seasons and all years", async () => {
   Object.assign(season[0].period, { first: "2030-12-01", last: "2031-02-28" });
   assert.deepEqual((await tableOf(...season)).heads, ["Month", "2030/31", "2029/30", "Difference", "Mean"]);
   assert.deepEqual((await drawnOf(...season)).legend.slice(0, 2), ["2029/30", "2030/31"]);
+  // the December of a winter lies in the year before its January
+  season[0].period.year = 2031;
+  Object.assign(season[1].parts[0], { first: "2030-12-01", year: 2030, mean: mean([2029, 2028]) });
+  assert.equal((await tableOf(...season)).rows[0][4], "100 km · 2028/29 and 2029/30");
   const all = await tableOf(example("all"), example("all distance"));
   assert.deepEqual(all.heads, ["Year", "Distance"]);
   assert.deepEqual(all.rows.map((r) => r[0]), ["2027", "2028", "2029", "2030", "2031 so far"]);
@@ -510,7 +593,7 @@ test("the table names every reason, the bar says the same", async () => {
   assert.match(rows[2][3], /^\+3 km · uncertain$/);
   assert.match(rows[2][4], /^[\d,.]+ km · 2028$/);
   assert.equal(rows[3][1], "– · No records"); // its own reason, once
-  assert.match(rows[4][4], /^[\d,.]+ km · 3 years$/);
+  assert.match(rows[4][4], /^[\d,.]+ km · from 3 years$/);
   assert.equal(rows[4][0], "May · Compared until May 21, 2031, 04:45 PM");
   assert.ok(e.compared_until < e.end);
   assert.equal(rows[11][1], "– · No data yet");
@@ -544,10 +627,18 @@ test("the list of figures", async () => {
   assert.deepEqual(select.all("option").filter((o) => o.hasAttribute("selected")).map((o) => o.attributes.value), ["distance"]);
   const chosen = await show(example("year driver-a"), example("year driving"));
   assert.deepEqual(chosen.options(), [
-    ["From readings", ["Distance", "Single trips"]],
+    ["From readings", ["Distance", "Trips"]],
     ["Distributed by the model", ["Driving energy", "Consumption while driving"]],
   ]);
   assert.ok(chosen.notes.includes("kWh · Distributed by the model"));
+  for (const [figure, says] of [
+    ...["distance", "trips", "combined", "used", "total_consumption", "charged", "wallbox"].map((f) => [f, "From readings"]),
+    ...["driving", "driving_consumption", "standby"].map((f) => [f, "Distributed by the model"]),
+  ]) {
+    const { notes: found } = await show(example("year"), { ...example("year distance"), figure });
+    const unit = { distance: "km · ", trips: "", combined: "" }[figure] ?? (/consumption/.test(figure) ? "kWh/100 km · " : "kWh · ");
+    assert.ok(found.includes(unit + says), figure);
+  }
   const divided = "Divided by the model between two charges";
   for (const [figure, days, months] of [
     ["used", true, false], ["total_consumption", true, false], ["distance", false, false], ["charged", false, false],
@@ -613,6 +704,27 @@ test("an opened figure", async () => {
       "2028: 598.4 kWh · 579.0 to 616.1 kWh · for 77% of the distance · Too few values",
     ],
   });
+  // of six comparable years the oldest is not in the mean; a winter has two years
+  const years = (period) => (data) => {
+    Object.assign(data.period, period);
+    data.comparisons.used.years = [1, 2, 3, 4, 5, 6].map((k) => side({ year: 2031 - k, value: k }));
+    data.comparisons.used.mean = mean([2030, 2029, 2028, 2027, 2026]);
+  };
+  const marked = (names) =>
+    names.map((name, i) => `${name}: ${i + 1}.0 kWh${i < 5 ? " In the mean" : ""}`);
+  for (const [period, names] of [
+    [{}, ["2030", "2029", "2028", "2027", "2026", "2025"]],
+    [
+      { kind: "season", first: "2030-12-01", last: "2031-02-28" },
+      ["2029/30", "2028/29", "2027/28", "2026/27", "2025/26", "2024/25"],
+    ],
+    [
+      { kind: "range", first: "2031-01-01", last: "2031-02-28" },
+      ["One year earlier", ...[2, 3, 4, 5, 6].map((k) => `${k} years earlier`)],
+    ],
+  ]) {
+    assert.deepEqual((await lines("used", years(period)))["Single years"], marked(names));
+  }
   assert.deepEqual(Object.keys(await lines("unexplained_distance")), ["Based on"]);
   assert.deepEqual(await lines("charges"), { Wallbox: ["22"], Elsewhere: ["3"] });
 });
@@ -681,6 +793,15 @@ test("by driver and by length", async () => {
   assert.equal(second[3], "–Energy unknown");
   assert.deepEqual(third.slice(0, 3), ["Without driver", "40 km", "2"]);
   assert.equal(more.found[0].buttons.at(-1).dataset.id, "by-driver:open");
+  // the active ones first, else as in "Entries", not by their number or distance
+  const turned = DRIVERS.map((d) => ({ ...d, active: !d.active }));
+  assert.deepEqual((await cards({ drivers: turned })).found[0].rows.map((r) => r[0]), [
+    "Ben", "Anna <b>inactive", "Unexplained",
+  ]);
+  const both = DRIVERS.map((d) => ({ ...d, active: true }));
+  assert.deepEqual((await cards({ drivers: both })).found[0].rows.map((r) => r[0]), [
+    "Ben", "Anna <b>", "Unexplained",
+  ]);
   // nobody was entered yet
   const none = await cards({ drivers: [] });
   assert.deepEqual(none.found.map((g) => g.title), ["By trip length"]);

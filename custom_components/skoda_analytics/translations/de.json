@@ -2268,6 +2268,7 @@
         "other": "{count} Jahre davor"
       },
       "years": "{count} Jahren",
+      "of_years": "aus {count} Jahren",
       "two_years": "{a} und {b}",
       "mean_of": "Mittel aus {years}",
       "mean": "Mittel",

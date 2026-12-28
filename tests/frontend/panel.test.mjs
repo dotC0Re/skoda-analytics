@@ -865,6 +865,12 @@ test("every period, filter and figure is one pair of requests", async () => {
     const found = await once(() => choose(page, "stats-kind", kind));
     assert.deepEqual(found, pair({ kind, date: TODAY }, parts), kind);
   }
+  await choose(page, "stats-figure", "used");
+  assert.deepEqual(
+    await once(() => page.tap("earlier")), pair({ kind: "year", date: "2030-01-01" }, "month", "used"),
+  );
+  await choose(page, "stats-figure", "distance");
+  await choose(page, "stats-kind", "year");
   // another period keeps filter and figure, another kind begins with today
   assert.deepEqual(await once(() => page.tap("earlier")), pair({ kind: "year", date: "2030-01-01" }, "month"));
   const anna = page.backend.store.drivers.find((d) => d.active).driver;
@@ -927,6 +933,14 @@ test("both answers are of one state", async () => {
   assert.equal(asks(page).at(-1)[1].figure, "distance");
   assert.equal(page.all("banner").length, 0);
   assert.equal(page.all("svg").length, 1);
+  // and from then on it is one pair again, until the capacity is back
+  let since = page.backend.calls.length;
+  await choose(page, "stats-kind", "month");
+  assert.equal(asks(page, since).length, 2);
+  page.backend.energyState = "ready";
+  since = page.backend.calls.length;
+  await choose(page, "stats-kind", "quarter");
+  assert.deepEqual(asks(page, since).map(([, f]) => f.figure).filter(Boolean), ["distance", "used"]);
 });
 
 test("a publication keeps what was chosen and opened", async () => {
@@ -969,13 +983,17 @@ test("a range from–to", async () => {
   for (const [first, last, says] of [
     ["", TODAY, "Enter a date"], ["2031-02-10", "", "Enter a date"], ["12031-02-10", TODAY, "Enter a date"],
     ["0031-02-10", TODAY, "Enter a date"], ["1989-12-31", TODAY, "Enter a date"],
-    ["2031-02-10", "2200-01-01", "Enter a date"], ["2031-02-10", "2031-02-09", "End before start"],
+    ["1990-01-01", "2200-01-01", "Enter a date"], ["2031-02-10", "2031-02-09", "End before start"],
   ]) {
     page.type("first", first);
     page.type("last", last);
     await page.save();
     assert.equal(page.warning(), says, `${first} ${last}`);
   }
+  page.find("field-last").validity = { badInput: true }; // half typed: its value is empty
+  await page.save();
+  assert.equal(page.warning(), "Enter a date");
+  page.find("field-last").validity = null;
   assert.deepEqual(asks(page, since), []);
   page.type("first", "2031-02-10");
   page.type("last", "2031-02-10"); // one day is a range as well
@@ -1005,6 +1023,29 @@ test("a range from–to", async () => {
     assert.equal(page.all("form").length, 0);
     if (wanted) assert.equal(asks(page).at(-1)[1].kind, wanted);
   }
+  // the whole span that the API accepts
+  await page.tap("area-statistics");
+  await choose(page, "stats-kind", "range");
+  page.type("first", "1990-01-01");
+  page.type("last", "2199-12-31");
+  await page.save();
+  assert.deepEqual(asks(page).at(-1)[1], { kind: "range", date: "1990-01-01", to: "2199-12-31" });
+  // a publication held back by the form is made up for by the choice that closes it
+  await choose(page, "stats-kind", "year");
+  await choose(page, "stats-kind", "range");
+  page.backend.publish();
+  await settled();
+  const held = page.backend.calls.length;
+  await choose(page, "stats-kind", "week");
+  assert.equal(asks(page, held).length, 2);
+  // and by what loads nothing itself
+  await choose(page, "stats-kind", "range");
+  page.backend.publish();
+  await settled();
+  const kept = page.backend.calls.length;
+  await page.tap("stats-row-distance");
+  assert.equal(asks(page, kept).length, 2);
+  assert.equal(page.find("stats-row-distance").attributes["aria-expanded"], "true");
   // given up at the first time: the kind before
   const fresh = await open("statistics");
   await choose(fresh, "stats-kind", "range");
@@ -1053,9 +1094,52 @@ test("the statistics cannot be read", async () => {
     page.backend.failure = code;
     await choose(page, "stats-kind", "month");
     assert.ok(plain(page.all("banner")[0].text).startsWith(says), code);
+    assert.equal(page.all("tile").length, 0); // those of the year are not of a month
     page.backend.failure = null;
     await page.tap("retry");
     assert.equal(page.all("banner").length, 0);
     assert.equal(asks(page).at(-1)[1].kind, "month");
+    // the same figures stay when they only cannot be read again
+    page.backend.failure = code;
+    page.backend.publish();
+    await settled();
+    assert.equal(page.all("banner").length, 1);
+    assert.equal(page.all("tile").length, 4);
+  }
+});
+
+test("only a driver that is gone loses the filter", async () => {
+  // LOG-38.6
+  const page = await open("statistics");
+  const [one, two] = page.backend.store.drivers.map((d) => `driver:${d.driver}`);
+  page.backend.failure = "timeout";
+  await choose(page, "stats-filter", one);
+  page.backend.failure = null;
+  await page.tap("retry");
+  assert.equal(`driver:${asks(page).at(-1)[1].driver}`, one);
+  // a late "not found" of the first choice does not touch the second
+  await choose(page, "stats-filter", "");
+  let left = 2; // both answers to the first choice
+  page.backend.options.alter = (name, answer) => {
+    if (left-- > 0) throw { code: "not_found" };
+    return answer;
+  };
+  const select = page.find("stats-filter");
+  select.value = one;
+  select.fire("change");
+  await choose(page, "stats-filter", two);
+  assert.equal(`driver:${asks(page).at(-1)[1].driver}`, two);
+  assert.equal(page.find("stats-filter").all("option").find((o) => o.hasAttribute("selected")).attributes.value, two);
+});
+
+test("today is the day of Home Assistant", async () => {
+  // LOG-38.3
+  const now = Date.now;
+  Date.now = () => Date.UTC(2031, 4, 21, 22, 30); // half past midnight there
+  try {
+    const page = await open("statistics");
+    assert.equal(asks(page)[0][1].date, "2031-05-22");
+  } finally {
+    Date.now = now;
   }
 });
