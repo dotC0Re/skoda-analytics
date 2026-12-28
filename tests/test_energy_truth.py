@@ -266,7 +266,7 @@ async def test_true_energy(tmp_path: Path, seed: int, outages: bool) -> None:
                 wrong.append((same, vehicle.charges[row.charge_id]))
     used = standing = 0.0
     events = sorted([t[:2] for t in world.trips] + [c[:2] for c in world.charges])
-    for park in vehicle._parks:
+    for park in vehicle.solved.parks:
         # The true parking whose ends the polls saw up to 16 min later.
         same = [
             (a, b)
@@ -332,7 +332,7 @@ def _true(world: World, rows, vehicle, start: int, end: int) -> float | None:
             for a, b in zip(parts, parts[1:], strict=False)
         )
     events = sorted([t[:2] for t in world.trips] + [c[:2] for c in world.charges])
-    for park in vehicle._parks:
+    for park in vehicle.solved.parks:
         if park.start >= end or park.end <= start or park.value is None:
             continue
         same = [

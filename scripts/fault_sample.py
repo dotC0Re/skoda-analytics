@@ -40,10 +40,10 @@ PACKAGE = Path("custom_components", "skoda_analytics")
 PURE = (
     "units", "energy", "segments", "charging", "periods", "spans", "comparison",
     "validation", "estimate", "consumption", "energy_evidence", "balance_rows",
-    "balance_chain", "balance", "corrections",
+    "balance_chain", "balance_solve", "balance", "corrections",
 )  # fmt: skip
 # Modules that are parts of one and share its tests.
-TESTS = {"balance_rows": "balance", "balance_chain": "balance"}
+TESTS = {f"balance_{part}": "balance" for part in ("rows", "chain", "solve")}
 MEMORY = 4 * 1024**3  # per test run, so that a runaway fault cannot take all
 
 # Faults that change no result: module -> source line -> change -> reason.
@@ -335,19 +335,7 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "both[0] <= both[1] + EPS -> both[0] < both[1] + EPS": _EPS
         },
     },
-    "balance": {
-        "return drop >= self._p.point_min_drop - EPS": {
-            "drop >= self._p.point_min_drop - EPS"
-            " -> drop > self._p.point_min_drop - EPS": _EPS
-        },
-        "if km < self._p.period_min_distance - EPS:": {
-            "km < self._p.period_min_distance - EPS"
-            " -> km <= self._p.period_min_distance - EPS": _EPS
-        },
-        "assert park.value is not None and park.range is not None": {
-            "park.value is not None and park.range is not None"
-            " -> park.value is not None or park.range is not None": _ASSERT
-        },
+    "balance_solve": {
         "if drop < self._p.point_min_drop - EPS:": {
             "drop < self._p.point_min_drop - EPS"
             " -> drop <= self._p.point_min_drop - EPS": _EPS
@@ -363,13 +351,9 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
         "if lo * self._point > limit + EPS:": {
             "lo * self._point > limit + EPS -> lo * self._point >= limit + EPS": _EPS
         },
-        "or n.km < self._p.trip_min_distance - EPS": {
-            "n.km < self._p.trip_min_distance - EPS"
-            " -> n.km <= self._p.trip_min_distance - EPS": _EPS
-        },
-        "if value is not None and km >= self._p.period_min_distance - EPS:": {
-            "km >= self._p.period_min_distance - EPS"
-            " -> km > self._p.period_min_distance - EPS": _EPS
+        "or n.km < p.trip_min_distance - EPS": {
+            "n.km < p.trip_min_distance - EPS"
+            " -> n.km <= p.trip_min_distance - EPS": _EPS
         },
         "first = 0  # begin of the section": {
             "first = 0 -> first = 1": "set with the first interval of a section"
@@ -379,6 +363,24 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "lo - EPS -> lo + EPS": _EPS,
             "drop - self._point > hi + EPS -> drop - self._point >= hi + EPS": _EPS,
             "hi + EPS -> hi - EPS": _EPS,
+        },
+    },
+    "balance": {
+        "return drop >= self._p.point_min_drop - EPS": {
+            "drop >= self._p.point_min_drop - EPS"
+            " -> drop > self._p.point_min_drop - EPS": _EPS
+        },
+        "if km < self._p.period_min_distance - EPS:": {
+            "km < self._p.period_min_distance - EPS"
+            " -> km <= self._p.period_min_distance - EPS": _EPS
+        },
+        "assert park.value is not None and park.range is not None": {
+            "park.value is not None and park.range is not None"
+            " -> park.value is not None or park.range is not None": _ASSERT
+        },
+        "if value is not None and km >= self._p.period_min_distance - EPS:": {
+            "km >= self._p.period_min_distance - EPS"
+            " -> km > self._p.period_min_distance - EPS": _EPS
         },
         "if shown < p.efficiency_min_gain - EPS:": {
             "shown < p.efficiency_min_gain - EPS"

@@ -1,68 +1,26 @@
 """Energy balance over the published rows (ENE-23 to ENE-41, ANA-08; D-52 to D-54).
 
-Turns the rows of one published run into the chain of `energy.py` and its
-solution into the results of `energy_model.py`. `compute` is a pure function of
-the rows, the capacities, the time zone and what a person has entered.
-`balance_rows.py` reads the rows, `balance_chain.py` makes the chain of them.
+`compute` is a pure function of the rows of one published run, the capacities,
+the time zone and what a person has entered. The way of the data:
+`balance_rows.py` reads the rows, `balance_chain.py` makes the chain of them,
+`balance_solve.py` solves it, and this module answers from the solution, which
+nothing changes any more: the values of each trip and charge, the sums of a
+period and what is learned, as described in `energy_model.py`.
 
-Interpretations of `docs/spec-0.3.md` made here:
+Interpretations of the specification stand where they are applied; here:
 
-* ENE-25.6: ranges filled from the MyŠkoda export have a chain name of their
-  own, but the same odometer; they are no change of the odometer chain.
-* ENE-25.2: an unknown charging state at the edge of an unobserved part (an
-  imported trip) does not speak for a charge; an unknown SoC there does.
-* ENE-25.5: a public charge that the own recording covers with several legs
-  and without a charge of its own can lie in any of them: 25.3 applies to all.
-* ENE-23.11 also marks a newest trip that has no parked anchor yet.
-
-and of `docs/spec-0.3-model.md`:
-
-* ENE-35.2: an interval that is left out, or lost at a cut without a reading,
-  closes the section before it like a charge. A section ends at the first
-  reading that shows this, so later trips change the model of a past month only
-  through a conflict, which can also take in the interval before it.
-* ENE-35.2: the parked SoC before a possible charge is no reading either; the
-  trips since the last one are left out.
-* ENE-35.2: a charging end that is itself open (ENE-23.6) is no reading.
 * ENE-38.1: the gain is that of the displayed SoC between the own anchors.
-
-and of `docs/spec-0.4.md`:
-
-* ENE-39.6: an `unallocated` segment is no trip; its weight stays its distance.
-* ENE-40.4: a receipt that is left out, also in a conflict that nothing solves
-  (29.2), has no effect: everything is computed again without it.
-* ENE-40.5: the SoC gain stays a lower limit of a hidden charge. A gap in the
-  observation whose rise is that of the charge makes nothing possible either,
-  like that of a public charge (25.5). If all proofs contradict, the charge is
-  possible as before, and everything else is computed again without them.
-* ENE-40.5: a receipt also stands for the missing gain of an imported charge
-  inside a single trip.
 * ENE-40.7: a receipt that takes part has narrowed the value, like a wallbox.
-* ENE-41.1: a session of another vehicle is no candidate for a hidden charge.
 """
 
 from __future__ import annotations
 
 from bisect import bisect_left
 from collections.abc import Container, Iterable, Mapping, Sequence
-from dataclasses import replace
 from itertools import accumulate
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from .balance_chain import (
-    OPEN_ANCHOR,
-    Builder,
-    Mark,
-    Node,
-    Park,
-    Run,
-    Span,
-    clipped,
-    in_order,
-    place_charges,
-    positive,
-)
+from .balance_chain import Node, Park, Run, clipped, share, standing
 from .balance_rows import (
     BalanceParams,
     Rows,
@@ -73,21 +31,8 @@ from .balance_rows import (
     linked,
     session_energy,
 )
-from .consumption import Consumption, Drive, Interval, Section, winter_tyres
-from .energy import (
-    CHARGE,
-    EPS,
-    INF,
-    NO_SOURCE,
-    RECEIPT,
-    TRIP,
-    UNEXPLAINED,
-    WALLBOX,
-    Band,
-    Solution,
-    Sources,
-    solve,
-)
+from .balance_solve import Solved, consumption_of, drive_of, soc_range, solve_vehicle
+from .energy import EPS, INF, RECEIPT, TRIP, UNEXPLAINED, WALLBOX, Band
 from .energy_model import (
     FLAGS,
     REASONS,
@@ -105,12 +50,7 @@ from .energy_model import (
     VehicleEntries,
 )
 from .estimate import QualifiedRun, rate
-from .segments import (
-    CANDIDATE_TRIP,
-    CONTAINS_STOPS,
-    HOUR,
-    MYSKODA,
-)
+from .segments import CANDIDATE_TRIP
 
 if TYPE_CHECKING:
     from zoneinfo import ZoneInfo
@@ -130,349 +70,39 @@ class Vehicle:
 
     def __init__(
         self,
-        rows: Rows,
-        vehicle_id: str,
-        capacity: float,
+        solved: Solved,
         sessions: Mapping[int, SessionEnergy],
-        tz: ZoneInfo,
         p: BalanceParams,
         entries: VehicleEntries = _NOTHING,
-        left_out: Mapping[int, Sources] = MappingProxyType({}),
     ) -> None:
-        """`left_out` are the lost proofs by charge_id (ENE-40.5)."""
-        self.capacity = capacity
+        self.solved = solved
         self._p = p
         self._entries = entries
-        self._point = capacity / 100
         self._sessions = sessions
-        self._parks: list[Park] = []
-        free = [s for s in rows.sessions if s.link not in ("linked", "other")]
-        self._builder = builder = Builder(
-            capacity, sessions, free, p, entries.receipts, left_out
-        )
-        trips = [
-            builder.segment(s)
-            for s in in_order([s for s in rows.segments if s.vehicle_id == vehicle_id])
-        ]
-        for n in trips:
-            n.winter = winter_tyres(entries.tyres, n.start_hi)
-        mine = [builder.charge(c) for c in rows.charges if c.vehicle_id == vehicle_id]
-        charges = [c for c in mine if c.row.kind != "imported_public"]
-        for c in charges:  # a charge inside a trip needs its anchors at once
-            builder.charge_start(c, None)
-        self._nodes = place_charges(trips, charges, builder)
-        self._trips = trips
-        self._charges = charges
-        self._public = [
-            (c, builder.public(c, [*trips, *charges]))
-            for c in mine if c.row.kind == "imported_public"
-        ]  # fmt: skip
-        for n in trips:
-            builder.watch_trip(n)
-        pairs = list(zip(self._nodes, self._nodes[1:], strict=False))
-        for before, n in pairs:
-            if before.kind == CHARGE and n.kind != CHARGE:
-                builder.charge_end(before, n.row.first_increase_at)
-                if "near_full" in before.flags:
-                    n.flags.add("near_full")
-        trip = None
-        for n in self._nodes:
-            if n.kind != CHARGE:
-                trip = n
-                continue
-            builder.charge_start(n, trip)
-        self._runs: list[Run] = []
-        self.conflicts = 0
-        self._consumption_model = Consumption((), self._point, tz, tyres=entries.tyres)
-        if self._nodes:
-            spans = builder.spans(self._nodes)
-            builder.watch_tail(self._nodes[-1])
-            self._weigh(spans, tz)
-            self._solve(spans)
-        self._gaps = builder.gaps
-        self._finish()
+        self.capacity = solved.capacity
+        self._point = solved.capacity / 100
+        self.conflicts = solved.conflicts
         self._estimates = self._estimate()
-        self._trip_times = _Times((n.start_hi, n.start_hi) for n in trips)
-        self._park_times = _Times((p.start, p.end) for p in self._parks)
-        self._charge_times = _Times((n.start_hi, n.start_hi) for n in charges)
-        self.trips = {n.row.segment_id: self._trip(n) for n in trips}
-        self.charges = {n.row.charge_id: self._charge(n) for n in charges} | {
+        self._trip_times = _Times((n.start_hi, n.start_hi) for n in solved.trips)
+        self._park_times = _Times((p.start, p.end) for p in solved.parks)
+        self._charge_times = _Times((n.start_hi, n.start_hi) for n in solved.charges)
+        self.trips = {n.row.segment_id: self._trip(n) for n in solved.trips}
+        self.charges = {n.row.charge_id: self._charge(n) for n in solved.charges} | {
             c.row.charge_id: self._public_charge(c, counts)
-            for c, counts in self._public
+            for c, counts in solved.public
         }
-        self.lost = {n.row.charge_id: n.lost for n in mine if n.lost}
-        self.source_conflicts = sum(bool(n.left_out) for n in mine)
-        qualified = [n for n in trips if n.kind == TRIP and n.value is not None]
+        self.source_conflicts = solved.source_conflicts
+        qualified = [n for n in solved.trips if n.kind == TRIP and n.value is not None]
         km = sum(n.km for n in qualified)
         assumed = sum(n.km for n in qualified if "assumed_uncharged" in n.flags)
         self.assumed_share = assumed / km if km else None
-
-    # -- solution -----------------------------------------------------------
-    @staticmethod
-    def _split(spans: Sequence[Span]) -> list[list[Span]]:
-        """Chains: cut after a possible charge and at a missing outer anchor."""
-        chains: list[list[Span]] = [[]]
-        for s in spans:
-            if s.a is None or s.z is None:
-                chains += [[s], []]
-                continue
-            chains[-1].append(s)
-            if s.possible:
-                chains.append([])
-        return [c for c in chains if c]
-
-    def _weigh(self, spans: Sequence[Span], tz: ZoneInfo) -> None:
-        """Learn the consumption and set the weights of the trips by it."""
-        sections = self._sections(spans)
-        self._consumption_model = model = Consumption(
-            sections, self._point, tz, tyres=self._entries.tyres
-        )
-        for s in spans:
-            for i, node in enumerate(s.nodes):
-                if node is not None and node.kind == TRIP:
-                    drive = _drive(node)
-                    node.start_km = model.start_km(node.start_hi, drive)
-                    node.tyre_share = model.tyre_share(node.start_hi, drive)
-                    s.items[i] = replace(s.items[i], weight=node.weight)
-
-    def _sections(self, spans: Sequence[Span]) -> list[Section]:
-        """The intervals between two readings, up to each charge (ENE-35.2).
-
-        A parked SoC lies inside an interval. It is a reading only if the next
-        span holds a charge without a start of its own or the odometer changes.
-        """
-        owner = {id(m): n for n in self._nodes for m in (n.begin, n.end) if m}
-        sections: list[Section] = []
-        intervals: list[Interval] = []
-        start = spans[0].a  # the reading before the spans in `parts`
-        parts: list[Span] = []
-        first = 0  # begin of the section
-
-        def at(mark: Mark) -> int:
-            node = owner[id(mark)]
-            return node.start_hi if mark is node.begin else mark.at
-
-        def close(when: int) -> None:
-            nonlocal intervals
-            if intervals:
-                sections.append(Section(first, when, tuple(intervals)))
-            intervals = []
-
-        def take(end: Mark, when: int) -> None:
-            """End the interval of the trips in `parts` with a reading."""
-            nonlocal parts, first
-            if start is not None and any(n for s in parts for n in s.nodes):
-                one = self._interval(start, end, parts, owner)
-                if one is None:
-                    close(when)
-                else:
-                    if not intervals:
-                        first = at(start)
-                    intervals.append(one)
-            parts = []
-
-        for chain in self._split(spans):
-            conflict = _solve(chain, values=False).conflict  # needs no weights
-            for k, s in enumerate(chain):
-                end = s.z
-                when = (
-                    at(end) if end is not None
-                    else max(n.start_hi for n in s.nodes if n is not None)
-                )  # fmt: skip
-                charge = any(i.kind == CHARGE for i in s.items)
-                if k in conflict or s.possible or charge or s.ends_run:
-                    if parts and s.a and k not in conflict and not s.possible:
-                        take(s.a, when)
-                    parts = []
-                    close(when)
-                    start = end
-                    if end is not None and end is owner[id(end)].end:
-                        start = end if owner[id(end)].kind == CHARGE else None
-                    continue
-                parts.append(s)
-                if end is None:
-                    continue  # the newest trip: its section stays open
-                node = owner[id(end)]
-                if end is node.begin:  # a departure or a charging start
-                    take(end, when)
-                    if node.kind == CHARGE:
-                        close(when)
-                    start = end
-        return sections
-
-    def _interval(
-        self,
-        start: Mark,
-        end: Mark,
-        spans: Sequence[Span],
-        owner: Mapping[int, Node],
-    ) -> Interval | None:
-        """The interval between two readings, None if it is left out (35.2)."""
-        p = self._p
-        nodes = [n for s in spans for n in s.nodes if n is not None]
-        parks = [park for s in spans for park in s.parks.values()]
-        for mark in (start, end):
-            node = owner[id(mark)]
-            if mark.anchor.shown >= p.soc_full:
-                return None
-            if node.kind == CHARGE and (
-                "start_unsettled" in node.flags
-                if mark is node.begin
-                else node.no_value == "end_open"
-            ):
-                return None
-        if any(n.row.cls != CANDIDATE_TRIP for n in nodes):
-            return None
-        if any((park.watch or {}).get("climate") for park in parks):
-            return None
-        hours = sum(hours_between(park.start, park.end) for park in parks)
-        points = start.anchor.shown - end.anchor.shown
-        drop = points * self._point - p.standby_expected * hours
-        lo, hi = (x * sum(n.km for n in nodes) / 100 for x in p.plausible_band)
-        if drop + self._point < lo - EPS or drop - self._point > hi + EPS:
-            return None
-        return Interval(drop, tuple(_drive(n) for n in nodes))
-
-    def _solve(self, spans: Sequence[Span]) -> None:
-        for chain in self._split(spans):
-            solution = _solve(chain)
-            self.conflicts += solution.conflicts
-            for k, span in enumerate(chain):
-                self._span(k, span, solution)
-            if chain[0].a is None or chain[-1].z is None:
-                continue  # an open anchor fixes nothing
-            for a, z in solution.runs:
-                self._run(chain, solution, a, z)
-        last = self._nodes[-1]
-        if last.kind != CHARGE:  # 23.11
-            tail = {last}
-            if last.run is not None:
-                tail |= {n for n in self._runs[last.run].nodes if n is not None}
-                for park in self._runs[last.run].parks:
-                    park.flags.add("provisional")
-            for n in tail:
-                n.flags.add("provisional")
-
-    def _span(self, k: int, span: Span, solution: Solution) -> None:
-        charged = any(i.kind == CHARGE for i in span.items)
-        left_out = {
-            i: solution.left_out[k, i]
-            for i in range(len(span.items))
-            if (k, i) in solution.left_out
-        }
-        unbounded = span.unbounded(left_out)
-        for i, park in span.parks.items():
-            park.range = solution.ranges[k][i]
-            self._parks.append(park)
-        for i, node in span.inside.items():
-            node.contradicted = solution.ranges[k][i] is None
-            if node.entered and not node.contradicted:
-                node.settle(solution.limits[k][i], left_out.get(i, NO_SOURCE))
-        for i, node in enumerate(span.nodes):
-            if node is None:
-                continue
-            limits = solution.ranges[k][i]
-            if limits is None:
-                node.reason, node.contradicted = "conflict", True
-                continue
-            node.leave_out(left_out.get(i, NO_SOURCE))
-            node.used = node.sources
-            if span.assumed and node.kind != CHARGE:
-                node.flags.add("assumed_uncharged")
-            lo, hi = limits
-            alone = len(span.items) == 1 and None not in (span.a, span.z)
-            if node.kind == CHARGE:
-                self._charge_range(node, limits, span, alone, unbounded)
-                if alone and node.no_value is None:
-                    node.value = _minus(solution.values[k][i])
-                continue
-            node.range = (lo, None if unbounded or hi == INF else hi)
-            if span.possible:
-                node.reason = "charging_possible"
-            elif charged:
-                node.reason = "charge_bridged"
-                node.flags.add("charge_bridged")
-            elif span.a is None or span.z is None:
-                node.reason = "no_anchor"
-
-    @staticmethod
-    def _charge_range(
-        node: Node, limits: Band, span: Span, alone: bool, unbounded: bool
-    ) -> None:
-        """The range of L (ENE-28.1); without a source it stays unknown."""
-        if any(n is not None and n.kind != CHARGE for n in span.nodes):
-            node.flags.add("charge_bridged")
-        if alone:
-            node.range = positive(limits)
-        elif node.row.kind == "hidden" or node.used:
-            lo, hi = positive(limits)
-            node.range = (lo, None if unbounded else hi)
-        if node.no_value is None and not alone:
-            node.no_value = "no_anchor"
-
-    def _run(self, chain: list[Span], solution: Solution, a: int, z: int) -> None:
-        marks = [chain[0].a, *(s.z for s in chain)]
-        drop = marks[a].anchor.shown - marks[z].anchor.shown  # type: ignore[union-attr]
-        assumed = any(s.assumed for s in chain[a:z])
-        run = Run(drop, [], [], [], [], [], {})
-        for k in range(a, z):
-            for i, (item, node) in enumerate(
-                zip(chain[k].items, chain[k].nodes, strict=True)
-            ):
-                if (park := chain[k].parks.get(i)) is not None:
-                    park.value, park.run = solution.values[k][i], len(self._runs)
-                    if assumed:
-                        park.flags.add("assumed_uncharged")
-                    run.parks.append(park)
-                    run.rests[len(run.nodes)] = park
-                run.nodes.append(node)
-                run.limits.append((item.lo, item.hi))
-                run.spans.append(k - a)
-                if node is None:
-                    continue
-                node.value = solution.values[k][i]
-                node.run = len(self._runs)
-                node.reason = None
-                if assumed:
-                    node.flags.add("assumed_uncharged")
-                if drop < self._p.point_min_drop - EPS:
-                    node.reason = "below_resolution"
-        run.reach = [r for r in solution.reach[a : z + 1] if r is not None]
-        self._runs.append(run)
-
-    def _finish(self) -> None:
-        """Flags that need the values: 27.6 and 28.9."""
-        p = self._p
-        for n in self._trips:
-            use = self._consumption(n)
-            if use is not None and not (
-                p.plausible_band[0] - EPS <= use <= p.plausible_band[1] + EPS
-            ):
-                n.flags.add("implausible")
-        for n in self._charges:
-            lo = self._soc_range(n)[0]
-            row = n.row
-            if None in (lo, row.start_lo, row.end_hi, row.peak):
-                continue
-            hours = (row.end_hi - row.start_lo) / HOUR
-            limit = row.peak * (1 + p.power_tolerance) * hours
-            if lo * self._point > limit + EPS:
-                n.flags.add("power_conflict")
-
-    @staticmethod
-    def _soc_range(n: Node) -> Range:
-        """What a charge brought by its own anchors, in points."""
-        if n.begin is None or n.end is None:
-            return None, None
-        a, z = n.begin.anchor, n.end.anchor
-        return z.lo - a.hi, z.hi - a.lo
 
     # -- estimates (ENE-32) -------------------------------------------------
     def _estimate(self) -> dict[int, float]:
         """An estimate in kWh for every trip that the runs allow one for."""
         runs: list[QualifiedRun] = []
         number: dict[int | None, int] = {}
-        for i, run in enumerate(self._runs):
+        for i, run in enumerate(self.solved.runs):
             trips = [n for n in run.nodes if n is not None and n.kind == TRIP]
             if not trips:
                 continue
@@ -486,7 +116,7 @@ class Vehicle:
                 )
             )
         result = {}
-        for n in self._trips:
+        for n in self.solved.trips:
             if n.kind != TRIP:
                 continue
             c = rate(n.start_hi, number.get(n.run), runs)
@@ -502,23 +132,12 @@ class Vehicle:
     def _kwh(self, points: float | None) -> float | None:
         return None if points is None else points * self._point
 
-    def _consumption(self, n: Node) -> float | None:
-        """ENE-27.5, kWh/100 km."""
-        if (
-            n.kind != TRIP
-            or n.value is None
-            or n.reason is not None
-            or n.km < self._p.trip_min_distance - EPS
-        ):
-            return None
-        return 100 * n.value * self._point / n.km
-
     def _trip(self, n: Node) -> TripEnergy:
         shown = n.value is not None and n.reason is None
         estimate = None if shown else self._estimates.get(n.row.segment_id)
         method = None
         if shown:
-            movers = sum(m is not None for m in self._runs[n.run].nodes)
+            movers = sum(m is not None for m in self.solved.runs[n.run].nodes)
             method = "window" if movers == 1 else "allocated"
         elif estimate is not None:
             method = "estimate"
@@ -527,11 +146,11 @@ class Vehicle:
             self._kwh(n.range[0]),
             self._kwh(n.range[1]),
             estimate,
-            self._consumption(n),
+            consumption_of(n, self._point, self._p),
             method,
             n.reason,
             _flags(n.flags),
-            self._consumption_model.expected(n.start_hi, _drive(n))
+            self.solved.model.expected(n.start_hi, drive_of(n))
             if n.row.cls == CANDIDATE_TRIP
             else None,
         )
@@ -562,7 +181,7 @@ class Vehicle:
 
     def _efficiency(self, n: Node, wallbox: Range | None) -> Range | None:
         """ENE-28.7, from the SoC range alone, but never above 1."""
-        lo, hi = self._soc_range(n)
+        lo, hi = soc_range(n)
         gain = n.row.soc_gain
         if wallbox is None or None in (lo, hi, gain) or gain < self._p.eta_min_gain:
             return None
@@ -588,7 +207,7 @@ class Vehicle:
     # -- learned (ENE-35 to ENE-38) -----------------------------------------
     def learned(self, now: int) -> Learned:
         """Consumption model, changes and charging efficiency at `now`."""
-        model = self._consumption_model
+        model = self.solved.model
         return Learned(
             model.model(now),
             model.history(now),
@@ -605,7 +224,7 @@ class Vehicle:
         out = {"meter_conflict", "start_unsettled", "charge_bridged"}
         count = 0
         gain = gain_lo = gain_hi = wall_lo = wall_hi = 0.0
-        for n in self._charges:
+        for n in self.solved.charges:
             session = self._sessions.get(n.row.session_id or 0)
             lo, hi = (session and session.energy) or (None, None)
             if (
@@ -621,7 +240,7 @@ class Vehicle:
             shown = n.end.anchor.shown - n.begin.anchor.shown
             if shown < p.efficiency_min_gain - EPS:
                 continue
-            soc_lo, soc_hi = self._soc_range(n)
+            soc_lo, soc_hi = soc_range(n)
             count += 1
             gain += shown
             gain_lo += soc_lo  # type: ignore[operator]
@@ -726,8 +345,12 @@ class Vehicle:
         self, start: float, end: float, has_evidence: bool
     ) -> tuple[Quantity, Range | None, int, tuple[str, ...]]:
         """ENE-30.4 and 30.7, and the assigned wallbox energy."""
-        charges = [self._charges[i] for i in self._charge_times.within(start, end)]
-        public = sum(counts and start <= c.start_hi < end for c, counts in self._public)
+        charges = [
+            self.solved.charges[i] for i in self._charge_times.within(start, end)
+        ]
+        public = sum(
+            counts and start <= c.start_hi < end for c, counts in self.solved.public
+        )
         valued = [n for n in charges if n.value is not None]
         flags = _flags({f for n in valued for f in n.flags if f in _SUM_FLAGS})
         found = (self._sessions.get(n.row.session_id or 0) for n in charges)
@@ -741,25 +364,24 @@ class Vehicle:
             value = sum(n.value for n in valued)
             total = Quantity(self._kwh(value), self._kwh(lo), self._kwh(hi))
         elif not charges and not public:
-            watched = has_evidence or (
-                bool(self._nodes) and self._nodes[0].start_hi <= start
-            )
-            if watched and not any(a < end and b > start for a, b in self._gaps):
+            order = self.solved.order
+            watched = has_evidence or (bool(order) and order[0].start_hi <= start)
+            if watched and not any(a < end and b > start for a, b in self.solved.gaps):
                 total = Quantity(0.0, 0.0, 0.0)
         return total, wallbox, len(charges) + public - len(valued), flags
 
     # -- parts of a period ---------------------------------------------------
     def _moved(self, start: float, end: float) -> list[Node]:
         """The trips and unexplained segments of a period (F-28)."""
-        return [self._trips[i] for i in self._trip_times.within(start, end)]
+        return [self.solved.trips[i] for i in self._trip_times.within(start, end)]
 
     def _resting(self, start: float, end: float) -> list[Park]:
         """The parkings that touch a period (ENE-34.2)."""
-        return [self._parks[i] for i in self._park_times.within(start, end)]
+        return [self.solved.parks[i] for i in self._park_times.within(start, end)]
 
     def _falls(self, runs: Iterable[int | None]) -> bool:
         """Whether the display falls enough over these runs (ENE-30.8)."""
-        drop = sum(self._runs[r].drop for r in set(runs) if r is not None)
+        drop = sum(self.solved.runs[r].drop for r in set(runs) if r is not None)
         return drop >= self._p.point_min_drop - EPS
 
     def _rest(self, park: Park, start: float, end: float) -> tuple[float, float, float]:
@@ -770,9 +392,9 @@ class Vehicle:
         if (a, b) == (park.start, park.end):
             return park.value, lo, hi
         # A part of it; all or nothing can lie in the other parts.
-        limit = self._builder.standing(a, b, clipped(park.watch, a, b))
+        limit = standing(self._p, self._point, a, b, clipped(park.watch, a, b))
         return (
-            park.value * self._builder.share(park, a, b),
+            park.value * share(self._p, park, a, b),
             min(lo, 0.0),
             min(max(hi, 0.0), INF if park.open else limit),
         )
@@ -782,7 +404,7 @@ class Vehicle:
         mine = {id(n) for n in trips}
         lo = hi = 0.0
         for r in sorted({n.run for n in trips if n.run is not None}):
-            run = self._runs[r]
+            run = self.solved.runs[r]
             a, b = _all_series(
                 run,
                 [
@@ -829,7 +451,7 @@ class Vehicle:
                     lo, hi = lo + part[1], hi + part[2]
             runs = {x.run for x in (*nodes, *parks) if x.run is not None}
             for r in sorted(runs):
-                run = self._runs[r]
+                run = self.solved.runs[r]
                 items = [run.rests.get(i, n) for i, n in enumerate(run.nodes)]
                 a, b = _all_series(
                     run, [None if x is None else id(x) in whole for x in items]
@@ -864,14 +486,16 @@ class Vehicle:
         mine = self._moved(start, end)
         assumed = sum(n.km for n in mine if "assumed_uncharged" in n.flags)
         # A hidden charge without a gap leaves only the reason (ENE-25.4).
-        mine += [self._charges[i] for i in self._charge_times.within(start, end)]
+        mine += [self.solved.charges[i] for i in self._charge_times.within(start, end)]
         possible = any("charging_possible" in (n.reason, n.no_value) for n in mine)
 
         def touches(gaps: Iterable[tuple[int, int]]) -> bool:
             return any(a < end and b > start for a, b in gaps)
 
         return Doubts(
-            assumed, possible or touches(self._gaps), touches(self._builder.assumed)
+            assumed,
+            possible or touches(self.solved.gaps),
+            touches(self.solved.assumed),
         )
 
 
@@ -930,37 +554,12 @@ def _series(run: Run, series: Sequence[int]) -> Band:
     return max(lo, sum(r[0] for r in ranges)), min(hi, sum(r[1] for r in ranges))
 
 
-def _solve(chain: Sequence[Span], values: bool = True) -> Solution:
-    marks = [chain[0].a, *(s.z for s in chain)]
-    return solve(
-        [OPEN_ANCHOR if m is None else m.anchor for m in marks],
-        [s.items for s in chain],
-        [k + 1 for k, s in enumerate(chain) if s.ends_run],
-        values,
-    )
-
-
-def _drive(node: Node) -> Drive:
-    """What the model needs of a trip (ENE-33.1, 33.5)."""
-    row = node.row
-    temperature = row.energy.get("temp")
-    # A journey of the export with stops counts as two starts.
-    twice = row.source == MYSKODA and row.flags & CONTAINS_STOPS
-    return Drive(
-        node.km, temperature and temperature[1], 2 if twice else 1, node.winter
-    )
-
-
 def _source(node: Node, by_soc: bool) -> str | None:
     """Where the range of a charge comes from (ENE-28.1, 40.7)."""
     if node.range == (None, None):
         return None
     beside = [s for s in (WALLBOX, RECEIPT) if s in node.used]
     return "+".join(["soc", *beside] if by_soc else beside)
-
-
-def _minus(value: float | None) -> float | None:
-    return None if value is None else -value
 
 
 def _flags(flags: Iterable[str]) -> tuple[str, ...]:
@@ -978,21 +577,11 @@ def _vehicle(
     sessions: Mapping[int, SessionEnergy],
     tz: ZoneInfo,
     p: BalanceParams,
-    entries: VehicleEntries,
+    entries: EnergyEntries,
 ) -> Vehicle:
-    """The balance; again without the entries that are lost (ENE-40.4, 40.5).
-
-    Every time it is at least one entry less, so this ends.
-    """
-    vehicle = Vehicle(rows, vehicle_id, capacity, sessions, tz, p, entries)
-    left_out: dict[int, Sources] = {}
-    while vehicle.lost:
-        for charge, lost in vehicle.lost.items():
-            left_out[charge] = left_out.get(charge, NO_SOURCE) | lost
-        vehicle = Vehicle(
-            rows, vehicle_id, capacity, sessions, tz, p, entries, left_out
-        )
-    return vehicle
+    mine = entries.vehicles.get(vehicle_id, _NOTHING)
+    solved = solve_vehicle(rows, vehicle_id, capacity, sessions, tz, p, mine)
+    return Vehicle(solved, sessions, p, mine)
 
 
 def compute(
@@ -1014,15 +603,7 @@ def compute(
         rows.run_id,
         revision,
         {
-            vehicle_id: _vehicle(
-                rows,
-                vehicle_id,
-                capacity,
-                sessions,
-                tz,
-                p,
-                entries.vehicles.get(vehicle_id, _NOTHING),
-            )  # fmt: skip
+            vehicle_id: _vehicle(rows, vehicle_id, capacity, sessions, tz, p, entries)
             for vehicle_id, capacity in sorted(capacities.items())
         },
         hub_energy(rows.sessions, sessions) if wallbox else None,

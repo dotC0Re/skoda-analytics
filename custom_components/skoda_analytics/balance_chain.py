@@ -211,6 +211,44 @@ def _band(lo: float, hi: float, shown: float) -> Anchor:
     return Anchor(lo, hi, min(max(shown, lo), hi))
 
 
+def _climate(p: BalanceParams, watch: Mapping[str, Any] | None) -> float:
+    """The climate allowance in kWh (ENE-24.3)."""
+    if watch is None:
+        return p.climate_unseen_max
+    on = sum(b - a for a, b in watch.get("climate", ()))
+    unseen = p.climate_unseen_max if watch.get("blind") else 0.0
+    return p.climate_max * on / HOUR + unseen
+
+
+def standing(
+    p: BalanceParams,
+    point: float,
+    lo: int | None,
+    hi: int | None,
+    watch: Mapping[str, Any] | None,
+) -> float:
+    """The upper limit of a parking in points of `point` kWh (ENE-24.2)."""
+    if lo is None or hi is None:
+        return INF
+    return (p.standby_max * hours_between(lo, hi) + _climate(p, watch)) / point
+
+
+def share(p: BalanceParams, park: Park, lo: int, hi: int) -> float:
+    """The part of a parking in [lo, hi], by the energy possible (34.2)."""
+    seen = park.watch or {}
+    blind = _within(seen.get("blind", ()), park.start, park.end)
+
+    def possible(a: int, b: int) -> float:
+        unseen = _within(seen.get("blind", ()), a, b) / blind if blind else 0.0
+        return (
+            p.standby_max * hours_between(a, b)
+            + p.climate_max * _within(seen.get("climate", ()), a, b) / HOUR
+            + p.climate_unseen_max * unseen
+        )
+
+    return possible(lo, hi) / possible(park.start, park.end)
+
+
 class Builder:
     """Builds the chain of one vehicle from its rows."""
 
@@ -233,38 +271,6 @@ class Builder:
         self.assumed: list[tuple[int, int]] = []  # ENE-25.2
 
     # -- watches (ENE-24.3, ENE-25) ----------------------------------------
-    def _climate(self, watch: Mapping[str, Any] | None) -> float:
-        """The climate allowance in kWh."""
-        if watch is None:
-            return self.p.climate_unseen_max
-        on = sum(b - a for a, b in watch.get("climate", ()))
-        unseen = self.p.climate_unseen_max if watch.get("blind") else 0.0
-        return self.p.climate_max * on / HOUR + unseen
-
-    def standing(
-        self, lo: int | None, hi: int | None, watch: Mapping[str, Any] | None
-    ) -> float:
-        """The upper limit of a parking in points (ENE-24.2)."""
-        if lo is None or hi is None:
-            return INF
-        standby = self.p.standby_max * hours_between(lo, hi)
-        return (standby + self._climate(watch)) / self.point
-
-    def share(self, park: Park, lo: int, hi: int) -> float:
-        """The part of a parking in [lo, hi], by the energy possible (34.2)."""
-        seen = park.watch or {}
-        blind = _within(seen.get("blind", ()), park.start, park.end)
-
-        def possible(a: int, b: int) -> float:
-            unseen = _within(seen.get("blind", ()), a, b) / blind if blind else 0.0
-            return (
-                self.p.standby_max * hours_between(a, b)
-                + self.p.climate_max * _within(seen.get("climate", ()), a, b) / HOUR
-                + self.p.climate_unseen_max * unseen
-            )
-
-        return possible(lo, hi) / possible(park.start, park.end)
-
     def _gaps(
         self, watch: Mapping[str, Any] | None, reported: float = 0.0
     ) -> tuple[bool, bool]:
@@ -308,7 +314,7 @@ class Builder:
         kind = UNEXPLAINED if row.cls == _UNALLOCATED else TRIP
         hi = (p.trip_energy_max * km + p.trip_start_max) / self.point
         if row.cls == COMBINED_SEGMENT:
-            hi += self.standing(row.start_lo, row.end_hi, e.get("trip"))
+            hi += standing(self.p, self.point, row.start_lo, row.end_hi, e.get("trip"))
         node = Node(kind, row, row.start_lo, row.start_hi, row.end_lo, row.end_hi, km)
         node.park = row.energy.get("park")
         node.limits = (0.0, hi)  # a trip never charges the battery
@@ -511,7 +517,7 @@ class Builder:
             if rise > p.parked_rise_max:
                 rise = 0.0  # a hidden charge
         end = self.leaves(n, following)
-        hi = self.standing(n.end_lo, end, watch)
+        hi = standing(self.p, self.point, n.end_lo, end, watch)
         hours = hours_between(n.end_lo or n.start_hi, end)
         weight = max(hours * p.standby_expected / 0.2, 0.001)
         return (
