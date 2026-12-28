@@ -92,6 +92,10 @@ def classify(err: BaseException) -> ErrorClass:
     return ErrorClass.SINGLE
 
 
+# Errors that may pass by themselves: the opening is repeated (WRT-04).
+PASSING: Final = (ErrorClass.TRANSIENT, ErrorClass.RESOURCE, ErrorClass.IO)
+
+
 @dataclass(frozen=True, slots=True)
 class StoredBinding:
     """An active binding as stored (valid_to IS NULL)."""
@@ -148,6 +152,8 @@ class Database:
         if sqlite3.sqlite_version_info < MIN_SQLITE:
             raise DataSetError("sqlite_version")
         exists = path.exists()
+        if exists and create and path.stat().st_size == 0:
+            exists = False  # left by a first setup that could not write
         if not exists and not create:
             raise DataSetError("missing")  # BAK-06: never re-initialize silently
         if not exists:
@@ -156,6 +162,8 @@ class Database:
         try:
             conn = sqlite3.connect(path, autocommit=True, check_same_thread=True)
         except sqlite3.Error as err:
+            if classify(err) in PASSING:
+                raise
             raise DataSetError("unreadable") from err
         db = cls(path, conn)
         try:
@@ -169,7 +177,12 @@ class Database:
             raise
         except sqlite3.Error as err:
             conn.close()
+            if classify(err) in PASSING:
+                raise
             raise DataSetError("damaged") from err
+        except BaseException:
+            conn.close()
+            raise
         return db, not exists
 
     def _configure(self, busy_timeout: float) -> None:
@@ -253,6 +266,8 @@ class Database:
             try:
                 self._migrate(current, version)
             except sqlite3.Error as err:
+                if classify(err) in PASSING:
+                    raise
                 raise DataSetError("migration") from err
 
     def close(self) -> None:
@@ -570,8 +585,10 @@ class Database:
         return [
             (vehicle_id, label, last)
             for vehicle_id, label, last in self.conn.execute(
-                "SELECT v.vehicle_id, v.label, (SELECT max(o.captured_at)"
-                " FROM binding b JOIN observation o ON o.binding_id = b.binding_id"
+                # The newest row of each binding, by the index.
+                "SELECT v.vehicle_id, v.label, (SELECT max((SELECT o.captured_at"
+                " FROM observation o WHERE o.binding_id = b.binding_id"
+                " ORDER BY o.seq DESC LIMIT 1)) FROM binding b"
                 " WHERE b.vehicle_id = v.vehicle_id) FROM vehicle v ORDER BY v.label"
             )
         ]

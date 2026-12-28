@@ -45,8 +45,9 @@ from .const import (
 from .db import Database, StartState, now_us
 from .energy_model import EnergyResult
 from .entries import Logbooks
-from .evaluation import Evaluator
+from .evaluation import Evaluator, invalidate_imports
 from .evidence import INSTALLATION_ROLES, VEHICLE_ROLES
+from .history import close_interrupted
 from .monitor import Monitor
 from .roles import Consent
 from .writer import Activate, AddBinding, AddGap, AddVehicle, EndBinding, Writer
@@ -86,6 +87,12 @@ def tested_version(version: str = HA_VERSION) -> bool:
 
 class NoWriter(RuntimeError):
     """The writer is not active; nothing can be read."""
+
+
+def _close_imports(db: Database, _session: int) -> None:
+    """Imports that a stop has interrupted count with what they have."""
+    if close_interrupted(db):
+        invalidate_imports(db)
 
 
 class WriterPaused(RuntimeError):
@@ -220,6 +227,12 @@ class Runtime:
         self.activated = True
         self.activated_mono = time.monotonic()
         self.monitor.async_update()
+        try:
+            await self.async_transaction(_close_imports)
+        except Exception as err:  # noqa: BLE001 - tried again at the next start
+            _LOGGER.warning("Closing old imports failed: %s", type(err).__name__)
+        if self.stopping:
+            return
         self.evaluator.async_start(self._evaluated_entities())
 
     def _evaluated_entities(self) -> list[str]:
@@ -382,6 +395,14 @@ class Runtime:
             return "consent_revoked"
         return "deselected" if scope == "installation" else "unbound"
 
+    def _context_ids(self) -> set[str]:
+        """Registry IDs named in the options, bound or not (SRC-10)."""
+        options = self.entry.options
+        return {
+            *options.get(CONF_WALLBOX, {}).values(),
+            *options.get(CONF_TEMPERATURE, []),
+        }
+
     @callback
     def _on_entity_registry(
         self, event: Event[er.EventEntityRegistryUpdatedData]
@@ -390,7 +411,7 @@ class Runtime:
         relevant = any(b.entity_id == entity_id for b in self.bindings.values())
         if not relevant and (entry := er.async_get(self.hass).async_get(entity_id)):
             devices = {s.data[CONF_DEVICE_ID] for s in self.vehicle_subentries()}
-            relevant = entry.device_id in devices
+            relevant = entry.device_id in devices or entry.id in self._context_ids()
         if not relevant and event.data["action"] == "update":
             old = event.data.get("old_entity_id")
             relevant = any(b.entity_id == old for b in self.bindings.values())

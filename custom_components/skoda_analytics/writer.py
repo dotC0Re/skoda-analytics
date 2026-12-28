@@ -24,7 +24,15 @@ from typing import Any
 from .adapter import Observation, ObsQueue
 from .binding import Binding
 from .const import Params
-from .db import Database, DataSetError, ErrorClass, StartState, classify, now_us
+from .db import (
+    PASSING,
+    Database,
+    DataSetError,
+    ErrorClass,
+    StartState,
+    classify,
+    now_us,
+)
 
 _LOGGER = logging.getLogger(__name__)
 _IO_LIMIT = 3  # repeated SQLITE_IOERR counts as a data set error (WRT-04)
@@ -205,13 +213,7 @@ class Writer(threading.Thread):
     # -- thread ------------------------------------------------------------
     def run(self) -> None:
         try:
-            self._db, created = Database.open(
-                self._path,
-                create=self._create,
-                busy_timeout=self._params.busy_timeout,
-                version=self._versions["integration"],
-            )
-            start = self._db.start(created, self._session_info(), self._expected_uuid)
+            start = self._open()
         except DataSetError as err:
             self._fail(err.reason)
             self._call(self._on_ready, None, err)
@@ -221,9 +223,13 @@ class Writer(threading.Thread):
             self._fail("unreadable")
             self._call(self._on_ready, None, err)
             return
+        if start is None:  # stopped before the data set could be opened
+            self._publish(state="stopped")
+            return
         self.session_no = start.session_no
         self.heartbeat = time.monotonic()  # opening may take long (DBS-07)
-        self._publish(state="running")
+        self._io_errors = 0
+        self._publish(state="running", write_error=None, storage_error=False)
         self._call(self._on_ready, start, None)
         try:
             self._loop_forever()
@@ -234,6 +240,44 @@ class Writer(threading.Thread):
             self._fail("internal")
         finally:
             self._db.close()
+
+    def _open(self) -> StartState | None:
+        """Open the data set and register the session (DBS-07).
+
+        An error that may pass, such as a full disk, is repeated like a write
+        (WRT-04); a failed attempt leaves no open connection. None: stopped.
+        """
+        delay = self._params.retry_backoff_min
+        while not self._stop_request.is_set():
+            db = None
+            try:
+                db, created = Database.open(
+                    self._path,
+                    create=self._create,
+                    busy_timeout=self._params.busy_timeout,
+                    version=self._versions["integration"],
+                )
+                start = db.start(created, self._session_info(), self._expected_uuid)
+            except BaseException as err:
+                if db is not None:
+                    db.close()
+                if not isinstance(err, sqlite3.Error):
+                    raise
+                cls = self._classify(err)
+                if cls not in PASSING:
+                    raise DataSetError(
+                        "damaged" if cls is ErrorClass.DATA_SET else "unreadable"
+                    ) from err
+                _LOGGER.warning("Opening the data set failed (%s); retrying", cls)
+                self._publish(
+                    write_error=str(cls), storage_error=cls is ErrorClass.RESOURCE
+                )
+                self._stop_request.wait(delay)
+                delay = min(delay * 2, self._params.retry_backoff_max)
+            else:
+                self._db = db
+                return start
+        return None
 
     def _fail(self, reason: str) -> None:
         _LOGGER.error("Writer stopped with a data set or integrity error: %s", reason)
@@ -337,7 +381,10 @@ class Writer(threading.Thread):
         self._publish(state="running")
 
     def _backoff(self, delay: float, deadline: float | None) -> bool:
-        """Wait before a retry; honours pause and stop. False: give up."""
+        """Wait before a retry; honours pause and stop. False: give up.
+
+        No transaction is open: queries are answered meanwhile (DBS-09).
+        """
         end = time.monotonic() + delay
         while time.monotonic() < end:
             self.heartbeat = time.monotonic()
@@ -347,6 +394,7 @@ class Writer(threading.Thread):
                 if time.monotonic() > deadline:
                     return False
             else:
+                self._run_queries()
                 self._maybe_pause()  # the pause also applies during a backoff
             self._stop_request.wait(min(0.05, max(end - time.monotonic(), 0)))
         return True

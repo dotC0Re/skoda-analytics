@@ -37,12 +37,14 @@ import hashlib
 import json
 import logging
 import time
+import traceback
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
 from functools import partial
 from itertools import dropwhile
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
@@ -68,7 +70,7 @@ from .evidence import (
     read_bindings,
     read_first_valued,
     read_input_state,
-    seq_at,
+    window_start,
 )
 
 if TYPE_CHECKING:
@@ -298,11 +300,14 @@ def compute(
     evidence: dict[int, list[Evidence]],
     trips: dict[str, list[validation.Trip]] | None = None,
     scope: Scope | None = None,
+    clock: int | None = None,
 ) -> Outcome:
     """The evaluation of one input state, deterministic (ANA-05).
 
     With a `scope` only rows that start at or after its cutoff are returned;
-    they equal those of a run over all evidence.
+    they equal those of a run over all evidence. `clock` is the capture time
+    of the newest observation: own evidence later than it (a clock that was
+    ahead) moves neither the horizon nor, with it, the next cutoff.
     """
     cutoff = None if scope is None else scope.cutoff
 
@@ -315,8 +320,14 @@ def compute(
         by_role[(b.vehicle_id, b.role)] += evidence.get(b.binding_id, [])
     for series in by_role.values():
         series.sort(key=lambda e: (e.at, e.key))
-    every = [e.at for series in by_role.values() for e in series]
-    as_of = max(every, default=0)
+    as_of = max(
+        (
+            e.at if clock is None or e.source != "own" else min(e.at, clock)
+            for series in by_role.values()
+            for e in series
+        ),
+        default=0,
+    )
     vehicles = sorted({b.vehicle_id for b in bindings if b.vehicle_id})
 
     def role(vehicle_id: str | None, name: str) -> list[Evidence]:
@@ -651,12 +662,18 @@ def read_scope(
     if state.published_run == 0 or state.invalid_from == "all":
         return None
     row = db.conn.execute(
-        "SELECT as_of, config_hash, generation FROM eval_run WHERE run_id = ?",
+        "SELECT as_of, config_hash, generation, upper_seq FROM eval_run"
+        " WHERE run_id = ?",
         (state.published_run,),
     ).fetchone()
     if row is None or row[1] != chash or row[2] != state.generation:
         return None
     cutoff = row[0] - consolidate_after
+    (captured,) = db.conn.execute(
+        "SELECT min(captured_at) FROM observation WHERE seq > ?", (row[3],)
+    ).fetchone()
+    if captured is not None and captured < cutoff:
+        return None  # the clock was set far back: everything anew
     if state.invalid_from:
         cutoff = min(cutoff, int(state.invalid_from))
     while True:
@@ -1045,6 +1062,13 @@ def _mark_invalid(db: Database, at: int | None) -> None:
     )
 
 
+def _where(err: BaseException) -> str:
+    """Type and place of an error for the log, without its text (D-43)."""
+    frames = traceback.extract_tb(err.__traceback__)
+    place = f" ({Path(frames[-1].filename).name}:{frames[-1].lineno})" if frames else ""
+    return type(err).__name__ + place
+
+
 class Evaluator:
     """Schedules runs of one hub: at most one at a time (ANA-05)."""
 
@@ -1257,7 +1281,7 @@ class Evaluator:
             )
         except Exception as err:  # noqa: BLE001 - reason code only (D-43)
             reason = type(err).__name__
-            _LOGGER.warning("Energy computation failed: %s", reason)
+            _LOGGER.warning("Energy computation failed: %s", _where(err))
             _LOGGER.debug("Energy computation failure", exc_info=True)
             runtime.energy = EnergyResult(run_id, revision, error=reason)
 
@@ -1295,7 +1319,7 @@ class Evaluator:
             evidence = await self._async_read(state, bindings, scope)
             trips = await async_read_trips(self.runtime, state, params.eval_page_rows)
             outcome = await self.hass.async_add_executor_job(
-                compute, bindings, evidence, trips, scope
+                compute, bindings, evidence, trips, scope, state.clock
             )
             run_id = await self.runtime.async_transaction(
                 lambda db, _session: publish(db, state, kind, chash, started, outcome)
@@ -1304,7 +1328,7 @@ class Evaluator:
             raise
         except Exception as err:  # noqa: BLE001 - reason code only (D-43)
             reason = type(err).__name__
-            _LOGGER.warning("Evaluation failed: %s", reason)
+            _LOGGER.warning("Evaluation failed: %s", _where(err))
             _LOGGER.debug("Evaluation failure", exc_info=True)
             self._failures += 1
             if self._failures >= FAILURES_FOR_ISSUE:
@@ -1359,7 +1383,7 @@ class Evaluator:
                 for b in bindings
             }
         since = scope.since
-        first_seq = await self.runtime.async_query(lambda db: seq_at(db, since))
+        first_seq = await self.runtime.async_query(lambda db: window_start(db, since))
         evidence = {}
         for b in bindings:
             ended = b.valid_to is not None and b.valid_to < since

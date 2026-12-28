@@ -6,6 +6,7 @@ so the import period is the few seconds of the test.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 from typing import Any
 
@@ -18,10 +19,11 @@ from custom_components.skoda_analytics import history
 from custom_components.skoda_analytics.db import now_us
 from custom_components.skoda_analytics.history import async_import, plan
 
-from .conftest import flushed, rows, setup_hub, until, vehicle
+from .conftest import evaluated, flushed, rows, setup_hub, until, vehicle
 from .synthetic import add_skoda_vehicle
 
 MILEAGE = ("sensor", "mileage")
+RUNS = "SELECT status FROM import_run ORDER BY run_id"
 TRACKER = ("device_tracker", "parking_position")
 
 
@@ -109,6 +111,63 @@ async def test_boundaries_coordinates_and_limits(
     assert counts["roles"] > 0 and status == "partial"
     runs = await rows(hass, entry, "SELECT status FROM import_run ORDER BY run_id")
     assert runs == [("done",), ("partial",)]
+
+
+@pytest.mark.parametrize("end", ["cancelled", "killed"])
+async def test_interrupted_import(
+    recorder_mock: Any, hass: HomeAssistant, monkeypatch, end: str
+) -> None:
+    """HIS-05, ANA-05: a closed dialog or a restart leaves a failed run, whose
+    rows count; the same period continues in a new run."""
+    start = now_us()
+    car = add_skoda_vehicle(hass)
+    mileage = car.entity_ids[MILEAGE]
+    hass.states.async_set(mileage, "1000", {"unit_of_measurement": "km"})
+    await async_wait_recording_done(hass)
+    entry = await setup_hub(hass, [vehicle(car.device_id)])
+    runtime = entry.runtime_data
+    await async_wait_recording_done(hass)
+    p = plan(hass, runtime.bindings, start, now_us())
+    real, seen = history._get_history, []
+    gate, waits = asyncio.Event(), asyncio.Event()
+
+    async def stuck(hass, entity_id, *args):
+        if mileage in seen:  # its window is committed
+            waits.set()
+            await gate.wait()
+        seen.append(entity_id)
+        return await real(hass, entity_id, *args)
+
+    monkeypatch.setattr(history, "_get_history", stuck)
+    finish = history._finish_run
+    if end == "killed":  # nothing is written any more
+        monkeypatch.setattr(history, "_finish_run", lambda *args: None)
+    task = asyncio.create_task(  # not tracked: `until` would wait for it
+        runtime.evaluator.async_imported(async_import(hass, runtime, p))
+    )
+    async with asyncio.timeout(10):
+        await waits.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    monkeypatch.setattr(history, "_get_history", real)
+    monkeypatch.setattr(history, "_finish_run", finish)
+    if end == "killed":
+        assert await rows(hass, entry, RUNS) == [("running",)]
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await until(hass, lambda: entry.runtime_data.activated)
+        runtime = entry.runtime_data
+    await evaluated(hass, entry)
+    assert await rows(hass, entry, RUNS) == [("failed",)]
+    (read,) = await rows(hass, entry, "SELECT max(upper_import) FROM eval_run")
+    assert read == (1,)
+
+    status, counts = await async_import(hass, runtime, p)
+    assert status == "done" and counts["duplicate"] == 0
+    assert await rows(hass, entry, RUNS) == [("failed",), ("done",)]
+    # a complete run is not continued: everything is looked at again
+    status, counts = await async_import(hass, runtime, p)
+    assert status == "done" and counts["duplicate"] > 0
 
 
 async def test_epoch_and_unit(recorder_mock: Any, hass: HomeAssistant) -> None:

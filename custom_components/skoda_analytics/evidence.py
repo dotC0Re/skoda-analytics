@@ -62,6 +62,9 @@ class InputState:
     invalid_count: int
     upper_seq: int  # highest observation included, 0 if none
     upper_import: int  # highest finished import run included, 0 if none
+    # Capture time of the newest observation: own evidence later than it comes
+    # from a clock that was ahead. None: no limit.
+    clock: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +124,9 @@ def read_input_state(db: Database) -> InputState | None:
     (upper_import,) = db.conn.execute(
         "SELECT coalesce(max(run_id), 0) FROM import_run WHERE status != 'running'"
     ).fetchall()
+    (clock,) = db.conn.execute(
+        "SELECT max(captured_at) FROM observation WHERE seq = ?", upper_seq
+    ).fetchone()
     return InputState(
         generation=int(meta["generation"]),
         published_run=int(meta["eval_published_run"]),
@@ -128,6 +134,7 @@ def read_input_state(db: Database) -> InputState | None:
         invalid_count=int(meta["eval_invalid_count"]),
         upper_seq=upper_seq[0],
         upper_import=upper_import[0],
+        clock=clock,
     )
 
 
@@ -165,6 +172,7 @@ _IMPORTED_COLUMNS = (
     " JOIN import_run r ON r.run_id = s.run_id"
 )
 _BOUNDARY_PAGE = 50
+_CLOCK_ROWS = 20_000  # searched before the start of a window, a few days
 
 
 def seq_at(db: Database, at_us: int) -> int:
@@ -189,6 +197,24 @@ def seq_at(db: Database, at_us: int) -> int:
         else:
             lo = mid + 1
     return lo
+
+
+def window_start(db: Database, at_us: int) -> int:
+    """The lowest `seq` of a window from `at_us` on, also after a clock step.
+
+    Where the clock was set back, capture times do not rise and the search
+    can end too late: rows shortly before it that belong to the window count.
+    """
+    first = seq_at(db, at_us)
+    while True:
+        (earlier,) = db.conn.execute(
+            "SELECT min(seq) FROM (SELECT seq, captured_at FROM observation"
+            " WHERE seq < ? ORDER BY seq DESC LIMIT ?) WHERE captured_at >= ?",
+            (first, _CLOCK_ROWS, at_us),
+        ).fetchone()
+        if earlier is None:
+            return first
+        first = earlier
 
 
 def _boundary(rows: list[Evidence]) -> list[Evidence]:

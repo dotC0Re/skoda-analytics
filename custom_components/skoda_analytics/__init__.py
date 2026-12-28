@@ -77,10 +77,14 @@ async def async_setup_entry(
     runtime.capacities = _capacities(entry)
     entry.runtime_data = runtime
     await runtime.async_start()
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
-    entry.async_on_unload(api.async_attach(hass, runtime))
-    await panel.async_register(hass, runtime.version)
+    try:
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+        entry.async_on_unload(api.async_attach(hass, runtime))
+        await panel.async_register(hass, runtime.version)
+    except BaseException:
+        await runtime.async_stop()  # no writer stays behind (WRT-06)
+        raise
     return True
 
 

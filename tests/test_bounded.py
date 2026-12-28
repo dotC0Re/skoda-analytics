@@ -114,7 +114,7 @@ async def _run(rt: _Runtime) -> Scope | None:
     reader.runtime = rt
     evidence = await reader._async_read(state, bindings, scope)
     trips = await async_read_trips(rt, state, rt.params.eval_page_rows)
-    outcome = compute(bindings, evidence, trips, scope)
+    outcome = compute(bindings, evidence, trips, scope, state.clock)
     kind = "rebuild" if scope is None else "incremental"
     assert await rt.async_transaction(
         lambda d, _s: publish(d, state, kind, chash, 0, outcome)
@@ -167,6 +167,47 @@ async def test_bounded_runs_equal_a_rebuild(tmp_path: Path) -> None:
     await rt.async_transaction(lambda d, _s: invalidate(d))
     assert await _run(rt) is None
     assert _rows(db) == bounded
+    db.close()
+
+
+@pytest.mark.parametrize("days", [30, 2, 0.25, -0.25, -2])
+async def test_wrong_clock(tmp_path: Path, days: float) -> None:
+    """ANA-05: 20 minutes with a wrong clock cost no trip of the days after.
+
+    A bounded run after them still equals a rebuild, and both show every
+    kilometre that was driven. Set back far, the clock puts values among much
+    older ones: they look like a regression of the odometer, which may add a
+    segment and begin a chain, but none is lost.
+    """
+    story = Story(9 * 24 * 60, step=10)
+    for day in range(9):
+        story.drive(day * 24 * 60 + 60, 75 - day, 20, 60)
+    rows = story.observations()
+    db = data_set(tmp_path / "observations.db")
+    rt = _Runtime(db)
+    kinds = []
+    for day in range(9):
+        end = (day + 1) * DAY_US
+        part = [r for r in rows if end - DAY_US <= r[1] < end]
+        if day == 3:
+            shift = int(days * DAY_US)
+            part = [
+                (name, at + shift if at >= end - 20 * MIN else at, value, session)
+                for name, at, value, session in part
+            ]
+        store(db.conn, part)
+        kinds.append(await _run(rt) is None)
+    assert kinds.count(True) <= 3  # not every run anew while the clock is off
+    bounded = _rows(db)
+    trips = db.conn.execute(
+        "SELECT sum(odo_end - odo_start), count(*) FROM segment"
+        " WHERE class = 'candidate_trip'"
+    ).fetchone()
+    assert trips == (9 * 20, 9) or (days < -1 and trips[0] > 9 * 20)
+    await rt.async_transaction(lambda d, _s: invalidate(d))
+    await _run(rt)
+    if days > -1:
+        assert _rows(db) == bounded
     db.close()
 
 

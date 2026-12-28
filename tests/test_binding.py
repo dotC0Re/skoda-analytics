@@ -14,9 +14,11 @@ from custom_components.skoda_analytics.binding import (
     bind_vehicle,
     propose_easee,
 )
+from custom_components.skoda_analytics.const import CONF_TEMPERATURE
 from custom_components.skoda_analytics.roles import Consent
 from scripts.check_private_data import vin_check_digit_valid
 
+from .conftest import setup_hub
 from .synthetic import (
     EASEE_PRODUCT_ID,
     VIN_A,
@@ -132,6 +134,15 @@ async def test_context_sources(hass: HomeAssistant) -> None:
         ("installation", None, frozenset())
     }
     assert all(EASEE_PRODUCT_ID not in repr(x) for x in inv.bindings)
+
+    # disabled in the registry and enabled again: bound again (SRC-10)
+    entry = await setup_hub(hass, options={CONF_TEMPERATURE: [_reg(hass, temperature)]})
+    runtime = entry.runtime_data
+    for disabled in (er.RegistryEntryDisabler.USER, None):
+        er.async_get(hass).async_update_entity(temperature, disabled_by=disabled)
+        await hass.async_block_till_done()
+        bound = [b.entity_id for b in runtime.bindings.values()]
+        assert bound == ([] if disabled else [temperature])
 
     voltage = _reg(hass, charger.entity_ids[("sensor", "voltage")])
     inv = bind_context(hass, {**wallbox, "wallbox_power": voltage}, ["gone"])

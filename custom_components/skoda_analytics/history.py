@@ -8,6 +8,7 @@ the writer thread together with the import cursor; imported states go into
 
 from __future__ import annotations
 
+import contextlib
 import json
 from collections import Counter
 from dataclasses import dataclass, field
@@ -21,6 +22,7 @@ from homeassistant.util import dt as dt_util
 
 from .adapter import _number
 from .db import now_us
+from .evidence import window_start
 
 if TYPE_CHECKING:
     from .binding import Binding
@@ -41,6 +43,10 @@ class HistoryImportError(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+# Why a role is not imported; the texts of the dialog name each (HIS-08).
+SKIPPED: Final = ("not_in_registry", "unit_mismatch", "newer_than_period")
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,28 +113,62 @@ def plan(
 
 # -- writer thread -----------------------------------------------------------
 def _start_run(db: Database, session_no: int, p: Plan, tz: str) -> tuple[int, dict]:
-    """Continue an unfinished run of the same period, else start a new one."""
+    """A new run; it continues after the cursor of an unfinished one.
+
+    Always a run of its own: an evaluation may have read the unfinished run,
+    and only later runs make its rows invalid (ANA-05).
+    """
     row = db.conn.execute(
-        "SELECT run_id, cursor FROM import_run WHERE kind = 'ha_history'"
-        " AND status IN ('running','failed') AND window_from = ? AND window_to = ?"
-        " ORDER BY run_id DESC LIMIT 1",
+        "SELECT status, cursor FROM import_run WHERE kind = 'ha_history'"
+        " AND window_from = ? AND window_to = ? ORDER BY run_id DESC LIMIT 1",
         (p.start_us, p.end_us),
     ).fetchone()
-    if row is not None:
-        db.conn.execute(
-            "UPDATE import_run SET status = 'running' WHERE run_id = ?", (row[0],)
-        )
-        return row[0], {int(k): v for k, v in json.loads(row[1] or "{}").items()}
+    cursor = "{}"
+    if row is not None and row[0] in ("running", "failed"):
+        cursor = row[1] or "{}"
     run_id = db.conn.execute(
         "INSERT INTO import_run (kind, session_no, started_at, status, window_from,"
-        " window_to, cursor, tz) VALUES ('ha_history', ?, ?, 'running', ?, ?, '{}', ?)",
-        (session_no, now_us(), p.start_us, p.end_us, tz),
+        " window_to, cursor, tz) VALUES ('ha_history', ?, ?, 'running', ?, ?, ?, ?)",
+        (session_no, now_us(), p.start_us, p.end_us, cursor, tz),
     ).lastrowid
-    return run_id, {}
+    return run_id, {int(k): v for k, v in json.loads(cursor).items()}
+
+
+def close_interrupted(db: Database) -> int:
+    """Runs that a stop has left as `running` have failed (HIS-05).
+
+    Their rows count from then on: the evaluation skips running imports only.
+    """
+    return db.conn.execute(
+        "UPDATE import_run SET status = 'failed', finished_at = ?"
+        " WHERE status = 'running'",
+        (now_us(),),
+    ).rowcount
 
 
 def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def _own_states(
+    db: Database, binding_id: int, times: list[int]
+) -> dict[tuple[int, str], int]:
+    """The first own observation per update time and state (HIS-02).
+
+    One read for the whole window: no index covers the update time.
+    """
+    if not times:
+        return {}
+    since = min(times) - 1
+    result: dict[tuple[int, str], int] = {}
+    for seq, at, state in db.conn.execute(
+        "SELECT seq, ha_last_updated_at, state FROM observation"
+        " WHERE binding_id = ? AND seq >= ? AND ha_last_updated_at BETWEEN ? AND ?"
+        " ORDER BY seq",
+        (binding_id, window_start(db, since), since, max(times) + 1),
+    ):
+        result.setdefault((at, state), seq)
+    return result
 
 
 def _write_window(
@@ -140,12 +180,9 @@ def _write_window(
     counts: Counter[str],
 ) -> None:
     """Rows of one window plus the cursor, in the caller's transaction."""
+    own = _own_states(db, binding_id, [at for _, at, _ in rows])
     for kind, at, state in rows:
-        match = db.conn.execute(
-            "SELECT seq FROM observation WHERE binding_id = ? AND state = ?"
-            " AND ha_last_updated_at BETWEEN ? AND ? ORDER BY seq LIMIT 1",
-            (binding_id, state, at - 1, at + 1),
-        ).fetchone()
+        found = [seq for t in (at - 1, at, at + 1) if (seq := own.get((t, state)))]
         covered = db.conn.execute(
             "SELECT 1 FROM session WHERE activated_at IS NOT NULL"
             " AND activated_at <= ? AND coalesce(ended_at, last_commit_at, ?) >= ?"
@@ -163,13 +200,13 @@ def _write_window(
                 at,
                 state,
                 _number(state),
-                match[0] if match else None,
+                min(found, default=None),
                 int(covered is not None),
             ),
         )
         if cur.rowcount:
             counts["imported"] += 1
-            counts["matched"] += match is not None
+            counts["matched"] += bool(found)
         else:
             stored = db.conn.execute(
                 "SELECT state FROM imported_state WHERE binding_id = ? AND kind = ?"
@@ -276,10 +313,12 @@ async def async_import(
                 )
                 first = False
                 t, size = end, window
-    except Exception:
-        await runtime.async_transaction(
-            lambda db, _s: _finish_run(db, run_id, "failed", counts, partial)
-        )
+    except BaseException:  # also a closed dialog, which cancels the task
+        # Without a writer the next start does it (`close_interrupted`).
+        with contextlib.suppress(Exception):
+            await runtime.async_transaction(
+                lambda db, _s: _finish_run(db, run_id, "failed", counts, partial)
+            )
         raise
     status = "partial" if partial else "done"
     await runtime.async_transaction(

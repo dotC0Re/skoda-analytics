@@ -6,21 +6,29 @@ is read directly only after the hub has been unloaded (DBS-09).
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.skoda_analytics.const import CONF_DB_UUID, CONF_WALLBOX, DOMAIN
+from custom_components.skoda_analytics import panel
+from custom_components.skoda_analytics.const import (
+    CONF_DB_UUID,
+    CONF_HUB_UUID,
+    CONF_WALLBOX,
+    DOMAIN,
+)
 from custom_components.skoda_analytics.db import Database
 from custom_components.skoda_analytics.evaluation import Evaluator
 from custom_components.skoda_analytics.runtime import db_path
 from custom_components.skoda_analytics.writer import AddGap
 
-from .conftest import FAST, flushed, rows, setup_hub, until, vehicle
+from .conftest import FAST, MockConfigEntry, flushed, rows, setup_hub, until, vehicle
 from .synthetic import VIN_B, add_easee_charger, add_skoda_vehicle
 
 
@@ -131,6 +139,106 @@ async def test_data_set_errors(
     assert (path.read_bytes() if path.exists() else None) == before
     assert not path.with_name("observations.db-journal").exists()
     assert hass.states.get("sensor.skoda_analytics_recording").state == "error"
+
+
+@pytest.mark.parametrize("step", ["open", "create", "session"])
+@pytest.mark.parametrize("code", [5, 13, 10])  # locked, disk full, I/O error
+async def test_start_repeats_what_may_pass(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    set_params,
+    step: str,
+    code: int,
+) -> None:
+    """WRT-04, DBS-07: an error that passes only delays the start; no open
+    transaction of a failed attempt stays behind and blocks the next one."""
+    set_params(retry_backoff_min=0.05, retry_backoff_max=0.05, busy_timeout=0.1)
+    failures = []
+
+    def failing(real, at_end: bool = False):
+        def call(self, *args):
+            if len(failures) < 2:
+                failures.append(self.conn)
+                if step == "session":
+                    self.begin()  # as in `Database.start` before the error
+                raise _error(code)
+            return real(self, *args)
+
+        return call
+
+    name = {"open": "_configure", "create": "_create", "session": "start"}[step]
+    monkeypatch.setattr(Database, name, failing(getattr(Database, name)))
+    entry = await setup_hub(hass)
+    runtime = entry.runtime_data
+    assert len(failures) == 2
+    for conn in failures:
+        with pytest.raises(sqlite3.ProgrammingError):
+            conn.total_changes  # noqa: B018 - closed
+    assert runtime.monitor.error_reason is None
+    assert runtime.writer.status.write_error is None
+    assert not runtime.writer.status.storage_error
+    assert await rows(hass, entry, "SELECT count(*) FROM session") == [(1,)]
+
+
+async def test_start_that_never_succeeds(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, set_params
+) -> None:
+    """WRT-04: a full disk shows as `degraded`, and a stop ends the waiting;
+    a repeated I/O error counts as a damaged data set."""
+    set_params(retry_backoff_min=0.05, retry_backoff_max=0.05)
+    codes = [13]
+
+    def start(self, *args):
+        raise _error(codes[0])
+
+    monkeypatch.setattr(Database, "start", start)
+    entry = MockConfigEntry(domain=DOMAIN, title="x", data={CONF_HUB_UUID: "hub"})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    runtime = entry.runtime_data
+    await until(hass, lambda: runtime.monitor.recording == "degraded")
+    assert runtime.writer.status.storage_error and not runtime.activated
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert not runtime.writer.is_alive()
+
+    codes[0] = 10
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    runtime = entry.runtime_data
+    await until(hass, lambda: runtime.monitor.error_reason == "damaged")
+    assert not runtime.writer.is_alive()
+
+
+async def test_failed_setup_leaves_no_writer(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """WRT-06: an error of a later step of the setup ends the writer."""
+    monkeypatch.setattr(
+        panel, "async_register", AsyncMock(side_effect=RuntimeError("synthetic"))
+    )
+    entry = MockConfigEntry(domain=DOMAIN, title="x", data={CONF_HUB_UUID: "hub"})
+    entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert not entry.runtime_data.writer.is_alive()
+
+
+async def test_queries_during_a_backoff(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, set_params
+) -> None:
+    """DBS-09, WRT-04: the page can read while writing waits for the disk."""
+    set_params(retry_backoff_min=30.0, retry_backoff_max=30.0)
+    entry, mileage = await _hub_with_car(hass)
+    runtime = entry.runtime_data
+    insert = Database.insert_observations
+
+    def full(self, *args):
+        raise _error(13)
+
+    monkeypatch.setattr(Database, "insert_observations", full)
+    hass.states.async_set(mileage, "1")
+    await until(hass, lambda: runtime.writer.status.write_error is not None)
+    async with asyncio.timeout(5):
+        assert await runtime.async_query(lambda db: 7) == 7
+    monkeypatch.setattr(Database, "insert_observations", insert)
 
 
 @pytest.mark.parametrize("mode", ["all", "none", "partial", "different"])
