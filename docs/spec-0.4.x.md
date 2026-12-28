@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 1.0 (approved by the owner on 2026-12-27; reviewed twice by an independent reviewer, section 9) |
+| **Version** | 1.0 (approved by the owner on 2026-12-27; reviewed twice by an independent reviewer, section 9); decisions and parameters taken over into `specification.md` 3.4, whose chapter 11 counts for the parameters |
 | **Date** | 2026-12-27 |
 | **Refines** | Stage H of `roadmap.md`: LOG-01 (logbook, drivers), LOG-02 (operation), the display of LOG-20 to LOG-29 and ENE-39 to ENE-41, the write part of T-LOG-04 of `specification.md` 3.3 |
 | **Release** | 0.4.1: everything 0.4.0 can store can be entered on the page; no schema change, no new evaluation |

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 1.0 (approved by the owner on 2026-12-28; reviewed by an independent reviewer, section 9) |
+| **Version** | 1.0 (approved by the owner on 2026-12-28; reviewed by an independent reviewer, section 9); decisions and parameters taken over into `specification.md` 3.4, whose chapter 11 counts for the parameters |
 | **Date** | 2026-12-28 |
 | **Refines** | Stage J of `roadmap.md`: STA-01 to STA-05 on the page, T-STA-04 of `specification.md` 3.3 |
 | **Release** | 0.5.1: the statistics of 0.5.0 on the page; no schema change, no new evaluation, no new figure |

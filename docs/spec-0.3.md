@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 1.1 (1.0 approved by the owner on 2026-12-26, after two independent reviews; 1.1 adds the standby energy, ordered by the owner on the same day, and the corrections of the code reviews, section 10) |
+| **Version** | 1.1 (1.0 approved by the owner on 2026-12-26, after two independent reviews; 1.1 adds the standby energy, ordered by the owner on the same day, and the corrections of the code reviews, section 10); decisions and parameters taken over into `specification.md` 3.4, whose chapter 11 counts for the parameters |
 | **Date** | 2026-12-26 |
 | **Refines** | Stage C of `roadmap.md`: ENE-01 to ENE-06, ENE-08 to ENE-13, ENE-18 and ENE-22 of chapter 16, ANA-04 for the energy sensors, and T-ENE-01, T-ENE-02, T-ENE-05 to T-ENE-09, T-ENE-12 and T-ENE-16 of `specification.md` 3.3 |
 | **Release** | 0.3.0: first energy values; no schema change |

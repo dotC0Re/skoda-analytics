@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 1.0 (draft 0.2, revised after an independent review, section 8, and approved by the owner on 2026-12-26) |
+| **Version** | 1.0 (draft 0.2, revised after an independent review, section 8, and approved by the owner on 2026-12-26); decisions and parameters taken over into `specification.md` 3.4, whose chapter 11 counts for the parameters |
 | **Date** | 2026-12-26 |
 | **Refines** | Stage D of `roadmap.md`: LOG-01 for energy, ENE-06 (output), the energy part of T-LOG-04 of `specification.md` 3.3 |
 | **Release** | 0.3.1: energy on the page; no schema change, no new evaluation, algorithm version unchanged; energy version 2 (upper bound of the assigned wallbox energy, section 8) |

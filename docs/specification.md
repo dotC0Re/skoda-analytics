@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Version** | 3.3 (document version, independent of the software version) |
-| **Date** | 2026-12-12 |
-| **Status** | Binding specification for development. Recorder 0.1 is released and installed on the reference installation (R); release 0.1.1 with the history import (chapter 13) is released, and its installation on R is tracked in `docs/roadmap.md`. All decisions are made (chapter 22). Assumptions about the target platform were verified against the source code of Home Assistant Core 2026.12.2 and on the reference installation (23.1). |
+| **Version** | 3.4 (document version, independent of the software version) |
+| **Date** | 2026-12-28 |
+| **Status** | Binding specification for development. The releases 0.1.0 to 0.5.5 are published; what is installed on the reference installation (R) and which tests are open there is tracked in `docs/roadmap.md`. The functions of chapters 13 to 18 are built; their detailed rules stand in the implementation specifications named there. All decisions are made (chapter 22). Assumptions about the target platform were verified against the source code of Home Assistant Core 2026.12.2 and on the reference installation (23.1). |
 | **Integration domain** | `skoda_analytics` |
 | **Target platform** | Home Assistant Core 2026.12.x on Home Assistant OS, local storage (support matrix: SRC-09) |
 | **Scope of use** | Private use; one vehicle, optionally a second |
@@ -28,7 +28,7 @@
 |---|---|---|---|
 | Requirement | `ARE-NN` | `WRT-03` | One area code (three letters) per chapter, numbered with two digits |
 | Test | `T-ARE-NN` | `T-WRT-03` | Code of the area mainly tested; numbers independent of requirement numbers |
-| Parameter | `PAR-NN` + name | `PAR-09 backup_pause_max` | All initial values of released functions only in chapter 11. A Part B chapter may name provisional values in its text; the implementation specification of its release turns them into parameters, and they move into chapter 11 with the merge after the release |
+| Parameter | `PAR-NN` + name | `PAR-09 backup_pause_max` | All values of released functions in chapter 11. A Part B chapter may name provisional values in its text; the implementation specification of its release turns them into parameters, and they move into chapter 11 with the merge after the release |
 | Owner decision | `F-NN` | `F-01` | Confirmed by the owner (22.1); marked [F-NN] in the text |
 | Developer decision | `D-NN` | `D-04` | Made, justified, revisable; marked [D-NN] |
 | Risk | `R-NN` | `R-01` | Known risk with its handling (23.3) |
@@ -49,7 +49,9 @@
 **Obligation**
 
 - Requirements are binding (MUST) for their functional area unless marked *SHOULD*, *MAY* or *optional*. Optional functions are not a release condition and are only tested if implemented.
-- Part A is the binding implementation specification for Recorder 0.1. Part B is binding for the respective function but not a precondition for the recorder; technical details are decided on real data, without speculative components or tables. Before a Part B release is implemented, its requirements are refined into an implementation specification of their own; once the release is done, that content is merged into this specification (chapter 13 for 0.1.1) and the implementation specification only keeps a reference.
+- Part A is the binding implementation specification for Recorder 0.1. Part B is binding for the respective function but not a precondition for the recorder; technical details are decided on real data, without speculative components or tables. Before a Part B release is implemented, its requirements are refined into an implementation specification of their own; once the release is done, that content is merged into this specification. For 0.1.1 this is done completely (chapter 13). For 0.2 to 0.5 the decisions (chapter 22), the parameters (chapter 11) and everything that changes a requirement here are merged; the numbered rules, schemas and test cases still stand in the implementation specifications, which stay binding for them until they are merged as well.
+- **As released:** a note with these words below a requirement states what the released functions do instead of, or in addition to, its text. The note wins over the text. Where the note is silent, the text applies.
+- **Order of validity** between the documents: a rule of a later implementation specification over one of an earlier one, both over the general text of a requirement here; for a parameter chapter 11, for a text of the interface the translation files.
 - Content marked *informative* (e.g. schema draft, package layout) is a proposal; the corresponding requirements are binding.
 
 **Places of verification** (used in chapters 12 and 21)
@@ -163,6 +165,8 @@ flowchart LR
 | `monitor.py` | Periodic check, status derivation, repair issues |
 | `sensor.py`, `diagnostics.py` | Status entities, redacted diagnostics |
 | `blueprints/automation/skoda_analytics/status_notify.yaml` | Optional blueprint (import by URL) |
+
+> **As released:** `dependencies` is still empty; `after_dependencies` names `file_upload`, `recorder`, `frontend`, `http`, `panel_custom` and `websocket_api` besides `skoda` (D-46): the history import and the page use them, recording starts without them. The page consists of plain JavaScript modules in `frontend/` without a build step (D-44). `docs/roadmap.md` names the modules of the evaluation.
 
 ## 3 Setup and sources
 
@@ -546,6 +550,8 @@ Value representation as DBS-04; `value_num` is set like in `observation`. `PRAGM
 
 **DBS-06 Schema version and migration:** Recorder 0.1.0 creates only schema 1, and only on a confirmed first setup or a confirmed fresh start (BAK-07). Release 0.1.1 introduced schema 2 (`migration_2.sql`, HIS-04): it creates new data sets directly at schema 2 and migrates schema 1 in the startup check; it accepts `user_version` 1 and 2 and refuses every other value. No speculative migration code. Every schema change after the first installation on the reference installation is a transactional migration with tests on a copy of a realistic data set (P), preceded by the recommendation of a current Home Assistant backup. A newer schema is never opened by older code: an older release finds an unknown `user_version`, refuses to write and reports it (WRT-04, data set class); downgrading the integration after a migration therefore needs a restore. Unknown or unsupported schemas and damaged data sets are never overwritten or re-initialized.
 
+> **As released:** Schema 3 came with 0.2.0 (`migration_3.sql`, TRP-06 in `spec-0.2.md`: tables of the evaluation), schema 4 with 0.4.0 (`migration_4.sql`, DBS-10 in `spec-0.4.md`: drivers and corrections). 0.3 and 0.5 changed no schema.
+
 **DBS-07 Startup check [D-03]:** Before accepting writes, the writer checks in its own thread: file present (for an existing setup), `application_id`, `user_version`, `PRAGMA quick_check`, effective PRAGMAs. Messages are buffered meanwhile. On failure: data set error as in WRT-04, no empty fallback.
 
 **DBS-08 Storage space:** Database size and free space are monitored; below `PAR-16 disk_min_free` a repair issue. No automatic truncation of old observations.
@@ -601,6 +607,8 @@ Value representation as DBS-04; `value_num` is set like in `observation`. `PRAGM
 
 No warning only because a value is constant. The prototype confirmed that the Škoda integration writes every vehicle entity on every 5-minute poll (23.1), so `silence_regular` applies to the core roles; `silence_default` remains the deadline for core roles without demonstrated regular reports. Wallbox roles are not monitored for silence: they are legitimately silent for days while idle. A consented 24-hour report profile in the parked state calibrates the deadlines but does not block the release.
 
+> **As released:** Two more repair issues: `evaluation_failed`, if the evaluation keeps failing, until the next published run [F-30], and `capacity_missing`, while a vehicle has no battery capacity [F-37, ENE-31.2].
+
 **OPS-03 Repair issues:** Home Assistant repair issues (issue registry) with a stable `issue_id` per condition and affected vehicle; on recovery the issue is removed, historical gaps remain. Backup success and age are managed by Home Assistant (BAK-08).
 
 **OPS-04 Status entities [F-01]:** `recording_status` at the hub device, `source_status` per vehicle device. Attributes of `recording_status`: last commit, action needed (a repair issue is open that is more than a notice; notices are: untested version, new roles or attributes, odometer or counter gone back, missing capacity); of `source_status`: report age per core role. Updated at most every `PAR-21 status_min_interval`, except on a state change. Stable `unique_id`s based on the hub or vehicle UUID. Context sources are monitored through repair issues and diagnostics, without a status entity of their own. Further entities only with an implemented function (ANA-04).
@@ -637,6 +645,8 @@ No warning only because a value is constant. The prototype confirmed that the Š
 
 **SEC-01 Confidentiality of outputs:** No confidential details in general entities, logs (also debug), diagnostics or the repository (GRD-06); no additional telemetry. Recorder 0.1 has no detail API and no panel. The Home Assistant host administrator and compromised integrations are outside the isolation boundary.
 
+> **As released:** The sentence about the missing detail API and panel holds for 0.1 only. Since 0.2.1 the page and its API exist, with the authorization of SEC-05, LOG-04 and SEC-07; TRP-15 (`spec-0.2.md`) applies SEC-01 to the evaluation.
+
 **SEC-02 Input handling:** Allowlist as in SRC-07, simple type and size checks, only parameterized SQL, fixed local data paths.
 
 **SEC-03 Revoking consent:** Location and context consents can be revoked per vehicle. A revocation ends the affected bindings from the change on; existing data is kept until deliberately deleted (GRD-05).
@@ -644,6 +654,8 @@ No warning only because a value is constant. The prototype confirmed that the Š
 **SEC-04 Deletion:** A documented offline deletion path (Home Assistant stopped, standard SQLite tools, on the file in the configuration directory) removes the data of one vehicle, the whole data set or the location data consistently; before the release this path is enough, no deletion UI. Existing Home Assistant backups may still contain deleted content; their retention is up to the user. No forensic destruction.
 
 **SEC-05 Later interfaces (from 0.4):** An API of its own is authorized on the server per action and vehicle; admin-only by default; a missing user context grants no admin right. XSS and permission checks for the paths actually implemented.
+
+> **As released:** Reading since 0.2.1, writing since 0.4.0, both for administrators only [F-34, F-57]; rules LOG-04 (`spec-0.2.x.md`) and SEC-07 (`spec-0.4.md`).
 
 **SEC-06 Repository hygiene [R-13]:** Test fixtures are synthetic (invented VIN-like strings are marked as such and fail the VIN check digit; synthetic coordinates have at most three decimals). The check `scripts/check_private_data.py` rejects files with:
 
@@ -688,7 +700,99 @@ All values are initial values, calibrated in tests or operation; changes are doc
 | PAR-27 | `csv_max_bytes` | 5 MiB | HIS-06 |
 | PAR-28 | `csv_max_rows` | 20,000 | HIS-06 |
 | PAR-29 | `odometer_tolerance` | 1 km | HIS-06 |
-| PAR-30 to PAR-47 | Trips and charging (0.2) | In `spec-0.2.md` section 6 until the merge after the release | TRP-07 to TRP-12, ANA-05 |
+
+### 11.1 Parameters of the evaluation and the page
+
+PAR-30 to PAR-49, 114 and 116 belong to trips and charging, 50 and 51 to the read API, 52 to 95, 104 to 106 to the energy, 96 to 98 to the area "Vehicle", 99 to 103 and 107 to the logbook, 108 to 113 to the statistics.
+
+| ID | Name | Value | Basis |
+|---|---|---|---|
+| PAR-30 | `obs_max_interval` | 20 min | Three polls of 301 s plus jitter (15 min would miss three polls by seconds) |
+| PAR-31 | `quarantine_confirm` | 24 h | Regressions never observed; long enough for several polls and restarts |
+| PAR-32 | `max_speed` | 250 km/h | Physical upper bound |
+| PAR-33 | `park_min` | 30 min | Changes within a movement at most about 20 min apart, parking at least about half an hour |
+| PAR-34 | `unallocated_after` | 24 h | A combined segment longer than a day cannot be placed on a day (TRP-03) |
+| PAR-35 | `departure_window` | 20 min | Departure reports came one to three polls before the first increase; three polls of 301 s exceed 15 min |
+| PAR-36 | `boundary_lag` | 10 min | Reports 2–6 min after the app's start and end, at most about one poll |
+| PAR-37 | `consolidate_after` | 24 h | Own late data arrives within a poll; imports invalidate explicitly |
+| PAR-38 | `soc_spike_jump` | 10 points | No spike observed; drops of at most 3 points per change |
+| PAR-39 | `soc_spike_max` | 30 min | Six polls |
+| PAR-40 | `soc_lag` | 10 min | Prototype: about two polls (ENE-22) |
+| PAR-41 | `hidden_charge_min_rise` | 2 points | Beyond the quantization band (ENE-08); rises of 1–2 points between trips never occurred |
+| PAR-42 | `charge_merge_gap` | 30 min | Not observed yet; above a vehicle poll and the wallbox power cadence |
+| PAR-43 | `link_tolerance` | 10 min | Vehicle side lags the wallbox by up to one poll |
+| PAR-44 | `eval_debounce` | 1 min | All vehicle entities of a poll arrive within 50 ms; restarts come in bursts |
+| PAR-45 | `eval_page_rows` | 5,000 rows | Short reads between writer batches |
+| PAR-46 | `journey_gap` | 2 h | The app's merging of stops (section 1 of `spec-0.2.md`); validation only |
+| PAR-47 | `eval_interval` | 15 min | Advances `open` and `provisional` without new changes |
+| PAR-48 | `clock_offset` | 1 min | Pre-check of T-TRP-09: one app start less than a minute after the departure report (F-31) |
+| PAR-49 | `outage_lag` | 20 min | Easee marks the wallbox offline after 17 min without contact, checked once a minute (F-32) |
+| PAR-50 | `api_page_days` | 31 days | A week and a month fit on one page; a year loads in at most twelve |
+| PAR-51 | `api_job_max` | 250 ms | Longest time one read job may occupy the writer; measured on 2026-12-26 with the synthetic year of T-TRP-08: at most 11 ms (T-LOG-08) |
+| PAR-52 | `soc_settle` | 2 points | Observed: highest decrease between parking and departure |
+| PAR-53 | `soc_full` | 98 % | ENE-08: anchors near 100 % |
+| PAR-54 | – | – | Dropped in 0.5.2 |
+| PAR-55 | `trip_energy_max` | 0.6 kWh/km | Assumed: far above the plausible band |
+| PAR-56 | `trip_start_max` | 3 kWh | Assumed: heating a cold vehicle on a short trip |
+| PAR-57 | `standby_max` | 20 W | Assumed: about ten times the expected value |
+| PAR-58 | `climate_max` | 7 kW | Assumed: cabin and battery heating |
+| PAR-59 | `charge_gap_max` | 30 min | Restarts and failed polls (section 1 of `spec-0.2.md`) |
+| PAR-60 | `standby_expected` | 2 W | Assumed: real standby loss lies below the resolution of the SoC (ENE-22) |
+| PAR-61 | `point_min_drop` | 2 points | Below it the rounding is as large as the value |
+| PAR-62 | `trip_min_distance` | 5 km | ENE-18 |
+| PAR-63 | `plausible_band` | 8–40 kWh/100 km | ENE-18 |
+| PAR-64 | `eta_ac` | 0.80–0.98 | ENE-09, upper value raised after section 1 of `spec-0.3.md` |
+| PAR-65 | `meter_lag` | 75 min | Observed: total counter reported about hourly |
+| PAR-66 | `eta_min_gain` | 10 points | Below it the range says nothing |
+| PAR-67 | `power_tolerance` | 20 % | Assumed: quantization of SoC and time |
+| PAR-68 | `period_min_distance` | 20 km | F-39 |
+| PAR-69 | `power_floor` | AC 11 kW, DC and unknown type 200 kW | Assumed: the highest power may lie between two reports |
+| PAR-70 | `meter_tolerance` | 0.1 kWh | Resolution of the counters |
+| PAR-71 | `climate_unseen_max` | 3 kWh | Assumed: one preconditioning |
+| PAR-72 | `soc_unsettled` | 3 points | Observed: highest excess of the SoC sent with the last mileage change |
+| PAR-73 | `full_settle` | 2 points | Assumed: correction of the display after a full charge; not observed |
+| PAR-74 | `estimate_distance` | 100 km | Tried on simulated trips |
+| PAR-75 | `estimate_window` | 30 days | Assumed: similar season and use |
+| PAR-76 | `start_energy` | 0.15 ± 0.10 kWh | Simulated: the narrow value held a too high |
+| PAR-77 | `rate_prior` | 0.2 ± 0.05 kWh/km | Same rate as PAR-60 uses; weak |
+| PAR-78 | `start_distance_max` | 5 km per start | Assumed: the start values give 3.5 km at −10 °C; more would hide a fault in the data |
+| PAR-79 | – | – | Dropped in 0.3.2, replaced by PAR-88 |
+| PAR-80 | `start_cold` | 0.02 ± 0.02 kWh per °C | As PAR-76 |
+| PAR-81 | `cold_limit` | 15 °C | Preliminary analysis; 10 and 20 °C fit about as well |
+| PAR-82 | `temperature_max_age` | 3 h | Assumed: the outside air changes slowly |
+| PAR-83 | `temperature_default` | 10 °C | Assumed: yearly mean in Central Europe |
+| PAR-84 | `temperature_silence` | 24 h | Assumed: after that the source is taken as failed |
+| PAR-85 | `model_min_intervals` | 20 | ENE-15 |
+| PAR-86 | `change_slack` | 0.5 | Simulated |
+| PAR-87 | `change_limit` | 10 | Simulated: few false reports also with a scatter of 25 % |
+| PAR-88 | `model_window` | 365 days | D-63 |
+| PAR-89 | `base_uncertainty_max` | 5 % | Simulated: reached after some weeks |
+| PAR-90 | `efficiency_window` | 365 days | Assumed |
+| PAR-91 | `efficiency_min_gain` | 30 points | ENE-17 |
+| PAR-92 | `efficiency_min_charges` | 5 | ENE-17 |
+| PAR-93 | `reading_error` | 0.4 points for a drop | As in ENE-33.3: rounding of two readings |
+| PAR-94 | `trip_scatter` | 15 % | Tried; more is contained in s |
+| PAR-95 | `cold_sections` | 5 | Simulated |
+| PAR-96 | `curve_distances` | 5, 10 and 30 km | Assumed: errand, short and longer trip |
+| PAR-97 | `change_shown` | 60 days | Simulated: the size is known 14 to 20 days after the detection in the median, after 31 days at most |
+| PAR-98 | `history_shown` | 36 months, in the page | About 7 pixels per month at a width of 320; three winters |
+| PAR-99 | `anchor_shift` | 1 km or mi | Resolution of the odometer |
+| PAR-100 | `anchor_time` | 24 h | Assumption: later evidence moves the times of a trip by less. Chains with the same odometer values are told apart by LOG-22.3 |
+| PAR-101 | `command_items` | 500 | Limits one transaction |
+| PAR-102 | `name_max` | 50 characters | Assumption |
+| PAR-103 | `note_max` | 500 characters | Assumption |
+| PAR-104 | `tyre_prior_spread` | 0.02 kWh/km | Section 1 of `spec-0.4.md`; about a tenth of the usual consumption |
+| PAR-105 | `receipt_max` | 300 kWh | Above any charge of a car; with several stops on one journey normally as well |
+| PAR-106 | `eta_dc` | 0.90–1.00 | Assumption; the losses of the station are normally not billed. Checked with the first receipts |
+| PAR-107 | `command_page` | 50 commands | Assumption; one page of `corrections` |
+| PAR-108 | `boundary_share` | 5 % | Assumption: smaller than the differences one looks for |
+| PAR-109 | `ratio_coverage` | 80 % | Section 1 of `spec-0.5.md`: error of about 6 % in an unfavourable case |
+| PAR-110 | `sum_coverage` | 95 % | A missing share lowers a sum by about the same share |
+| PAR-111 | `mean_years` | 5 | STA-04 |
+| PAR-112 | `years_back` | 10 years | Limits the size of an answer |
+| PAR-113 | `length_limits` | 10 and 50 km | Assumption: errand, regular trip, journey |
+| PAR-114 | `idle_power_max` | 1.0 kW | Below the least power of a charge at a wallbox (6 A on one phase, 1.4 kW); seen on R after the end of a charge and while unplugging |
+| PAR-116 | `eval_part_rows` | 250,000 rows | About three months of one vehicle and a wallbox; bounds the memory of a rebuild (measured on the synthetic year with two vehicles: 72 MiB instead of 657 MiB, two years 79 MiB) |
 
 ## 12 Quality assurance
 
@@ -698,6 +802,8 @@ All values are initial values, calibrated in tests or operation; changes are doc
 - Home Assistant tests run on Linux only; Core does not support Windows, and Core 2026.12 needs Python ≥ 3.14.2. Locally, `scripts/check.ps1` runs Ruff, the private-data check (SEC-06) and pytest in a throwaway `python:3.14` Docker container with a cached virtual environment, which is rebuilt when `requirements_test.txt` changes (the Ubuntu of the development machine's WSL has only Python 3.12). No Home Assistant instance is started (F-11).
 - GitHub Actions on every push and pull request, weekly and on demand: hassfest, Marketplace/HACS validation, private-data check, Ruff and pytest on Ubuntu with Python 3.14; on a release tag also the check that the tag equals the manifest version (QAS-05). Third-party actions are pinned to commit SHAs.
 - No coverage quota, no obligation for comprehensive static type checking or generic test infrastructure in the first release.
+
+> **As released:** Since 0.2.1 the test runner contained in Node.js and a test page in a browser check the page (places N and B, `spec-0.2.x.md`, section 6).
 
 **QAS-02 Test strategy [F-11]**
 
@@ -737,6 +843,8 @@ All values are initial values, calibrated in tests or operation; changes are doc
 3. On a new minor version: contract tests (T-SRC-08), then a row in the support matrix only for the passed combination; `hacs.json` (`homeassistant`) and the target platform in the header move only when support for the older minor version ends. Patch releases of a tested minor version count as tested (D-26).
 4. If the Python requirement of Core rises, the container image and the CI Python version follow.
 5. If `pytest-homeassistant` is missing for the new version, use the fallback of D-21.
+
+**T-QAS-04 Rules for tests [F-42]** (`spec-0.3.md`, section 6.1): every numbered rule is named in the docstring of the test that decides it (`tests/test_rules.py`); every limit is tested just below, at and just above; what must not happen is asserted; known truth from simulated data instead of a copy of the formula; before a release `scripts/fault_sample.py` runs on the changed pure modules.
 
 ---
 
@@ -899,13 +1007,23 @@ Released in 0.1.1 (D-32). The import is optional (HIS-01): recording runs indepe
 - Deletion, late inputs and changed parameters invalidate the affected evaluations.
 - Incremental checkpoints, shadow revisions and a second database only with measured need; no assumptions about shared transactions or FKs between databases.
 
+> **As released:** ANA-05 (`spec-0.2.md`) makes this precise: runs over the changed time only, a rebuild if something fundamental changes, one publication per run in one transaction; since 0.5.4 a rebuild works in parts that together give the same rows. The restore generation is a counter raised by migration, offline deletion and a request for a rebuild; a restore itself is not detected [D-35]. Everything lives in one database [D-34]; T-ARC-03 was not needed.
+
 **ANA-02 Versioned inputs:** Capacity and battery parameters, place definitions, time zone, external observations, manual entries, training selection, model parameters and used non-deterministic suggestions are versioned – each only when needed – with their business validity and entry time. Evaluation tables are replaceable; deletion or restore invalidates old input states.
+
+> **As released:** The capacity is one value per vehicle for the whole data set, without a time of validity [F-37]. Entries of the user are commands with their time (LOG-20).
 
 **ANA-03 Reproducibility:** The same versioned inputs, algorithms and parameters give the same result within a defined tolerance; another model version creates a new revision. No new weather or AI queries on recalculation. Store publication metadata and significant corrections according to a documented retention; archive models only as far as promised reproduction requires. No byte-exact reproduction of old Home Assistant or Python versions. Large model changes with visible effects, no silent statistics revisions. Deletion may deliberately end reproducibility.
 
+> **As released:** No revisions are kept: a published run replaces the one before, and the learned model of a month is computed again from the published rows [D-54, D-61].
+
 **ANA-04 Domain sensors:** Only for implemented functions: from 0.2 known distance, detected trips/sections, last trip, unexplained distance; from 0.3 estimated driving and charging energy, consumption, energy coverage, unexplained energy, and selected learned vehicle coefficients (ENE-21); from 0.4 driver coverage, open assignments; per day/week/month/year/total where suitable. No zero placeholders, no sensors per filter combination. Revisable aggregates not as `total_increasing`; Home Assistant long-term statistics are not authoritative. Document units, device classes and definitions.
 
+> **As released:** ANA-06, ANA-07 (`spec-0.2.md`), ANA-09 (`spec-0.3.md`), ANA-10 (`spec-0.3-model.md`), ANA-11 (`spec-0.4.md`). Differences: energy coverage and unexplained energy are attributes, unassigned wallbox energy is a sensor; of the logbook there is the assigned distance for month, year and total and the number of trips without a driver, both from the earliest assigned trip on [F-65]; past periods are not written into the Home Assistant statistics.
+
 ## 15 Trips and charging (0.2)
+
+Detailed rules: TRP-06 to TRP-15, ANA-05 to ANA-07 in [`spec-0.2.md`](spec-0.2.md).
 
 **TRP-01 Odometer segments**
 
@@ -917,6 +1035,8 @@ Released in 0.1.1 (D-32). The import is optional (HIS-01): recording runs indepe
 
 **TRP-02 Segmentation:** With parking, charging and climate evidence; separate state dimensions for movement, charging, source quality, processing. An unknown parking position is no proof of movement, an unchanged position no proof of standstill. Indistinguishable sequences give one combined movement section with an unknown number of trips; no artificial splitting or driver identity. Debounce defined only on real data and validated by recalculation. A timer marks processing, not trip time.
 
+> **As released:** Movement is found from the mileage alone; a change of range or SoC marks the departure, charging and a connected cable prove parking. Climate, lock, doors and tracker are not used [D-37]. TRP-09 fixes the sections: stops shorter than PAR-33 stay inside; a section in which a gap could hide a parking is a `combined_segment`.
+
 **TRP-03 Time reference and revision**
 
 - Observation interval ≠ trip interval; Home Assistant time is no physical boundary. Without a proven source time, open boundaries or a clearly marked assumption.
@@ -925,7 +1045,11 @@ Released in 0.1.1 (D-32). The import is optional (HIS-01): recording runs indepe
 - Late observations invalidate time windows up to suitable anchors; recalculation window based on real data and load; older conflicts visible as `needs_rebuild`, processed in bounded background jobs without user maintenance; if resources do not suffice, the outdated view remains with its state. Recalculations and restarts are idempotent.
 - Validation against a voluntary pilot reference: precision/recall, merge/split errors, abstention rate; accuracy only claimed with a reference.
 
+> **As released:** Boundaries are intervals with a basis (TRP-09). A section counts fully for the period of the upper bound of its start and is not divided at a period boundary [F-28]; uncertain ones are marked. A row is `revised` when a run changes one that was already consolidated. The app's trips are journeys that may contain stops and are compared as such (TRP-14, F-20).
+
 **TRP-04 Charging segments and routes:** Charging segments are segments of their own next to movement segments, with start and end from charging state, cable state and charging power, including boundary uncertainty. AC/DC only when reported. Interrupted charging is split or merged according to a documented rule. Hidden charging (SoC rise without a charging message) is detected as a derived segment (ENE-08). A charging segment overlapping a movement segment is a visible conflict. If a wallbox is included, its counter increase, power and status (with a versioned mapping of the vendor's status values, D-23) refine start and end of charging at the wallbox; unknown status values count as unknown. Check the system boundary of the charging power. No exact separation of driving, standby and climate energy without suitable data; no forced positive consumption from standstill. Unknown duration: no speed estimate. MAY: group recurring routes by a consented start/destination area and distance, without a route.
+
+> **As released:** Interruptions below PAR-42 without unplugging are merged (TRP-11). The wallbox session gives boundaries (TRP-12); its energy follows in ENE-28.
 
 **TRP-05 SoC preparation and reconstruction**
 
@@ -933,7 +1057,11 @@ Released in 0.1.1 (D-32). The import is optional (HIS-01): recording runs indepe
 - Small SoC rises without charging are interpreted neither as recuperation nor as charging; only a rise beyond the quantization band counts as possible hidden charging (ENE-08).
 - Trips rebuilt from mileage increases carry the flag `reconstructed`. Filling in missing trips is idempotent and does not change existing trips.
 
+> **As released:** Rules TRP-10 and TRP-13. An SoC spike is a value that differs from both neighbours (PAR-38, PAR-39).
+
 ## 16 Energy and SoC reconstruction (0.3)
+
+Detailed rules: ENE-23 to ENE-34, ANA-08, ANA-09 in [`spec-0.3.md`](spec-0.3.md) (balance), ENE-35 to ENE-38, ANA-10 in [`spec-0.3-model.md`](spec-0.3-model.md) (learned consumption), ENE-39 to ENE-41 in [`spec-0.4.md`](spec-0.4.md) (markers, receipts, manual link).
 
 **ENE-01 SoC interpolation (core function):** Produces **model-based allocations**, not measurements. For connected, sufficiently observed windows without double-counted end-point losses: common balance, intermediate anchors, charging, standby and unexplained energy. With unproven preconditions, unknown or only as a reference model. A constant SoC means neither zero consumption nor necessarily a positive estimate. No artificial splitting of inseparable trips.
 
@@ -943,6 +1071,8 @@ Released in 0.1.1 (D-32). The import is optional (HIS-01): recording runs indepe
 - E(s) ≈ C · s / 100, C = 77 kWh nominal; exact linearity is not guaranteed.
 - For k percentage points of difference, constant C and fresh synchronous anchors, conditionally ΔE ∈ [C/100 · (k − 1); C/100 · (k + 1)], i.e. [0.77 · (k − 1); 0.77 · (k + 1)] kWh; possibly narrower near 0 %/100 %.
 - No confidence interval, no comprehensive error band. Latency, BMS, capacity, standby/charging and distance quantization separately; without proven limits no narrow interval.
+
+> **As released:** C is entered per vehicle; without it there is no energy [F-37].
 
 **ENE-03 Net battery balance:** E_start − E_end + Σ L_k = Σ F_i + Σ S_j + R
 
@@ -955,6 +1085,8 @@ Released in 0.1.1 (D-32). The import is optional (HIS-01): recording runs indepe
 | R | Unexplained remainder incl. unmodelled BMS effects |
 
 System boundary and anchors explicit; V2X with supporting evidence as a negative L_k. The balance also holds across charging (16.1). Do not use R to force a result; document conflicts. Individual F_i are generally not identifiable. Do not reject negative net energy in principle; claim no recuperation amount.
+
+> **As released:** There is no item R: a free remainder would hide conflicts. Instead a full charge may be followed by a correction of the display (PAR-73), and a rise of up to 2 points while parked is no charge (ENE-24). A contradiction is a conflict (ENE-29).
 
 **ENE-04 Reference algorithm**
 
@@ -972,6 +1104,8 @@ System boundary and anchors explicit; V2X with supporting evidence as a negative
 
 Suitable anchor: same vehicle/battery/unit epoch, valid consistent values, proven time relation or marked assumption, defined gap boundary, common system boundary, charging in the window excluded or captured as a charging segment (ENE-08), comprehensible bounds for standby and remainder. A missing charging message is no proof of zero charging. Uncertainty in a common window is correlated. No obligation for optimizers; more complex methods only with proven added value (SHOULD). No AI for the energy balance. Freeze minimum distance, suitability thresholds and reference windows before validation; no forced priors.
 
+> **As released:** B1 and B3 are one method: the energy of a run is divided by distance plus a start allowance (ENE-27, ENE-33). SoC values during a trip are not used as anchors, because the display runs behind while driving. B2 comes from the vehicle's own trips around it and is cut to the range (ENE-32, F-39).
+
 **ENE-05 Regression example (idealized):** C = 77 kWh, no charging/standby/BMS; SoC 80.0 % → 78.0 %.
 
 | Trip | Distance | Display afterwards | Allocation A (distance-proportional) | Allocation B |
@@ -986,7 +1120,11 @@ Both are compatible; neither may count as measured. Without exactly known end po
 
 **ENE-06 Output:** Per trip/window the energy provenance (native measurement / net window / model-based allocation / reference estimate / manual / unknown), system boundary, range where robust, coverage, revision, reasons. No consumption per 100 km with a denominator near zero or unknown energy. Per charging segment: L_k with provenance and interval (ENE-09), grid-side energy if available and the implied efficiency interval, sources separate. No capacity or state-of-health calibration without an independent measurement. Charging loss, cost, PV only with an additional source (SHOULD; charging loss as in ENE-09).
 
+> **As released:** Since 0.5.2 the energy of a trip is never negative, neither as a value nor as a bound. The sums follow ENE-30, the standing consumption is shown on its own (ENE-34, F-44).
+
 **ENE-07 Training and validation:** Independent target and system boundary defined beforehand; own model energies and driver labels are no training truth, long SoC windows are not automatically independent driving energy. The energy values of the MyŠkoda trip list are no independent reference: they are multiples of 0.77 kWh, i.e. whole SoC percent times 77 kWh (in the examined export, for the large majority of trips exactly the SoC difference), and count as a SoC observation, never as a validation target. Chronological validation grouped by energy window, without leakage. Compare baseline and complex method at the same coverage with MAE/bias/interval criteria fixed beforehand; disclose gaps and selection bias. Temperature, cold start, route length only with proven benefit; the driver is never an energy predictor. Do not visualize model assumptions as empirical effects.
+
+> **As released:** Validation of the learned consumption happens once per release on hidden readings (T-ENE-27, D-66).
 
 ### 16.1 Balance across charging
 
@@ -1003,6 +1141,8 @@ Both are compatible; neither may count as measured. Without exactly known end po
 - **Consumption during charging:** L_k is net. Consumption on the cable (e.g. preconditioning, battery temperature control) is included and not booked again as S_j.
 - **Anchors near 100 %:** SoC anchors immediately after charging near 100 % or at the charge limit are marked as less robust (saturation, possible corrections of the SoC display); later display jumps go into R.
 
+> **As released:** Rules ENE-23, ENE-25, ENE-28. The start anchor uses the last value before the charge and the first one during it together. If charging is not excluded but the SoC did not rise, a point value is given and marked as an assumption [F-41]. A trip mixed with a charge has no value, but bounds.
+
 **ENE-09 Charging energy sources**
 
 | Provenance | Basis | Representation |
@@ -1018,6 +1158,8 @@ Both are compatible; neither may count as measured. Without exactly known end po
 - Wallbox energy is never L_k; grid-side and battery-side charging energy are shown separately.
 - SHOULD: With both a SoC bracket and a wallbox measurement, the implied efficiency interval L_k / W is shown as a diagnosis – not as a measurement. It does not change η without independent validation.
 
+> **As released:** Rules ENE-28, ENE-38, ENE-40. AC efficiency 0.80–0.98 (PAR-64), DC 0.90–1.00 for receipts (PAR-106). If the sources exclude each other, the trips keep the values from the SoC, and the charge carries `source_conflict`. A manual entry is the energy a charging station has billed for a charge that was found [F-64]; in doubt receipts are left out before the wallbox.
+
 **ENE-10 Regression example across charging (idealized):** C = 77 kWh; no standby or BMS effects outside the charging. Trip A (20 km) from 80 % to 76 %, AC charging to 90 %, wallbox 12.4 kWh, trip B (30 km) from 90 % to 84 %.
 
 | Variant | Trip A | Charging L | Trip B |
@@ -1028,6 +1170,8 @@ Both are compatible; neither may count as measured. Without exactly known end po
 
 The example tests splitting, bridging, abstention and range propagation. It is not a proof of accuracy.
 
+> **As released:** Computed with the limits of PAR-52 to PAR-73, the figures differ from the idealized ones; T-ENE-06 states them.
+
 **ENE-11 Assignment of wallbox energy**
 
 - Wallbox energy W per charging session comes primarily from the end value of `wallbox_session_energy` and is checked against the difference of `wallbox_energy_total` within a meter epoch. The end value of the session energy can miss the last minutes of charging and then counts as a lower bound (SRC-11). Use the total counter as an end anchor only after a lag (operation parameter), because it may be updated late (Easee: about hourly). The counter resolution enters as a band. If both values contradict each other, a conflict is shown and the interval is formed from both.
@@ -1037,6 +1181,8 @@ The example tests splitting, bridging, abstention and range propagation. It is n
 - Wallbox energy without a matching charging segment (guest vehicle, the wallbox's own consumption, undetected charging) is shown as unassigned wallbox energy and forced on no vehicle. If it coincides with a hidden charging of a vehicle (ENE-08), it is only marked as a candidate.
 - Charging segments without wallbox energy count as charging elsewhere (e.g. public); W is unknown there.
 - From 0.4 the assignment can be corrected manually (LOG-03).
+
+> **As released:** Rules ENE-28.5 to 28.8 and, for the manual link, ENE-41 and LOG-30.8. Without a proof that the wallbox was online the place of a charge is unknown [F-32].
 
 ### 16.2 Energy model
 
@@ -1056,11 +1202,15 @@ The model combines the results of research on consumption models and on existing
 
 The optimization problems per window are small (few trips). How they are solved is decided before 0.3 (R-09) [D-15].
 
+> **As released:** R-09 is decided: closed-form interval arithmetic, no solver [D-51, D-52].
+
 **ENE-13 Compatibility range (model-free)**
 
 - For each trip of a window, the smallest and largest values compatible with all anchors, quantization bands (ENE-02), charging intervals (ENE-08/09) and physical limits are determined (two linear programs each).
 - The physical limits per trip are versioned model parameters (ANA-02): a lower limit that allows net recovery downhill, and an upper limit from consumption per kilometre plus a start allowance. Their initial values are set in operation.
 - The range needs no consumption model, is always shown and is already the answer when it is narrow enough.
+
+> **As released:** Rules ENE-24 and ENE-26. The lower limit is 0: net recovery on a descent is not shown.
 
 **ENE-14 Model-weighted distribution (B3)**
 
@@ -1082,6 +1232,8 @@ The optimization problems per window are small (few trips). How they are solved 
 
 B3 shifts energy from the long trip to the short ones (start allowance) while satisfying all anchors. Both values are model points, not measurements; the range shows how little the data alone determines.
 
+> **As released:** Released with three coefficients instead of seven: energy of a trip = a(T) + b · distance, a(T) = a + g · degrees below PAR-81 [F-49]. Driving time, speed, preconditioning and standby have no term. Without learned values the start values PAR-76, 77 and 80 apply [F-43, D-57]. The figures of the example hold for its own values.
+
 **ENE-15 Vehicle-specific parameter learning [D-17, D-18, D-19]**
 
 - Each vehicle has its own parameter set θ_v (ENE-19). Data of one vehicle never flows into the parameters of the other, except with an explicitly chosen sharing (ENE-19).
@@ -1093,12 +1245,16 @@ B3 shifts energy from the long trip to the short ones (start allowance) while sa
 - Excluded from learning: windows with a conflict, possible or hidden charging, anchors near 100 %, BMS jumps, reconstructed trips with uncertain boundaries, and own model outputs (ENE-07).
 - Re-estimation as a batch over all weighted data in bounded background jobs (initially daily and after every 10 new learning windows). Each estimate is a versioned parameter revision (ANA-02/03) and becomes active only after ENE-16; if it scores worse, the previous revision stays active.
 
+> **As released:** Replaced by ENE-35: the relation is fitted to whole sections between departures over one year, in kWh [D-62], by least squares with the covariance of the rounding; negative coefficients are set to 0 and the others fitted again. A coefficient counts as learned from PAR-85 intervals on, a and g if their uncertainty is clearly below that of the start value, b below PAR-89 (ENE-35.6).
+
 **ENE-16 Validation and activation**
 
 - **Pseudo windows:** Consecutive single-trip windows are combined into multi-trip windows whose intermediate anchors are hidden. B1 and B3 then distribute, and the result is compared with the hidden intervals. This gives a reference from own data without additional hardware.
 - Metrics: hit rate (point within the true interval), mean distance to the interval, bias, each also by temperature and distance class.
 - Chronological separation of learning and test data, grouped by window, without leakage; criteria frozen before the evaluation (ENE-07).
 - B3 is activated only if it beats B1 by these criteria; otherwise B1 applies. It must be disclosed that pseudo windows do not exactly match the distribution of real multi-trip windows.
+
+> **As released:** No running validation and no activation in operation [D-66]: the start values are cautious, and every release that changes the model is validated on hidden readings (T-ENE-27).
 
 **ENE-17 Charging diagnosis**
 
@@ -1108,11 +1264,15 @@ B3 shifts energy from the long trip to the short ones (start allowance) while sa
 - Charging power: derived charging sessions with an implied power above the configured maximum charging power of the vehicle (plus tolerance) are a conflict. They are not discarded but excluded from learning.
 - Integrated charging power (ENE-09) counts only with at least 3 measuring points over at least 50 % of the charging time.
 
+> **As released:** Rule ENE-38: ratio of the sums over PAR-90, not the median; it replaces no limit of the balance. No maximum charging power is entered; the conflict of the charging power is ENE-28.9, and such charges count here.
+
 **ENE-18 Quality flags and exclusions**
 
 - Per trip: `implausible` for consumption outside a plausibility band (initially 8–40 kWh/100 km, after learning own quantiles); trips under 5 km excluded. This is only a flag; nothing is discarded or clamped.
 - Further flags: `reconstructed`, `combined_segment`, `charge_bridged`, `possible_hidden_charge`, model version and method (B1/B3).
 - Explicitly not adopted: the pessimistic maximum of several energy sources, distance × average consumption as a trip value (only as a marked reference estimate B2), fixed consumption limits, and the interpretation of small SoC rises as recuperation.
+
+> **As released:** The band stays at PAR-63 also after learning. Flags: ENE-27, ENE-29.
 
 ### 16.3 Learning vehicle model
 
@@ -1135,6 +1295,8 @@ The model of ENE-14 is described per vehicle by the following coefficients (unit
 - MAY: The ratio of manufacturer range and SoC (a consumption learned by the vehicle itself) serves as an additional weak prior for k_0. It is never a label (GRD-04) and is used only if ENE-16 shows an advantage.
 - MAY: If two vehicles share the same model, the user can choose a partial sharing of the prior. The parameters stay separate.
 
+> **As released:** No data sheet values, no profile, no sharing between vehicles [F-48]. Coefficients: a, g, b, and d for winter tyres (ENE-39). The table stays as the list of candidates; they are examined again after a recorded winter [F-49]. Standby loss and climate control while parked are not learned [F-50].
+
 **ENE-20 Adaptation over time [D-19]**
 
 - **Forgetting:** Learning windows are weighted with w = 0.5^(age / half-life) (initially 120 days). The coefficients thus follow ageing, software updates and habits without a single winter dominating the model; the temperature dependence is in the coefficients themselves.
@@ -1143,11 +1305,15 @@ The model of ENE-14 is described per vehicle by the following coefficients (unit
 - **Fallback:** If a new revision scores worse than the active one in validation (ENE-16), the active revision stays; two failures in a row create a notice.
 - Published trip values change only with an activated revision and are recognizable as revised (ANA-03); no silent statistics revisions.
 
+> **As released:** No half-life: a window of one year, from the begin of a detected change on (ENE-35.5, ENE-36, D-63); one model per month instead of stored revisions [D-61]. A gradual loss of capacity cannot be told apart from a growing consumption. Event markers: winter tyres get a coefficient of their own, the other markers change nothing (ENE-39, F-63).
+
 **ENE-21 Transparency of the learned model**
 
 - The learned vehicle profile is shown per vehicle: each coefficient in an understandable unit (e.g. base consumption in kWh/100 km, heating power at 0 °C in kW, start allowance in kWh, standby loss in % per day), with uncertainty, data basis, state (prior / learned) and history across revisions.
 - The curves P_aux(T) and c_start(T) are shown with their support points. Conclusions such as "the heat pump works" are not drawn; the model describes, it does not explain causes (STA-03).
 - Selected coefficients are available as Home Assistant sensors with attributes (ANA-04).
+
+> **As released:** The area "Vehicle" shows base consumption, energy per start and per cold degree, efficiency and the usual consumption over the temperature for three distances; only the base consumption has a history, one model per month (LOG-17 to LOG-19 in [`spec-0.3-model-views.md`](spec-0.3-model-views.md), F-53 to F-56).
 
 **ENE-22 SoC lag after the end of a trip**
 
@@ -1157,11 +1323,19 @@ The model of ENE-14 is described per vehicle by the following coefficients (unit
 - Finding from a MyŠkoda trip export of the reference vehicle: when a short trip of 5–12 km showed no SoC drop (about one in eight such trips), the SoC fell by 1.6 points on average during the following standby time, after trips with a 1–3 % drop only by 0.1–0.2 points. For standby times over 24 hours the median drop was 0 % per day. Part of the consumption therefore appears only after the trip; real standby loss lies below the resolution.
 - Finding of the prototype (live and from 14 days of recorder history on the reference installation): at about three quarters of the trip ends the SoC changed in the same poll as the mileage; a later change while parked was rare and came one poll later; other later changes came with the next departure. A lag of about two polls is therefore sufficient.
 
+> **As released:** Rule ENE-23. An unsettled SoC at the start of a charge is an anchor with a wider band and `start_unsettled`, not a missing one.
+
 ## 17 Logbook and corrections (0.4)
+
+Detailed rules: LOG-04 to LOG-09 in [`spec-0.2.x.md`](spec-0.2.x.md) (API and page), LOG-10 in `spec-0.3.md`, LOG-11 to LOG-15 in [`spec-0.3.x.md`](spec-0.3.x.md) (energy on the page), LOG-16 to LOG-19 in `spec-0.3-model.md` and `spec-0.3-model-views.md`, LOG-20 to LOG-29, SEC-07, DBS-10 in [`spec-0.4.md`](spec-0.4.md) (corrections), LOG-30 to LOG-37 in [`spec-0.4.x.md`](spec-0.4.x.md) (entering on the page), LOG-38 to LOG-42 in [`spec-0.5.x.md`](spec-0.5.x.md) (statistics on the page).
 
 **LOG-01 Interface (0.4/0.5):** Responsive interface shipped with the integration, English and German, light/dark; no separate accounts, no build on the user's side, no external assets. Prefer standard mechanisms; panel or card after a usability and feasibility test. Areas: overview, logbook, statistics, drivers, charging, data quality. An API of its own only as far as needed, as in SEC-05, with paginated revision-bound lists. Setup, unload and frontend lifecycle tested.
 
+> **As released:** A page of its own in the sidebar [F-33], built area by area since 0.2.1. Areas: overview, trips, charging, statistics, vehicle, entries, data quality.
+
 **LOG-02 Operating functions:** Create/rename/deactivate drivers (stable IDs); single and bulk assignment, undo, note, manual trip, split/merge, hide/restore, conflict preview. Voluntary filter for unassigned trips, no mandatory inbox; a default driver is only a guess; reminders optional and off. Details show evidence, model and revision changes, estimated values marked, missing values never shown as zero. SHOULD: local place names, saved filters. Usable on mobile, accessible input, charts with a data table.
+
+> **As released:** Not built: joining by hand [F-60], a default driver and reminders [F-59], the journeys of the app [F-67], saved filters. The logbook is the area "Trips" [F-68]; a conflict is shown after the attempt, with the present value [D-89].
 
 **LOG-03 Correction commands**
 
@@ -1180,11 +1354,26 @@ The model of ENE-14 is described per vehicle by the following coefficients (unit
 
 Unresolved cases require no mandatory action (GRD-02).
 
+> **As released:** Rules LOG-20 to LOG-27. A command carries the expected state of the field, not a revision [D-76]; an entry belongs to an interval of the odometer with times [D-75].
+>
+> | Case | Released |
+> |---|---|
+> | Split | The entry names who drove these kilometres, so all parts count as assigned |
+> | Merge | Up to 1 km without an entry is tolerated at each end and inside; different drivers give "several drivers", which counts as not assigned [F-66] |
+> | Vanished trip | `orphaned` and listed, unless a later entry has replaced it |
+> | Manual trip with later overlap | The recorded trip takes its place, the manual one is listed |
+
 ## 18 Statistics and comparisons (0.5)
+
+Detailed rules: STA-06 to STA-12 in [`spec-0.5.md`](spec-0.5.md), the page LOG-38 to LOG-42 in [`spec-0.5.x.md`](spec-0.5.x.md).
 
 **STA-01 Filters and periods:** Uniform filter (vehicle, period, driver state, distance class, temperature source, data quality). Periods free, day, ISO week, month, quarter, year, rolling, seasons; winter belongs to the year of January/February (winter 2027 = Dec 2026 – Feb 2027). IANA time zone, half-open intervals, DST and leap years correct. Trips with a proven time are assigned to the start period; no falsely exact split across midnight; uncertain transitions separate; the known total stays.
 
+> **As released:** Filters are vehicle, period and either the driver or the length of the trip [F-79, D-98]; the source of the temperature and the data quality stand beside the figures. A rolling period is a free one. Allocation to periods: see TRP-03.
+
 **STA-02 Metrics:** Known odometer distance incl. unexplained segments; single trips and combined sections separately (number of trips possibly unknown); driving energy and net windows strictly separate, standby/charging energy by system boundary; charging energy battery-side and grid-side separately; unassigned wallbox energy separate. Consumption = 100 · Σ qualified driving energy / Σ **the same** qualified distance; no averaging of trip ratios; missing energy never as 0. Coverage per metric (qualified/total known distance, unexplained distance, source gaps, model share, driver state); name an unknown total distance; coverage is not accuracy. Reference estimates not as measurements; overlapping windows not summed twice.
+
+> **As released:** Unassigned wallbox energy belongs to no vehicle and stands in the data quality. Source gaps show as unexplained distance and as the share with energy.
 
 **STA-03 Evidence classes and views**
 
@@ -1199,6 +1388,8 @@ Unresolved cases require no mandatory action (GRD-02).
 
 A/B are no C measurement; no mixed energy ratio as the default. Two separate views: observation-bound or measured (for net windows no pure driving energy) and model-based; the default view explains share and basis. Per metric show denominator, unknown total, imputation share and model version; do not average shared window errors as independent. Temperature, driver and route comparisons only on robust evidence or marked as model-dependent; no causal conclusions or rankings from biased labels. Driver statistics from confirmed assignments, unknown/assumed separate; the total statistics contain everything.
 
+> **As released:** The view close to the evidence is `used` (STA-08): the energy taken from the battery between two charges, divided by the model only at the ends of the period. Both views are cards of one page [F-86]. Per driver: distance, number of trips, driving energy and consumption, no ranking [F-80].
+
 **STA-04 Previous-year and long-term comparison (core function)**
 
 - Bars current/previous year side by side; dashed line for the respective period mean; same unit, scale, filter; tooltip and table with reference years, n, coverage, provenance, model version. No zero bars, no interpolation over missing buckets, no misleading future.
@@ -1206,7 +1397,11 @@ A/B are no C measurement; no mixed energy ratio as the default. Two separate vie
 - Average quantities over comparable periods; efficiency pooled = 100 · ΣE_ref / Σd_ref as a kilometre-weighted reference; optionally equally weighted annual values, median, range, labelled separately.
 - Example: 1,000/2,000/3,000 km with 250/440/630 kWh → mean 2,000 km, 440 kWh; pooled 22.0 kWh/100 km; equally weighted (25.0/22.0/21.0) ≈ 22.7 kWh/100 km.
 
+> **As released:** One dashed line per part, none for days [F-89, D-99]. Median, range and equally weighted yearly values are not shown, the single years are. Provenance and model version stand at the figure and once for the area.
+
 **STA-05 Comparability:** Partial periods/YTD against the same local time span (cut-off day, time; leap year: common calendar days); full against full periods. DST fold/gaps with a documented ambiguity rule; do not split unclear boundaries. No difference with a missing or incompatible basis or a zero denominator. Same model/system boundary and filter, otherwise block or mark as not comparable; recalculate all periods with a uniform model where possible. Suitability thresholds per metric from operation before the analysis release (incl. time/anchor quality, imputation, unknowns); leave out unsuitable periods with a reason. Distance comparison also without energy history. Accessible, data table, mobile.
+
+> **As released:** A running period ends in every year at the same date and time, a week at the same weekday and time; 29 February stays in the current side (STA-10.2). Reasons and limits: STA-09, PAR-108 to PAR-110. A difference counts as certain only if the ranges do not overlap and nothing rests on a charge that is only assumed absent (STA-10.8, F-82).
 
 ## 19 Driver assignment (optional)
 
@@ -1227,12 +1422,12 @@ A/B are no C measurement; no mixed energy ratio as the default. Two separate vie
 | 0.1 | Recorder (Part A) | **Before the first installation on R:** all place-P tests of T-ARC (except T-ARC-03), T-SRC (except T-SRC-08), T-CAP, T-WRT, T-COV, T-DBS, T-BAK, T-OPS (T-OPS-04 only if implemented), T-SEC, T-QAS-01, and T-SRC-03 on R (read-only). **At the first installation on R (QAS-06):** T-BAK-01 and the R parts of T-ARC-01, T-ARC-02, T-SRC-09, T-DBS-01, T-SEC-02, T-QAS-03 (installation). **During own operation:** T-QAS-02 |
 | General release of 0.1 (if needed) | Marketplace distribution | T-QAS-03 (update, reinstallation), T-SRC-08 |
 | 0.1.1 (optional) | History import from Home Assistant and the MyŠkoda trip list; schema 2 (chapter 13) | T-HIS-01 to T-HIS-06 |
-| 0.2 | Distance segments, trip and charging evidence, recalculation, abstention | T-TRP-01 to T-TRP-04, T-ANA-01, T-ANA-02, T-ANA-03; T-ARC-03 only if needed |
-| 0.3 | SoC reconstruction B0–B3 incl. balance across charging, wallbox assignment, learning vehicle model and charging diagnosis | T-ENE-01 to T-ENE-16; decision on R-09 before implementation |
-| 0.4 | Logbook, corrections, permissions, responsive operation | T-LOG-01 to T-LOG-04 and the affected SEC tests |
-| 0.5 | Statistics and comparisons | T-STA-01 to T-STA-04, T-ANA-03 |
+| 0.2 | Distance segments, trip and charging evidence, recalculation, abstention | T-TRP-01 to T-TRP-09, T-ANA-01 to T-ANA-04; T-ARC-03 was not needed; since 0.2.1 T-LOG-03 to T-LOG-11 |
+| 0.3 | SoC reconstruction B0–B3 incl. balance across charging, wallbox assignment, learning vehicle model and charging diagnosis | T-ENE-01, 02, 05 to 09, 12, 16 to 27, T-ANA-05 to T-ANA-08, T-LOG-12 to T-LOG-20, T-QAS-04; R-09 decided (D-51) |
+| 0.4 | Logbook, corrections, permissions, responsive operation | T-LOG-01, 02, 04, 21 to 29, T-SEC-03, T-SEC-05, T-DBS-05, T-ENE-28, T-ENE-29, T-ANA-09 |
+| 0.5 | Statistics and comparisons | T-STA-01 to T-STA-09, T-ANA-03, T-LOG-30 to T-LOG-32 |
 | optional | Driver assignment / Ollama | T-DRV-01, T-DRV-02 |
-| 1.0 | Core functions by business criteria; unattended own operation; tested restore and correction path; no AI requirement | T-GRD-01 |
+| 1.0 | Core functions by business criteria; unattended own operation; tested restore and correction path; no AI requirement | T-GRD-01; every open R part of the tests above |
 
 ## 21 Test catalogue
 
@@ -1292,6 +1487,8 @@ Results: the tests of place P of 0.1 and 0.1.x pass in CI on every commit; the d
 
 All in place P unless stated otherwise. The tests T-HIS-01 to T-HIS-06 belong to release 0.1.1; all test data is synthetic (GRD-06), and the MyŠkoda fixtures are generated files in the export format with invented addresses and coordinates.
 
+The implementation specifications restate the tests T-TRP, T-ANA, T-ENE, T-LOG and T-STA of this table for the released rules and add T-TRP-05 to T-TRP-09, T-ANA-04 to T-ANA-09, T-ENE-17 to T-ENE-29, T-LOG-05 to T-LOG-32, T-STA-05 to T-STA-09, T-SEC-03 (extended), T-SEC-05, T-DBS-05 and T-QAS-04; there the newest wording counts. T-ENE-03, 04, 11 and 15 belong to functions that were not built (validation in operation, activation, data sheet values); T-ENE-27 takes their place. T-ENE-10, 13 and 14 are replaced by T-ENE-23 to T-ENE-26. Which test has passed where stands in `support-matrix.md`.
+
 | ID | Covers | Check | Expectation |
 |---|---|---|---|
 | T-HIS-01 | HIS-01, HIS-02, HIS-05, CAP-06 | Live, history and snapshot observation with the same value and time; repeated import of the same period; import across a period with own recording; wall clock stepped back during the import | Imported states are linked by `matches_seq` and `own_coverage`, never written to `observation`; a repeated import adds no row; identity uses Home Assistant times only |
@@ -1340,7 +1537,7 @@ All in place P unless stated otherwise. The tests T-HIS-01 to T-HIS-06 belong to
 
 ### 22.1 Owner decisions
 
-F-01 to F-09 confirmed on 2026-12-11, F-10 to F-18 on 2026-12-12.
+F-01 to F-09 confirmed on 2026-12-11, F-10 to F-25 on 2026-12-12, F-26 to F-30 on 2026-12-13, F-31 on 2026-12-19, F-32 to F-47 on 2026-12-26, F-48 to F-74 on 2026-12-27, F-75 to F-89 on 2026-12-28. The alternatives that were offered stand in the implementation specifications.
 
 | ID | Question | Decision | Affects |
 |---|---|---|---|
@@ -1362,6 +1559,77 @@ F-01 to F-09 confirmed on 2026-12-11, F-10 to F-18 on 2026-12-12.
 | F-16 | Historical positions from the MyŠkoda export | Start and end coordinates are kept with a consent of their own ("location including historical data"); addresses are always discarded | HIS-03, HIS-07 |
 | F-17 | Import path for the MyŠkoda export | Upload in the UI with a preview and confirmation; no action with a file path | HIS-03, HIS-06 |
 | F-18 | Scope and trigger of the Home Assistant history import | All bound roles within their consents; once on request in the hub options, repeatable without duplicates | HIS-05 |
+| F-19 | Phase order: implement 0.2 before `pilot_observation` (PAR-22) has passed? | Implement in P now; re-check the parameters on R after `pilot_observation` and before the release (T-TRP-09); install only then | Roadmap, T-TRP-09 |
+| F-20 | Unit of a detected trip | Leg: a movement section between two parkings of at least `park_min`. Journeys as in the app are a view for the logbook (0.4); the comparison with the app is done at journey level | TRP-09, TRP-14, ANA-06 |
+| F-21 | May the times of a linked MyŠkoda trip narrow the boundaries of own movement sections? | Yes, only for an unambiguous link, marked with the basis `myskoda`; distances always from own odometer values | TRP-09, TRP-13 |
+| F-22 | Do imported trips and imported history count in the known distance and the sensors? | Yes, with the source on every segment: the known distance starts at the oldest evidence of the vehicle, own or imported; gaps between the sources appear as unexplained distance | TRP-13, ANA-06, ANA-07 |
+| F-23 | Which domain sensors in 0.2 (ANA-04: "per day/week/month/year/total where suitable") | Totals and the last trip, and in addition per day, week, month and year (against the recommendation to leave periods to 0.5) | ANA-06, ANA-07 |
+| F-24 | Release charging segments in 0.2 although only one session has been observed? | Yes, with the unobserved values marked "unverified" in the mappings, after a read-only check on R of the home sessions recorded until then (at least three, at least one with unplugging) | TRP-11, TRP-12, T-TRP-09 |
+| F-25 | Pilot reference for the validation (TRP-03) | The MyŠkoda export: the integration computes the comparison on R and shows rates in the diagnostics; the owner imports a fresh export after `pilot_observation` | TRP-14 |
+| F-26 | Release 0.2.0 with runs that read the whole history? | No: only once a run reads a bounded range (D-39, ANA-05 scope); measured with the real reporting policy `all` (T-TRP-08) | ANA-05, T-TRP-08 |
+| F-27 | Fewer than three home sessions with an unplugging by `pilot_observation`? | The check T-TRP-09 and the release wait until they are observed; charging is not released unchecked | F-24, T-TRP-09 |
+| F-28 | A section whose start interval crosses a period boundary | It counts in the period of its upper start bound and is marked: its distance also appears in `uncertain_distance` and `uncertain_sections` of that period | ANA-07 |
+| F-29 | A persistent odometer regression (instrument cluster replaced, another vehicle on the same entry) | A new chain of the same vehicle: the segment key contains the chain (D-38) | TRP-08, D-38 |
+| F-30 | A persistently failing evaluation | A repair issue `evaluation_failed` with the reason code, removed by the next published run | ANA-05 |
+| F-31 | An app time just outside the own boundary interval (pre-check of T-TRP-09: a start less than a minute after the departure report) | Allowed as a clock offset of up to `PAR-48 clock_offset`: narrowing and the boundary deviation of TRP-14 tolerate it; only beyond it a finding | TRP-13, TRP-14 |
+| F-32 | The Easee wallbox never reports `unavailable`; an outage looks like an unchanged state and a home charge could get `site = elsewhere` | Solved before the release of 0.2.0: an optional role `wallbox_online`; `elsewhere` needs a provably observed wallbox, otherwise `unknown`; an outage raises the wallbox repair issue | SRC-11, OPS-02, TRP-07, TRP-11, TRP-12 |
+| F-33 | Panel or card (LOG-01)? | A page of its own in the sidebar, built after the draft | LOG-06 |
+| F-34 | Who sees it? | Administrators only for now; other users with the permissions of 0.4 | LOG-04, LOG-06 |
+| F-35 | Languages | Code and base language English, localized to German; every text exists in both languages | LOG-07 |
+| F-36 | Style of the texts | Simple and compact: labels instead of sentences, without a second meaning | LOG-07 |
+| F-37 | Where does the battery capacity come from? | Entered per vehicle in its settings (usable capacity in kWh). Without it there are no energy values from the SoC; the first start after the update asks for it with a repair issue. **Consequence:** a new capacity changes all past energy values and makes a jump in Home Assistant's statistics; an ageing battery is not represented. | ENE-31 |
+| F-38 | Which energy sensors? | Driving energy, charging energy and consumption, each in total and per day, week, month and year like the distance (F-23); at the hub the wallbox energy without a vehicle. **Consequence:** 15 more sensors per vehicle, 20 with F-44. | ANA-09 |
+| F-39 | How is energy allocated to trips, and how is an uncertain value shown? | **Principle of the owner (2026-12-26):** the energy is distributed over the trips where that makes sense; a trip without a measurement of its own gets an interpolated value. Every value has its range and its method. Consumption per 100 km only from 5 km for a trip and 20 km for a period. If the display falls by less than 2 points over a whole run, or a charge cannot be separated, the trip shows an estimate from the trips around it, marked as such. **Consequence:** estimates never enter the balance or its sums; they stand beside them | ENE-27, ENE-30, ENE-32 |
+| F-40 | To what does the energy belong that the vehicle shows only after parking? | To the trip before it. Standby loss is counted separately only as far as the data prove it. **Consequence:** after plugging in at once the display is not yet settled; the value of that trip then rests on the reported charging power, and it is marked | ENE-23, ENE-27 |
+| F-41 | Trips from the MyŠkoda export and before gaps in the recording: charging in between cannot be excluded | A value is shown if the SoC did not rise in between, marked as an assumption. Otherwise only a lower bound. **Consequence:** all values from the MyŠkoda export are only assumed. | ENE-25 |
+| F-42 | How strict are the tests? | The rules of T-QAS-04: a test for every rule, cases at every limit, and a sample of injected faults before each release. They stand in `AGENTS.md` for all later stages. No target for line coverage | T-QAS-04 |
+| F-43 | Does a trip have a fixed share of energy besides the one per km? | **Yes, as agreed with the owner:** energy = a + b · distance, and a grows in the cold. The start value of a is 0.2 kWh plus 0.02 kWh per degree below 15 °C; it follows the vehicle's own trips month by month. A journey from the MyŠkoda export with stops counts as two starts. b always comes from the energy to be distributed. The temperature comes from the sensors chosen in the hub options. **Consequence:** short trips get more and long ones less than by distance alone, more so in winter; the sum of a run stays the same, a day can shift if midnight lies inside a run. | ENE-27.2, ENE-32, ENE-33 |
+| F-44 | Is the energy lost while parked shown separately? | **Yes, in 0.3.0:** as a value of its own with its range, in total and per day, week, month and year, climate control while parked included. The expected 2 W stay; the real value, also over the temperature, is learned in stage E. **Consequence:** the range is wide, and energy that climate control took while parked mostly counts to the trips until then. | ENE-34, ANA-09 |
+| F-45 | How is the uncertainty of a value written? | As words with both bounds: "between 40.1 and 43.2 kWh". | LOG-11 |
+| F-46 | How do values and estimates of a trip differ? | A value is "approx. 2.5 kWh", like the times on the page, because it is allocated and not measured (ENE-27.4). An estimate is "approx. 7.3 kWh estimated", never without that word, with the reason why there is no value in the opened row. In the overview the estimate stands beside the sum and is not added to it. **Consequence:** the estimates of the rows do not add up to that of the overview, because a trip with a change of the display that is too small shows an estimate, but counts in the sum with its allocated value (ENE-27.3) | LOG-11, LOG-12, LOG-13 |
+| F-47 | A chart of the energy or consumption per day? | Not in this stage. On many days the car drives too little for a consumption (less than 20 km), and energy belongs to several days at once. Charts for energy come with the statistics (stage J, 0.5.x). | LOG-12 |
+| F-48 | Does the user enter data sheet values (rated consumption, heat pump, charging power)? | **No.** The only entry stays the battery capacity. **Consequence:** in the first weeks general start values apply; the energy per start needs a winter. | ENE-35 |
+| F-49 | How is the consumption found? | **Principle of the owner (2026-12-27):** the energy between two charges is the sum of a(T) + b · distance over its trips; a(T) and b are found over many sections from the SoC. They are common to all trips, because values of its own for each trip cannot be determined. **Consequence:** the relation describes the usual consumption, not the reasons of a single trip. Driving time, speed and a share per km that depends on the temperature are examined again after a recorded winter | ENE-35, ENE-37 |
+| F-50 | Is the standby consumption learned, also over the temperature (announced with F-44)? | **No.** With a battery level in whole percent it cannot be seen for this vehicle. The expected 2 W and the standby consumption of 0.3.0 with its range stay. | ENE-34 (unchanged) |
+| F-51 | Which new sensors? | Two per vehicle: base consumption and charging efficiency. The energy per start is an attribute. | ANA-10 |
+| F-52 | How is a changed consumption reported? | As attributes of the sensor of the base consumption, and on the page with stage F. No repair issue: a change of tyres is not a fault. **Consequence:** until stage F only those see it who look at the sensor or use it in an automation; in rare cases a very cold season is reported as a change. | ENE-36, ANA-10 |
+| F-53 | Where does the model stand? | **In an area of its own, "Vehicle"**, between charging and data quality, without the filter for the period. | LOG-18 |
+| F-54 | How is the influence of temperature and distance shown? | **As a chart of the usual consumption over the temperature, one line each for trips of 5, 10 and 30 km**, with a table like the other chart. **Consequence:** it appears only after the vehicle has been driven in the cold, and shows only the effect of the start. A higher consumption per km in the cold or with air conditioning is not in the model (F-49); if there is one, long trips in the cold are shown too low. | LOG-18.7 |
+| F-55 | Where does a changed consumption appear? | **In the area "Vehicle", and for 60 days after its detection also at the top of the overview.** No notification and no repair issue (F-52). **Consequence:** a false report is just as visible. Simulated, they concern less than 1 % to about 4 % of the vehicles within two years, with strong shared influences such as weather up to 26 %; a loss of capacity looks the same. | LOG-18.6, LOG-19.3 |
+| F-56 | Does a trip show what is usual? | **In the opened row, beside its own energy, from 5 km on**, without a mark or a judgement: a single trip deviates by about 30 % for reasons the model does not know. **Consequence:** the energy of a trip is distributed with the same model, so trips look more usual than they were, short ones most of all. | LOG-19.1 |
+| F-57 | Who may enter and correct? | **Administrators only**, as for reading. This narrows F-34, which announced rights for other users with 0.4. **Consequence:** another person cannot assign their own trips. | SEC-07 |
+| F-58 | What is a driver? | **A name of its own, entered in the integration**, without a link to a Home Assistant person or user. **Consequence:** nobody is assigned automatically. The name appears only in the logbook, never in sensors or diagnostics. | LOG-21 |
+| F-59 | Default driver and reminders? | **Neither.** A trip without an entry stays "not assigned"; many trips can be assigned in one step. **Consequence:** such a step can only be undone as a whole, and no longer once one of its trips was changed. Suggestions are the optional stage K. | LOG-23 |
+| F-60 | Split and join trips? | **Split only.** The parts have distance and driver; the energy stays with the whole trip. **Consequence:** two recorded trips cannot be shown as one. | LOG-25 |
+| F-61 | What can a manual trip be? | **An explanation of unexplained distance**: part or all of it, with times. **Consequence:** the known distance never changes and nothing counts twice, but a trip outside the recorded odometer values cannot be entered. If the trip is recorded later after all, for example by an import, the recorded one replaces it. | LOG-26 |
+| F-62 | Do corrections change existing sensors and sums? | **No**, except energy after a receipt, a wallbox link or a tyre change. Splitting, hiding and manual trips change only the logbook. **Consequence:** the number of trips in the logbook can differ from the sensor. | LOG-20.5, ANA-11 |
+| F-63 | What does a tyre change do? | **Winter tyres get a consumption of their own** (section 1 of `spec-0.4.md`). **Consequence:** every change must be entered, otherwise the model mixes both, as today, and can report a changed consumption. The base consumption jumps on the day of the change. After the very first change it is unknown for one to two months, until enough trips on the new tyres exist; from the second year on both are known. Software update and workshop visit are only notes beside a detected change. | ENE-39 |
+| F-64 | What does the energy from a receipt do? | **It narrows the energy of a charge that was found**, like the wallbox. If it contradicts the SoC, it is shown but not used. **Consequence:** a charge that was not found cannot be entered, and for several stops inside one app journey the sum of all receipts is needed. | ENE-40 |
+| F-65 | From when do trips count as "not assigned"? | **From the earliest trip with a driver on.** Without an entry the sensors stay unknown. **Consequence:** whoever assigns one trip from years ago gets all later ones as open. | ANA-11 |
+| F-66 | What happens if a new evaluation merges trips of different drivers? | **The merged trip shows "several drivers" and counts as not assigned**; all entries are kept, and a split settles it. This happens only when an import adds or replaces evidence. | LOG-23.3 |
+| F-67 | Show several trips as one journey, as the app does? | **Not now.** F-20 planned this view for the logbook; own trips end at every parking of half an hour, and shorter pauses do not separate them. | – |
+| F-68 | Where does the logbook stand? | **In the area "Trips"**: one list, with driver and entries at the trips. **Consequence:** the list shows the entries, so its trips can be split or hidden and differ in number from the overview (F-62). | LOG-32 |
+| F-69 | Where do drivers and earlier entries stand? | **In a sixth area "Entries"**: what needs a look, the drivers, all entries with undo. Receipts and wallbox are entered at the charge, tyre changes and other events in the area "Vehicle". **Consequence:** the statistics of 0.5 will be the seventh area; on a phone the row of areas scrolls. An entry for several trips of which only some no longer exist stays listed; it can only be undone as a whole under "All entries". | LOG-36, LOG-37 |
+| F-70 | How is something entered? | **In the opened row, without a separate window.** A tap on a driver stores at once; everything with an input has "Save". After each entry "Undo" stands at the lower edge. **Consequence:** a wrong tap is stored, but undone with one more. While an input is open, the page does not refresh; leaving the area with "Back" or closing the page loses its text. | LOG-31, LOG-32 |
+| F-71 | How are many trips assigned? | **"Select" shows a box at every trip, and "All without driver" takes all such trips of the period**, at most 500 at once. Trips with one or several drivers are never taken by it, only by ticking them singly. **Consequence:** the step can only be undone as a whole, and no longer once one of its trips was changed (F-59). A long history takes one step per 500 trips and at least one per year, the longest period. | LOG-33 |
+| F-72 | When does a trip say "No driver"? | **Only while there is an active driver.** Whoever keeps no logbook sees no more than today. | LOG-32.2 |
+| F-73 | How visible are hidden trips? | **They are missing from the list; the day says "1 hidden · 12 km".** A switch shows them, marked, with "Show again". Sums keep them (LOG-27.3). | LOG-32.5 |
+| F-74 | Are wallbox sessions without a charge shown? | **Only on request**, by a switch in "Charging". With a second car at the wallbox they would otherwise fill the list. **Consequence:** with a second Škoda in the integration, a session linked to it is not listed for the first one; it has to be released there first. | LOG-35.4 |
+| F-75 | Which consumption is compared? | **The one with parking**: all energy taken from the battery per 100 km. It is observed, except at the ends of the period, and has the smaller range. The driving consumption of the overview stands beside it. **Consequence:** two consumptions with different numbers; the one with parking is higher, most of all if the car stands a lot. Both use the capacity entered today for all years, so an ageing battery looks like a higher consumption (F-37). | STA-08 |
+| F-76 | From when on is a consumption compared? | **From 80 % of the distance with energy on**, otherwise the reason is named. **Consequence:** periods with long journeys from the app export often have no comparison of the consumption, whole years as well. The distance is always compared if the recording covers the period. Own recording has the battery level before and after public charges and does not have this gap. | STA-09 |
+| F-77 | Which periods? | **Week, month, quarter, season, year, all years, and from–to.** Seasons are whole months; winter 2027 is December 2026 to February 2027. "The last twelve months" is a from–to. | STA-06 |
+| F-78 | How is a running period compared? | **With the same part of the earlier years**, up to the time of the last mileage the vehicle has reported: the same date and time, for a week the same weekday and time. **Consequence:** in a leap year the current side has one day more from March on. | STA-10 |
+| F-79 | Which filters? | **Driver and length of the trip** (below 10, 10 to 50, from 50 km), one at a time. Instead of filters for data quality and source of the temperature (STA-01), each figure says how much of it is imported, assumed or without energy. | STA-11 |
+| F-80 | What is shown per driver? | **Distance, number of trips, driving energy and driving consumption.** No ranking and no computed difference between drivers. **Consequence:** differences look smaller than they are (section 1 of `spec-0.5.md`). | STA-11 |
+| F-81 | New sensors? | **None.** Comparisons are shown on the page; sensors for distance, energy and consumption per period exist. | – |
+| F-82 | When is a difference called certain? | **Only if the two ranges do not overlap and no energy rests on the assumption that nothing was charged in between.** The difference itself is shown whenever both sides can be compared. **Consequence:** for the consumption this is rare (section 1 of `spec-0.5.md`), and never the case with the app export; for the distance it is usual. | STA-10.8 |
+| F-83 | Where do the statistics stand? | **In a seventh area "Statistics" between "Charging" and "Vehicle"**, with its own period. The overview stays as it is. **Consequence:** the row of areas scrolls on a phone, as announced with F-69. | LOG-38 |
+| F-84 | What is shown first? | **The current year with its months, compared with the same part of the last year.** A year evens out weather and holidays the most. **Consequence:** in the first days of January the page is nearly empty, and years with long journeys from the app export often have a comparison of the distance only (F-76). | LOG-38.3 |
+| F-85 | Which figures stand large at the top? | **Distance, consumption with parking, energy used, energy into the battery**, each with the difference to the last year and to the mean. All others stand below. **Consequence:** against years from the app export often only the distance has a comparison; a single public charge in it is enough to exclude the energy into the battery. With own recording on both sides all four have one. | LOG-39 |
+| F-86 | How are readings and modelled figures separated? | **As two cards one below the other**: "From readings" and "Distributed by the model", each with one sentence on what it rests on. **Consequence:** two consumptions on one page, "with parking" and "while driving", each in its own card. | LOG-41 |
+| F-87 | How is a difference shown that is not certain? | **With its value and the word "uncertain"**, in the same colour. No difference is coloured green or red: more distance is neither good nor bad. **Consequence:** most differences of the consumption say "uncertain". | LOG-39.3 |
+| F-88 | What does the chart show if one side cannot be compared? | **Only the bar of the period itself**, without the year before and without the mean; the table and the short text at the bar name the reason. **Consequence:** the chart has gaps although values are known. | LOG-40.4 |
+| F-89 | Is a mean of earlier years shown for single days? | **No**, only from months on; days are set against the same day of the last year. **Consequence:** the mean of a week or month stands in the tiles only. | LOG-40.5 |
 
 ### 22.2 Open questions
 
@@ -1385,11 +1653,11 @@ None at present.
 | D-12 | Context sources once at the hub instead of a fan-out per vehicle | No double wallbox energy with two vehicles; assignment is evaluation, not capture |
 | D-13 | Vendor-neutral wallbox roles through device class and unit | Works with any wallbox integration without vendor code |
 | D-14 | Easee profile only as a default for the roles; energy per session from the session energy, total counter as a check | Convenient setup without vendor logic in the core; a delayed total counter does not distort time boundaries |
-| D-15 | Small linear and quadratic programs per window; the solver is chosen before 0.3 (R-09) | Few variables per window; no dependency risk for Home Assistant |
+| D-15 | Small linear and quadratic programs per window; the solver is chosen before 0.3 (R-09) (replaced by D-51: closed form, no solver) | Few variables per window; no dependency risk for Home Assistant |
 | D-16 | Variance proportional to the expected energy | B1 is an exact special case of B3; seamless fallback |
-| D-17 | Interval-censored, robust loss function with regularization towards the B1 prior | Uses rounded SoC data without false precision; stable with little data |
-| D-18 | Learning in SoC percent instead of kWh | Independent of the capacity assumption; ageing visible as drift |
-| D-19 | Weighted batch re-estimation with a half-life instead of an online filter | Reproducible (ANA-03), versionable, easy to check |
+| D-17 | Interval-censored, robust loss function with regularization towards the B1 prior (replaced for the released model by ENE-35: least squares) | Uses rounded SoC data without false precision; stable with little data |
+| D-18 | Learning in SoC percent instead of kWh (replaced by D-62: kWh) | Independent of the capacity assumption; ageing visible as drift |
+| D-19 | Weighted batch re-estimation with a half-life instead of an online filter (replaced by D-61 and D-63: one model per month from a window of one year) | Reproducible (ANA-03), versionable, easy to check |
 | D-20 | Imported trips in tables of their own instead of as Home Assistant observations | Trip records are composite entries; the observation table stays reserved for Home Assistant messages |
 | D-21 | Test helpers from `pytest-homeassistant`, the package Home Assistant Core builds from `packages/pytest-homeassistant` of the Core repository and publishes with each release; pinned to exactly the Core version under test (QAS-07); never installed together with `pytest-homeassistant-custom-component`. Fallback if a release is missing or late: wait (normally it appears together with Core) and test on the previous pin meanwhile; if it stays missing, install it from the archive of the Core tag (`https://github.com/home-assistant/core/archive/refs/tags/<version>.tar.gz#subdirectory=packages/pytest-homeassistant`) with `homeassistant` pinned separately; only if Core stops providing it, generate the helpers from the Core tag with a repository script (revised in 3.1) | Same source, version and Apache-2.0 licence as Core; one release for every Core release including betas and patches since 2026.11.0b4, uploaded in the same publish job; no generator to maintain. `pytest-homeassistant-custom-component` still ended at 0.13.375 (Home Assistant 2026.10.4) on 2026-12-12. The fallback from the tag archive was verified with 2026.12.2 (23.1) |
 | D-22 | Compact schema: integer session key in observations, unit only in the binding, no vehicle capture time columns | Smaller rows and indexes for a data set that is never truncated (R-05); no source provides a capture time (verified on 2026.12.2); a column is added by migration when one does |
@@ -1403,6 +1671,75 @@ None at present.
 | D-30 | The binding epoch of a historical state is proven by the entity registry entry of the binding: only states not older than the entry's `created_at` are imported | The recorder follows registry renames of an entity ID, but a deleted and recreated entity may leave history of another entity under the same ID (alias only with a proven epoch, HIS-02) |
 | D-31 | A MyŠkoda row without a start odometer value is not imported and is counted as incomplete | The trip identity (vehicle, start time, start odometer) is not complete; deriving the value from end odometer and distance would be an interpretation |
 | D-32 | Release 0.1.1, not 0.2.0 | Chapter 20 planned the history import as 0.1.x; the schema change is recorded by `user_version`, not by the version number |
+| D-33 | The evaluation reads only through the writer: read jobs of at most `PAR-45 eval_page_rows` rows each (`Writer.query`). It computes in an executor job and publishes through one writer transaction. No second connection | D-25 and DBS-09 allow nothing but the writer to open the file; a reader in `journal_mode=DELETE` would block commits (ARC-01: short paginated reads) |
+| D-34 | Evaluation tables live in `observations.db` (schema 3); they are replaceable and may be dropped and rebuilt by a later migration | ARC-01: one primary database; no measured need for a second one (T-ARC-03 not needed) |
+| D-35 | The restore generation is a counter in `meta` (`generation`), raised by the migration to schema 3, by the documented offline deletion and by a rebuild request. A restore needs no detection | The evaluation tables are restored together with their inputs, so a restored file is consistent; sensors are always derived from the published tables at start |
+| D-36 | One run evaluates all vehicles and the wallbox together | Linking a wallbox session needs the charging segments of all vehicles (ENE-11) |
+| D-37 | Movement evidence is the mileage alone; departure evidence is a change of range or SoC before the first mileage change; charging and a connected cable are parking evidence. Lock, doors, windows, trunk, bonnet, lights, climate and tracker are not used in 0.2 | Section 1 of `spec-0.2.md`: the activity roles showed no signal around trips; the tracker has no real data yet; zone names are sensitive |
+| D-38 | A movement or unallocated segment is identified by (vehicle, unit, chain, odometer start value); a charging segment or wallbox session by its first evidence (sequence or import ID) | Odometer ranges of one chain are disjoint, so the key is stable across recalculations with unchanged evidence (T-ANA-03, later LOG-03); a persistent regression starts a new chain (F-29), imported MyŠkoda segments form the chain `myskoda` |
+| D-39 | Incremental runs recompute only the tail after the consolidation point; late inputs mark a range invalid, which a rebuild recomputes in bounded read jobs. Runs pause while an import runs | TRP-03: bounded recalculation windows; an import commits window by window and would otherwise discard every run |
+| D-40 | The vehicle charging state is interpreted by a versioned mapping like the wallbox status (D-23) | The enum may gain values with the Škoda integration (R-02); raw values stay unchanged |
+| D-41 | 0.2 links wallbox sessions to vehicle charging segments and uses the link for boundaries only; `W` and its assignment are 0.3 | TRP-04 needs the refinement now; ENE-11 is part of the energy release |
+| D-42 | The public charging stops of a MyŠkoda trip become one imported charging segment per trip, with stop count and SoC gain and the trip interval as open boundaries | The export carries only the count and the summed gain; single stops are unknown (HIS-03) |
+| D-43 | Logs, diagnostics and repair issues of the evaluation contain only counts, rates, states and reason codes; no times, distances, odometer or SoC values | SEC-01; diagnostics are attached to public issues (GRD-06) |
+| D-44 | Plain JavaScript modules and CSS in `custom_components/skoda_analytics/frontend/`, no framework, no bundler, no package manager | LOG-01: no build and no external assets; what is in the repository is what runs |
+| D-45 | The page uses only the documented properties of a custom panel (`hass`, `narrow`, `route`, `panel`), the theme's CSS variables with fallbacks, and the event `hass-toggle-menu`; no internal elements such as `ha-card` | Internal elements change with the monthly releases (R-10) |
+| D-46 | The interface is optional for the recorder: `frontend`, `http`, `panel_custom` and `websocket_api` are `after_dependencies`, which only order the set-up; the set-up checks that `frontend` and `http` are running; if one is missing or the registration fails, a warning is logged and recording continues | GRD-01: recording must not depend on the interface |
+| D-47 | A revision is an opaque string of a random token per runtime start, the published run and the time zone | Run numbers can repeat after a restore; the token makes a restart explicit (T-LOG-03) |
+| D-48 | Texts live in `strings.json` and `translations/` under `config_panel` | One source for all texts and the fallback of Home Assistant (section 1 of `spec-0.2.x.md`) |
+| D-49 | Lists are paged by whole days, not by rows | A day's distance and strip are complete on one page; no ties in the order |
+| D-50 | Live state from memory, content from the database | The page must explain a pause or a stopped writer, when the database cannot be read |
+| D-51 | R-09 is decided: closed-form arithmetic in pure Python; no solver, no `numpy` | The anchors of a vehicle form a chain in time, and the items between two neighbouring anchors only add up. On such a chain the ranges of ENE-13 follow exactly from one forward and one backward pass (ENE-26); two independent enumerations of random chains agree |
+| D-52 | The point value is the exact minimum of Σ u²/w under all bands and all item limits (ENE-27). The same method gives B3 of stage E: only the weights change | Each item has the value clip(w · k, lower limit, upper limit) with a common factor k that changes only where a band holds. Tried on thousands of random chains: no feasible exchange improves the result; B1 and B3 of ENE-14 are reproduced. The shortest path through the bands of draft 0.1 ignored the item limits and put impossible energy into parkings |
+| D-53 | Computation in SoC percentage points; kWh limits (PAR-55 to PAR-58, P · Δt, wallbox) are converted to points with the capacity | The displayed SoC is the measurement (D-18). Ranges depend on the capacity through these limits, so a new capacity recomputes everything |
+| D-54 | Energy values are not stored. They are a pure function of the published evaluation rows and the capacity, computed with each publication and at the start, and kept in memory | A later charge can change an earlier value, far beyond the scope of a bounded run. 3,000 trips with regular charges took about 0.1 s; the time grows with the square of the trips between two charges (1,500 without any charge: 4 s), hence the executor. No second publication, no stale rows |
+| D-55 | The additional evidence is stored in the existing JSON column `evidence` of `segment`, `charging_segment` and `wallbox_session`. The schema stays at 3 | A changed algorithm version already rebuilds everything (ANA-05), and going back to 0.2.x does the same. Stage E brings schema 4 with the parameter revisions |
+| D-56 | Energy conflicts are part of the computed result, not rows of `finding` | The CHECK of `finding.kind` would need a schema change; a conflict follows from the same rows |
+| D-57 | Only the ratio of a to b, the **start distance** in km, enters the allocation: the weight of a trip is distance + start distance | With fixed ends, minimizing Σ u²/w gives the same result for w and for any multiple of it (D-52). Tried on an export of real trips with hourly outdoor temperatures, in the order of time and with the SoC between the trips hidden: the error for trips under 5 km fell by about half, below 8 °C, on few trips, to about a sixth; the squared error over all trips fell by 1 to 7 % depending on the measure, which is not proven. The cold share of a was clearly proven (more than four standard errors). A share per km that depends on the temperature (a + b · d + c(T) · d, proposed by the owner) explains less than the cold share of a, is not distinguishable from 0 beside it and improves no allocation; the general level of a cold season is in b anyway, which comes from the energy to be distributed. A free fit without start values was worse on small data. The app joins legs with stops between them into one journey: counting such a journey as two starts lowered the squared error when distributing by about 4 %, clearly different from 0 over all data; on later data held back the direction was the same, but not proven by them alone |
+| D-58 | The API gets only values that the energy computation already has: the state of the energy, the energy of the last trip and the two wallbox sums of the installation | The page must be able to say why there is no energy; the sums exist only as a sensor so far |
+| D-59 | Energies, consumption and bounds always have one decimal place, shares and efficiency none | "52.0" next to "41.3" reads as equally exact; a second decimal place would suggest an accuracy that no value has |
+| D-60 | The range is always taken from the answer, never derived from flags or from the value | The bounds are exact (ENE-26.3) and not symmetrical |
+| D-61 | The model of a month is a pure function of the published rows, the capacity and the temperatures, like all energy (D-54). There are no stored parameter revisions and no schema 4 | It uses only sections that ended before the month, so every earlier state can be computed again. It changes only with a new month or changed data. A stored revision could contradict the rows it came from |
+| D-62 | Learning stays in kWh with the entered capacity | One capacity for the whole data set (F-37) makes both units equal up to a factor. The start values are energies, so a new capacity can slightly change states and reports |
+| D-63 | No down-weighting by age; the window PAR-88 and the begin of a detected change limit the basis | A window of a year always contains each season once, which the energy per start in the cold needs |
+| D-64 | The rounding belongs to a reading, not to a drop: neighbouring intervals share it with opposite sign | Only then does the sum of a section have the small error it really has. The covariance is tridiagonal; the fit stays in closed form and needs one pass per section |
+| D-65 | A change is looked for in the sums of the sections, not in single trips | The sums are independent of each other and the rounding nearly disappears in them. Tried: at the same rate of false reports much more is found, also a decrease |
+| D-66 | No running comparison of the distribution with one by distance (ENE-16) | A vehicle without an energy per start gets a ≈ 0 and g ≈ 0 from the fit, and the distribution is then one by distance. A switch between both changed back and forth in simulations and made estimates wrong. Any further term still needs the proof of ENE-16 before it is built |
+| D-67 | The range of a coefficient and of the size of a change is the value ± twice the uncertainty, written "probably between … and …". The API delivers it. If both bounds are written alike, there is no range | Unlike the ranges of energies, which are exact limits, it is statistical and holds in about 95 % of the cases. One standard error, as in the attributes of the sensor, would be left by the truth in about a third |
+| D-68 | A coefficient that is `uncertain` has no number on the page | The sensor has none either (ANA-10.1). The number would mostly be the start value |
+| D-69 | Curve, limits and minimum numbers come from the API; the page contains none of them, except how many months it draws (PAR-98) and the conversion of `cold` to 10 °C (LOG-18.4) | One place for the formula and the parameters; the page computes nothing (LOG-11) |
+| D-70 | The curve covers only temperatures at which the vehicle was driven, and has no range | Outside of them the straight line is an assumption. The uncertainty stands at the coefficients; three overlapping bands would hide the lines |
+| D-71 | Energies per start have two decimal places, and the increase in the cold is given per 10 °C | One decimal place would show most of them as 0.0 or 0.1 (exception to D-59); per °C even two would hide the range |
+| D-72 | A change is not marked in the chart over the months | The months follow a change only after it was detected and the basis began anew. A mark at its begin would stand before a step that comes months later |
+| D-73 | The log of the commands is the only stored truth. The state of the corrections is folded from it and kept in memory | A stored state could contradict the log. ANA-02 asks for versions with entry time; the log has them by itself |
+| D-74 | Corrections lie over the published rows when these are read or the energy is computed. The evaluation does not know them | The evaluation stays replaceable (D-34) and gives the same rows with and without corrections. An energy entry needs only the recomputation that a new capacity already uses (ENE-31.3) |
+| D-75 | An entry for a trip belongs to an interval of the odometer with its times, not to a row or a key as D-38 intended for LOG-03 | Section 1 of `spec-0.4.md`. Split and merge on recalculation need no special case: the entry stays on its kilometres |
+| D-76 | The expected state is the number of the last command on the same field of the same row, not the revision of the read API | The revision changes with every run, at least every PAR-47; every entry would then fail for no reason |
+| D-77 | Names of drivers are not in the log and have no history | A name is the only personal data here that can be renamed or deleted; one place is enough to do it (SEC-04) |
+| D-78 | The logbook is a new read command; `trips` and `charges` keep their answers | The page of 0.3.3 keeps working unchanged until stage H |
+| D-79 | The energy of a split trip is not distributed to its parts | A distribution would be an estimate beside a value (ENE-27). For statistics per driver, stage I decides |
+| D-80 | The answer to a repeated command contains only what is stored: its number and new IDs, not the state of the rows | The rows can have changed since, and their opaque names do not survive a restart. The page reads them again anyway |
+| D-81 | A receipt is always energy delivered by the station. "Battery" as a place of measurement (ENE-09) is not offered | Receipts show nothing else, and a value from the car's display uses the car's own capacity |
+| D-82 | Whether an entry belongs to a row is decided by distance first and by time where at most 1 km is in question | Distance alone gives the driver of a trip of 1 km to its neighbour as soon as a boundary moves; time alone fails with uncertain times |
+| D-83 | The page uses `logbook` instead of `trips` and `charge_entries` instead of `charges`; the two old commands are removed | Two answers for one list would have to be kept equal; nothing else uses them |
+| D-84 | Limits, possible times and places, and charges that can be linked come from the API | One place for the rules (as D-69). The page contains no limits of its own; it refuses what lies beyond those delivered, everything else the server decides |
+| D-85 | Only one input is open at a time, and while it is, the page does not refresh | Section 1 of `spec-0.4.x.md`. What has changed meanwhile the server notices at saving (LOG-24); so an input needs no rule for every change under it |
+| D-86 | The page has its own version as a constant; a test compares it with `manifest.json` | Only so can new files notice an old program (section 1 of `spec-0.4.x.md`) |
+| D-87 | The ID of a command is made with `crypto.getRandomValues` | Section 1 of `spec-0.4.x.md` |
+| D-88 | "Undo" has no time limit | A message that vanishes by itself cannot be reached by everybody (keyboard, screen reader) |
+| D-89 | A conflict is shown after the attempt, not before | A preview would need a request with every input and could be outdated the next moment |
+| D-90 | Everything is computed from the published run when it is asked for. Nothing is stored | One run is computed with one version of the evaluation and of the energy. No year is therefore computed by another model than the others (STA-05), and a correction or import acts on all years at once |
+| D-91 | The rows are read in one job of the writer thread; the sums are computed outside of it | Section 1 of `spec-0.5.md`: recording must not wait for statistics |
+| D-92 | Two commands: one period with all figures, and one figure for all parts of a period | The page draws one figure at a time. All figures of 31 days in eleven years would be a large answer |
+| D-93 | The range of a sum adds the worst cases; no error is averaged away | STA-03: neighbouring periods share a battery level, so their errors are not independent |
+| D-94 | Whether a difference is certain is decided by the ranges, not by a statistical test | The ranges hold always (ENE-26.3), except where a charge was only assumed absent (STA-10.8); a test would need an assumption about the errors |
+| D-95 | A parking is divided at the ends of a period as the standby energy is (ENE-34.2) | The energy taken from the battery is then exactly driving, unexplained and standby energy together. If it went to the trip before it, weeks of parking would count in the week of that trip |
+| D-96 | A period is compared as far as the odometer is known, not up to now | One rule for a running period, a sleeping vehicle and a source that has fallen silent |
+| D-97 | The API adds the dates of the period before and after, the drivers and the distance that cannot be assigned; nothing else of 0.5.0 changes | One place for the calendar, the names and the assignment (section 1 of `spec-0.5.x.md`) |
+| D-98 | One list selects either a driver or a length | STA-11.1 allows one filter at a time; so two cannot be chosen at all |
+| D-99 | The mean is a short dashed line at each bar, not one line through the chart | Section 1 of `spec-0.5.x.md` |
+| D-100 | The period has the colour of its kind (LOG-09: trips, charging), the year before the neutral grey of the page | The data colours are fixed and checked; the past stands back |
+| D-101 | A range from–to is entered in the input of LOG-31, but nothing is stored | It keeps typed dates and the focus |
 
 ## 23 Status and risks
 
@@ -1438,10 +1775,12 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 
 ### 23.2 Open work
 
-- Phase 0 is done: repository, CI, test helpers (D-21), private-data check (SEC-06) and a hub config flow that creates no database. The technical prototype (12, procedure) is done (23.1). Recorder 0.1 is implemented, released and installed on R; the evidence of chapter 21 and the state of the first installation are tracked in `docs/roadmap.md`. Release 0.1.1 implements chapter 13; its place-P tests T-HIS-01 to T-HIS-06 pass.
-- Own operation started after the first installation (F-13, QAS-06); the installation of 0.1.1 on R needs the owner's approval and a current backup (HIS-04, QAS-06).
-- To check for the recorder: SQLite and storage operation on the reference hardware, the backup on the reference installation, identity, warning paths including the blueprint.
-- To validate empirically for later releases: trip boundaries, capacity and quantization assumptions, energy anchors, charging anchors and efficiency assumptions, system boundary of the wallbox and the charging cases not observed in the prototype (23.1), wallbox assignment, initial values and activation of the energy model, comparison thresholds, optional AI. No accuracy statement without an independent reference.
+- `docs/roadmap.md` tracks the state of the releases, of the installation on R and of the open R parts of the tests.
+- Merging the numbered rules, schemas and test cases of the implementation specifications 0.2 to 0.5 into this document, or keeping them as parts of it (chapter 0).
+- Not observed yet: a DC charge in the own recording, a wallbox outage, a second vehicle.
+- To examine after a recorded winter: further coefficients of the consumption [F-49], energy of standing and of climate control while parked [F-50].
+- Optional: suggestions for drivers (chapter 19). They need confirmed entries, which exist only after 0.4 has been in use on R.
+- No accuracy statement without an independent reference.
 - **Preliminary analysis of a MyŠkoda trip export of the reference vehicle:** From the trips without charging: base consumption 17.7 kWh/100 km; start allowance 0.11 kWh plus 0.025 kWh per degree below 15 °C; auxiliary consumers about 0.23 kW; speed share and standby loss not detectable. Temperature was only approximated by long-term monthly means. In a month-by-month forward check, the model hit 75 % of the trip intervals compared with 69 % for distribution by distance and halved the systematic underestimation. For distribution in pseudo windows, B1 was better (88.7 % vs 85.1 % hits); by ENE-16, B3 would stay deactivated for this.
 
 ### 23.3 Risks
@@ -1456,7 +1795,7 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 | R-06 | Every update needs a restart of the production Home Assistant | F-12: approval each time; deployments only at milestones; first installation without a restart | Accepted |
 | R-07 | A full restore of Home Assistant is not rehearsed, because there is no second instance | T-BAK-01 checks the backup content and the database copy in P; the expert way (BAK-05) is documented | Accepted (1.3) |
 | R-08 | Accessing the live database over the network share can corrupt it | D-25, DBS-09 | Accepted rule |
-| R-09 | 0.3 needs small linear and quadratic programs; pure Python solvers are work of their own, `numpy` is pinned by Core but is not a guaranteed dependency, `scipy` is not available | Before 0.3: evaluate the closed-form interval arithmetic for ENE-13, a small pure-Python solver for the few variables per window, or `numpy` as a declared requirement within Core's constraint; decision as a developer decision with tests | Before 0.3 |
+| R-09 | Solving the balance without additional dependencies | Decided with 0.3: closed-form interval arithmetic in pure Python (D-51, D-52); no solver, no `numpy` | Closed |
 | R-10 | Monthly Home Assistant minor releases | D-26: support matrix per minor version, contract tests per minor version | Ongoing |
 | R-11 | No vehicle capture time: all times are Home Assistant times; the SoC may lag (ENE-22) | Accepted by GRD-04; intervals instead of points in Part B | Accepted |
 | R-12 | The recorder history of the reference installation covers only 14 days; data before the first installation is lost unless imported | HIS-03 (trip export) and HIS-05 (history import), both in 0.1.1; the retention can be raised by the owner before the import | Owner |
@@ -1489,15 +1828,14 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 | Commit | Successful database transaction under qualified storage assumptions |
 | Gap / coverage | Provable loss or uncertain end / period covered by sessions |
 | Primary database / projection | Authoritative SQLite file / replaceable evaluation result |
-| Sequence / restore generation / revision | Persisted order / identity of the restored data set (from 0.2) / result state |
+| Sequence / restore generation / revision | Persisted order / counter that makes older results invalid (ANA-05, D-35) / result state |
 | SoC / energy window | State of charge in percent / disjoint balance interval with anchors and system boundaries |
 | Charging segment / bracket anchor | Period of a (possibly derived) charging / SoC anchor immediately before or after a charging segment |
 | Data coverage | Share of qualified known data; not a measure of accuracy |
 | B0–B3, A–F | Reference levels (ENE-04), evidence classes (STA-03) |
 | Compatibility range / model point | Range of values of a trip compatible with all data / weighted distribution within that range (ENE-13/14) |
-| Vehicle profile / coefficient | Versioned vehicle-specific parameters of the energy model with a prior from the data sheet (ENE-19) |
+| Coefficient | Value of the energy model that is learned per vehicle, with a fixed start value (ENE-35) |
 | Lag | Delay with which the SoC shows the trip consumption after parking (ENE-22) |
-| Half-life / epoch | Time after which a learning window counts only half / period with its own coefficient set, e.g. winter tyres (ENE-20) |
 | Single-trip, standby, pseudo window | Window with exactly one trip / only standby / test window formed from single-trip windows with hidden intermediate anchors (ENE-15/16) |
 
 ## 25 References
@@ -1513,6 +1851,14 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 - **AI:** [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs).
 
 ## 26 Change history
+
+**3.4 (2026-12-28)** – The releases 0.2 to 0.5 taken over; no released function changes.
+
+- Chapter 0: notes "As released", order of validity between the documents.
+- Chapters 2, 7, 9, 10, 12 and 14 to 18: notes "As released" with what the released functions do differently, from the lists of differences of the implementation specifications, and where the detailed rules stand.
+- Chapter 11.1: parameters PAR-30 to PAR-114 and PAR-116. Chapter 12: T-QAS-04.
+- Chapters 20 and 21.2: tests of the releases. Chapter 22: owner decisions F-19 to F-89, developer decisions D-33 to D-101; D-15 and D-17 to D-19 replaced; no open question.
+- Chapter 23: open work; R-09 closed. Chapter 24: restore generation; half-life removed.
 
 **3.3, maintenance (2026-12-13)** – Editorial corrections after an independent review; no requirement of a released function changes.
 

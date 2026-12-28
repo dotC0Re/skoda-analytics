@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 1.0 (approved by the owner on 2026-12-27; reviewed twice by an independent reviewer, section 10) |
+| **Version** | 1.0 (approved by the owner on 2026-12-27; reviewed twice by an independent reviewer, section 10); decisions and parameters taken over into `specification.md` 3.4, whose chapter 11 counts for the parameters |
 | **Date** | 2026-12-27 |
 | **Refines** | Stage F of `roadmap.md`: ENE-21 (display), LOG-01 for the vehicle model, F-52, the model part of T-LOG-04 of `specification.md` 3.3 |
 | **Release** | 0.3.3: the learned model on the page; no schema change, no new evaluation, algorithm version and energy version unchanged |

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 1.0 (document version) |
+| **Version** | 1.0 (document version); decisions and parameters taken over into `specification.md` 3.4, whose chapter 11 counts for the parameters |
 | **Date** | 2026-12-12 |
 | **Refines** | Chapter 15 (TRP-01 to TRP-05), ANA-01 to ANA-04 of chapter 14, STA-01 as far as the period sensors need it, and T-TRP-01 to T-TRP-04 and T-ANA-01 to T-ANA-03 of `specification.md` 3.3 |
 | **Release** | 0.2.0: first evaluation; second schema change (schema 3) |

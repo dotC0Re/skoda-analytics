@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 1.0 (approved by the owner on 2026-12-27; reviewed twice by an independent reviewer, section 10) |
+| **Version** | 1.0 (approved by the owner on 2026-12-27; reviewed twice by an independent reviewer, section 10); decisions and parameters taken over into `specification.md` 3.4, whose chapter 11 counts for the parameters |
 | **Date** | 2026-12-27 |
 | **Refines** | Stage G of `roadmap.md`: LOG-02, LOG-03, SEC-05 (write part), ENE-09 class F, ENE-11 (manual link), ENE-20 (event markers), ANA-04 for the logbook, T-LOG-01, T-LOG-02 of `specification.md` 3.3 |
 | **Release** | 0.4.0: schema 4, write API, two kinds of sensors. The page stays as it is; the logbook on the page is stage H |

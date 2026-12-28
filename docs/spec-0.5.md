@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 1.0 (approved by the owner on 2026-12-28 with F-75 to F-82 as recommended; reviewed twice by an independent reviewer, section 10) |
+| **Version** | 1.0 (approved by the owner on 2026-12-28 with F-75 to F-82 as recommended; reviewed twice by an independent reviewer, section 10); decisions and parameters taken over into `specification.md` 3.4, whose chapter 11 counts for the parameters |
 | **Date** | 2026-12-28 |
 | **Refines** | Stage I of `roadmap.md`: STA-01 to STA-05, the statistics per driver left open by D-79, T-STA-01 to T-STA-03 and T-ANA-03 of `specification.md` 3.3 |
 | **Release** | 0.5.0: two read commands. No new schema, no new sensors, no change of the page; the views are stage J |

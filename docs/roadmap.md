@@ -1,6 +1,6 @@
 # Roadmap
 
-`docs/specification.md` (version 3.3) is authoritative. This file only tracks
+`docs/specification.md` (version 3.4) is authoritative. This file only tracks
 where the project stands and what comes next; it repeats no requirements.
 
 ## Phases
@@ -20,7 +20,7 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Stage G of the plan below built in place P along [`spec-0.4.md`](spec-0.4.md), approved on 2026-12-27 (F-57 to F-67); 0.4.0 released on 2026-12-27; open: update and T-LOG-25 on R. Stage H built along [`spec-0.4.x.md`](spec-0.4.x.md), approved on 2026-12-27 (F-68 to F-74); 0.4.1 and 0.4.2 (texts) released on the same day, 0.4.3 (correction) on 2026-12-28; open: T-LOG-04 (write part) on R |
 | 0.5 | Statistics (chapter 18), then its frontend | Stage I built in place P along [`spec-0.5.md`](spec-0.5.md), approved on 2026-12-28 (F-75 to F-82); 0.5.0 released on 2026-12-28; open: update and T-STA-08 on R. Stage J built in place P along [`spec-0.5.x.md`](spec-0.5.x.md); 0.5.1 released on 2026-12-28, corrections after first use as 0.5.2 on the same day. Corrections after a full code review (0.5.3) and a restructuring (0.5.4) released together as 0.5.4, the second part of the restructuring as 0.5.5, both on 2026-12-28; open: update and T-STA-09 on R |
 | Optional | Driver assignment (chapter 19), then its frontend | Optional |
-| 1.0 | Business criteria, unattended own operation (T-GRD-01) | Later |
+| 1.0 | Business criteria, unattended own operation (T-GRD-01) | Stage L of the plan below, in preparation: restore and corrections checked on a copy of a backup, specification 3.4; open: own operation with 0.5.5 and the R parts of the tests |
 
 ## Next step: trips and charging 0.2
 
@@ -446,6 +446,29 @@ What the reviews of 0.5.2 had left open of the structure; no change of values:
 - An independent review found no difference in values and none of weight on the
   page: 865 balances and a scripted story of the page gave the same as 0.5.4.
 
+### K Driver assignment (optional)
+
+Not started. DRV-02 allows only entries of the owner as training data and asks
+for a validation separated in time. Such entries exist only after the logbook
+has been in use on R for some time; a study before that could only examine
+invented patterns.
+
+### L Release 1.0
+
+What T-GRD-01 asks for, and where it stands on 2026-12-28:
+
+| Part | State |
+|---|---|
+| Restore of the database copy | Passed in place P on a copy of a regular backup with 0.5.5: the data set of 0.3.3 is recognized and migrated to schema 4, all bindings and observations are kept, a new session begins. The copy taken afterwards, put back after the loss of the file, starts without a repair issue, and `integrity_check` and `foreign_key_check` pass |
+| Correction path | Passed on the same copy through the write API: drivers, assignment of all trips, change, undo, hide, note and marker. After the restore and after a rebuild every trip has its driver, the log is unchanged and the statistics are the same |
+| Update | From 0.3.3 to 0.5.5 with synthetic data and on the copy; on R planned for 2026-12-29 |
+| Missing driver, AI or cloud does not stop capture | Outages of the source are covered by T-OPS and seen in own operation; no driver and no AI is needed anywhere |
+| No personal data in the repository | Checked before every commit and in CI (T-SEC-04) |
+| Unattended own operation with representative use | Open: runs since 2026-12-12, with the current functions only after the update. Open R parts: T-LOG-04, T-LOG-25, T-STA-08, T-STA-09 |
+| Specification merged | Version 3.4 contains decisions, parameters and all differences. The numbered rules, schemas and test cases still stand in `spec-0.*.md`; whether they move as well is the owner's decision |
+
+The harness of the check on the copy stays outside the repository (real data).
+
 ## First installation on R
 
 Release 0.1.0 was installed on R on 2026-12-12 through the built-in
@@ -621,7 +644,7 @@ repository.
 | Topic | Deviation | Reason |
 |---|---|---|
 | Phase order | 0.1.x (history import) starts during own operation, before `pilot_observation` has passed | Owner decision of 2026-12-12: history that Home Assistant purges cannot be recovered later; own operation is not affected because recording runs independently of any import (HIS-01) |
-| Phase order of the interface (LOG-01, SEC-05) | The interface no longer comes as a whole in 0.4/0.5: each function area gets its frontend stage right after its backend stage, starting with the trips and charging views after 0.2.0; the read API and its authorization (SEC-05) therefore come with stage B | Owner request of 2026-12-20: results become visible and usable as soon as they exist, and the frontend follows a released, checked backend. The next specification version adopts the stages |
+| Phase order of the interface (LOG-01, SEC-05) | The interface no longer comes as a whole in 0.4/0.5: each function area gets its frontend stage right after its backend stage, starting with the trips and charging views after 0.2.0; the read API and its authorization (SEC-05) therefore come with stage B | Owner request of 2026-12-20: results become visible and usable as soon as they exist, and the frontend follows a released, checked backend. Adopted with version 3.4 (notes "As released") |
 | Manifest (ARC-05) | `after_dependencies` lists `file_upload` and `recorder` besides `skoda` | The history import of 0.1.1 reads the Home Assistant recorder and the MyŠkoda import receives its file through `file_upload`; both must be set up first when they are used. Neither is a hard dependency, so recording starts without them |
 | Short trips with a charge at once (ENE-23.5, T-ENE-02) | If a charge starts right after a trip and power is lost on the way to the battery, the energy of the trip is off by the lost power times the time to the first settled SoC. The 8 % of T-ENE-02 hold with 5 % loss if that SoC comes about 8 minutes after the start; at 12 minutes a trip of 5 km is about 10 % off | The vehicle reports no power at the battery. The trips concerned carry `start_unsettled`; sums over longer distances are hardly affected |
 | Unplugging (TRP-12, ANA-05) | `disconnected_at` is kept only up to PAR-37 `consolidate_after` (24 h) after the end of the session, otherwise it is unknown | A later one is known only after the session is settled: a rebuild would give another row than the runs before. No view, sensor or balance uses the field yet |

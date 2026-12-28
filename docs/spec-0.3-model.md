@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 1.0 (draft 0.3 reviewed twice by an independent reviewer, section 9; since 0.2 the relation is fitted over whole sections between charges, as asked by the owner) |
+| **Version** | 1.0 (draft 0.3 reviewed twice by an independent reviewer, section 9; since 0.2 the relation is fitted over whole sections between charges, as asked by the owner); decisions and parameters taken over into `specification.md` 3.4, whose chapter 11 counts for the parameters |
 | **Date** | 2026-12-27 |
 | **Refines** | Stage E of `roadmap.md`: ENE-15, ENE-17, ENE-19 to ENE-21, ANA-04 for the coefficients, and T-ENE-10, T-ENE-13, T-ENE-14 of `specification.md` 3.3 |
 | **Release** | 0.3.2: no schema change, no new evaluation, algorithm version unchanged, energy version 3 |

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 1.1 (document version; 1.0 revised after two rounds of an independent review on 2026-12-26) |
+| **Version** | 1.1 (document version; 1.0 revised after two rounds of an independent review on 2026-12-26); decisions and parameters taken over into `specification.md` 3.4, whose chapter 11 counts for the parameters |
 | **Date** | 2026-12-26 |
 | **Refines** | LOG-01 (areas overview, trips, charging, data quality), SEC-05 (read part), T-LOG-03 and the read part of T-LOG-04 of `specification.md` 3.3 |
 | **Release** | 0.2.1: first interface; no schema change |
