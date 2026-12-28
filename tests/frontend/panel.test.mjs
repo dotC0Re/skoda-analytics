@@ -468,12 +468,16 @@ test("two vehicles", async () => {
   assert.equal(page.sent().at(-1).vehicle, "car-a");
 });
 
-test("results are read out, the same one again too", async () => {
-  // LOG-31.15
+test("results are read out, the same one again too", async (t) => {
+  // LOG-31.15; the page's delay ends on demand, however slow the computer is
+  const waiting = [];
+  const timer = globalThis.setTimeout;
+  t.after(() => (globalThis.setTimeout = timer));
+  globalThis.setTimeout = (done, ms) => (ms === 100 ? waiting.push(done) : timer(done, ms));
   const page = await open("trips");
   const voice = page.all("voice")[0];
-  const read = async () => {
-    await new Promise((done) => setTimeout(done, 120));
+  const read = () => {
+    for (const done of waiting.splice(0)) done();
     return plain(voice.text);
   };
   assert.equal(voice.attributes.role, "status");
@@ -481,10 +485,10 @@ test("results are read out, the same one again too", async () => {
   for (const next of [trip, await openTrip(page, -3)]) {
     await page.tap(`driver-${next.key}-${driver(page)}`);
     assert.equal(voice.text, ""); // emptied, so that it changes in any case
-    assert.equal(await read(), "Saved · Driver: Anna <b>B.</b> & Co");
+    assert.equal(read(), "Saved · Driver: Anna <b>B.</b> & Co");
   }
   await page.tap("close");
-  assert.equal(await read(), "");
+  assert.equal(read(), "");
 });
 
 test("a trip that changed under an input", async () => {
