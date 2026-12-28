@@ -29,12 +29,13 @@ export function createFormat(locale, timeZone) {
     return cache.get(key);
   };
   const at = (us) => new Date(us / 1000);
+  const cycle = clock ? { hourCycle: clock } : {};
+  const { hour12 } = dates({ hour: "numeric", ...cycle }).resolvedOptions();
+  // "7:05 AM" and "07:05"; a time is never split at the end of a line.
   const time = (us) =>
-    dates({
-      hour: "2-digit",
-      minute: "2-digit",
-      ...(clock ? { hourCycle: clock } : {}),
-    }).format(at(us));
+    dates({ hour: hour12 ? "numeric" : "2-digit", minute: "2-digit", ...cycle })
+      .format(at(us))
+      .replace(/\s/g, "\u00a0");
   const iso = (us) => {
     const parts = Object.fromEntries(
       new Intl.DateTimeFormat("en", {
@@ -123,6 +124,10 @@ export function createFormat(locale, timeZone) {
           ).format(at(start)),
   };
 }
+
+/** The calendar date before another one, also where a day has 23 or 25 hours. */
+export const dayBefore = (date) =>
+  new Date(Date.parse(`${date}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
 /** The number of the ISO week of a date: that of its Thursday in its year. */
 function isoWeek(date) {

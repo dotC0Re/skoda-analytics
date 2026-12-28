@@ -40,6 +40,7 @@ const REFUSALS = ["name_taken", "driver_inactive", "not_allowed", "outside", "ov
 const WAITING = ["paused", "no_writer", "not_loaded", "timeout"];
 const SMALL = 720;
 const ATTEMPTS = 3;
+const TEXTS_AGAIN = 5000; // ms
 
 class SkodaAnalyticsPanel extends HTMLElement {
   #hass = null;
@@ -72,6 +73,7 @@ class SkodaAnalyticsPanel extends HTMLElement {
   #ask = { ...ASK };
   #energy = "ready"; // the last known state: which figures exist
   #form = null;
+  #choosing = false; // a list is open
   #missed = false; // a loading left out while an input is open
   #infoDue = false; // `info` is to be read with the next loading
   #extra = 0; // further pages asked for
@@ -99,6 +101,10 @@ class SkodaAnalyticsPanel extends HTMLElement {
     const style = document.createElement("style");
     style.textContent = STYLE;
     this.attachShadow({ mode: "open" }).append(style, this.#root);
+    // before the handlers of the lists, which draw
+    for (const type of ["pointerdown", "keydown", "change", "focusout"]) {
+      this.#page.addEventListener(type, (event) => this.#onList(event), true);
+    }
   }
 
   // -- properties set by Home Assistant ------------------------------------
@@ -724,8 +730,17 @@ class SkodaAnalyticsPanel extends HTMLElement {
       { ...hass.locale, language: hass.locale?.language || hass.language },
       hass.config?.time_zone,
     );
-    await hass.loadBackendTranslation("issues", DOMAIN);
-    const localize = await hass.loadBackendTranslation("config_panel", DOMAIN);
+    let localize;
+    try {
+      await hass.loadBackendTranslation("issues", DOMAIN);
+      localize = await hass.loadBackendTranslation("config_panel", DOMAIN);
+    } catch {
+      // The connection was lost: without texts there would be no page at all.
+      setTimeout(() => {
+        if (profile === this.#profile) this.#loadTexts();
+      }, TEXTS_AGAIN);
+      return;
+    }
     if (profile !== this.#profile) return;
     this.#texts = localize;
     this.#render();
@@ -868,7 +883,17 @@ class SkodaAnalyticsPanel extends HTMLElement {
   }
 
   #render() {
+    // An open list would close; leaving it or choosing draws.
+    if (this.#choosing && this.shadowRoot.activeElement?.matches("select")) return;
     if (!this.#form) this.#draw(); // closing it draws in any case
+  }
+
+  /** Whether a list of the page may be open: no event tells when it closes. */
+  #onList(event) {
+    if (!event.target.matches?.("select")) return;
+    const opens = event.type === "pointerdown" || event.type === "keydown";
+    this.#choosing = opens && !["Escape", "Tab"].includes(event.key);
+    if (event.type === "focusout") this.#render();
   }
 
   #draw() {

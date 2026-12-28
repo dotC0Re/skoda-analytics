@@ -1,13 +1,13 @@
 // Pieces that several areas share: times, expandable rows, buttons that store.
 
-import { boundTime } from "./format.js";
+import { boundTime, dayBefore } from "./format.js";
 import { h, note } from "./dom.js";
 
 /** Today, yesterday or the date. */
 export function dayName(c, date, options) {
   const now = c.now();
   if (date === c.f.iso(now)) return c.t("day.today");
-  if (date === c.f.iso(now - 86_400_000_000)) return c.t("day.yesterday");
+  if (date === dayBefore(c.f.iso(now))) return c.t("day.yesterday");
   return c.f.day(date, options);
 }
 

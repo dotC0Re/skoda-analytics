@@ -7,7 +7,7 @@ export const CSS = `
 --grid:var(--divider-color,#e0e0e0);--trip:#257de0;--charge:#00a383;--other:#8a8a8a;--good:#0a8a1c;--warn:#fbb315;--bad:#c62828;
 --wash:color-mix(in srgb,var(--trip) 10%,transparent);
 background:var(--page);color:var(--ink);font:15px/1.45 var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,sans-serif)}
-:host([dark]){--trip:#338ced;--charge:#00a888;--other:#9a9a9a;--good:#22a83a;--bad:#ef5350}
+:host([dark]){color-scheme:dark;--trip:#338ced;--charge:#00a888;--other:#9a9a9a;--good:#22a83a;--bad:#ef5350}
 *{box-sizing:border-box}
 button,select,input,textarea{font:inherit;color:inherit;background:none;border:0}
 button,select{cursor:pointer}button[aria-disabled=true]{cursor:default}
@@ -111,7 +111,6 @@ dt{color:var(--ink2)}dd{margin:0}
 .form{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);padding:12px;border:1px solid var(--trip);border-radius:8px}
 .field{display:grid;gap:4px;min-width:0}.value{display:flex;align-items:center;gap:8px;min-width:0}
 .field input,.field textarea,.field select{flex:1;min-width:0;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--ink2);border-radius:8px;background:var(--card);font-size:16px;color-scheme:light}
-:host([dark]) .field :is(input,textarea,select){color-scheme:dark}
 .field textarea{resize:vertical;min-height:88px}.field :is(input,textarea):read-only{border-style:dashed}
 .field [aria-invalid=true]{border-color:var(--bad);border-width:2px}
 .problem{margin:0;font-weight:600}.problem:empty,.form .sub:empty{display:none}.problem:not(:empty)::before{content:"! "}

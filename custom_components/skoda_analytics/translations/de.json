@@ -43,7 +43,8 @@
     },
     "error": {
       "unsuitable": "Diese Entität passt hier nicht.",
-      "required": "Wähle den Energiezähler aus."
+      "required": "Wähle den Energiezähler aus.",
+      "used_twice": "Diese Entität ist oben schon gewählt."
     },
     "abort": {
       "single_instance_allowed": "Bereits eingerichtet."
@@ -93,7 +94,7 @@
       },
       "import_history_preview": {
         "title": "Import starten?",
-        "description": "Von {start} bis {end}\nFahrzeugwerte: {vehicle}\nTemperatur und Wallbox: {context}\nÜbersprungen: {skipped}\n\nDie Aufzeichnung läuft weiter."
+        "description": "Von {start} bis {end}\nFahrzeugwerte: {vehicle}\nTemperatur und Wallbox: {context}\nÜbersprungen: {skipped} (fehlt: {not_in_registry}, andere Einheit: {unit_mismatch}, neuer: {newer_than_period})\n\nDie Aufzeichnung läuft weiter."
       },
       "rebuild_evaluation": {
         "title": "Alles neu berechnen",
@@ -103,7 +104,8 @@
     "error": {
       "unsuitable": "Diese Entität passt hier nicht.",
       "required": "Wähle den Energiezähler aus.",
-      "invalid_period": "Der Beginn muss vor dem Ende liegen, das Ende nicht in der Zukunft."
+      "invalid_period": "Der Beginn muss vor dem Ende liegen, das Ende nicht in der Zukunft.",
+      "used_twice": "Diese Entität ist oben schon gewählt."
     },
     "progress": {
       "import_history": "Import läuft. Das kann einige Minuten dauern."
@@ -1702,9 +1704,29 @@
     }
   },
   "issues": {
+    "writer_error_missing": {
+      "title": "Aufzeichnung gestoppt",
+      "description": "Die Datenbank fehlt. Stelle sie aus einem Backup wieder her. Oder entferne die Integration und richte sie neu ein, um neu zu beginnen.\n\nBis dahin wird nichts aufgezeichnet. Deine Daten werden nie automatisch überschrieben."
+    },
+    "writer_error_replaced": {
+      "title": "Aufzeichnung gestoppt",
+      "description": "Die Datenbank gehört nicht zu dieser Installation. Stelle die richtige aus einem Backup wieder her. Oder entferne die Integration und richte sie neu ein.\n\nBis dahin wird nichts aufgezeichnet. Deine Daten werden nie automatisch überschrieben."
+    },
+    "writer_error_version": {
+      "title": "Aufzeichnung gestoppt",
+      "description": "Die Datenbank braucht eine neuere Version von Škoda Analytics oder Home Assistant. Installiere das Update oder stelle ein Backup wieder her.\n\nBis dahin wird nichts aufgezeichnet. Deine Daten werden nie automatisch überschrieben."
+    },
+    "writer_error_unreadable": {
+      "title": "Aufzeichnung gestoppt",
+      "description": "Die Datenbank ist nicht lesbar. Prüfe Datenträger und Zugriffsrechte und starte Home Assistant neu.\n\nBis dahin wird nichts aufgezeichnet. Deine Daten werden nie automatisch überschrieben."
+    },
+    "writer_error_stopped": {
+      "title": "Aufzeichnung gestoppt",
+      "description": "Das Speichern reagiert nicht mehr. Starte Home Assistant neu.\n\nBis dahin wird nichts aufgezeichnet. Deine Daten werden nie automatisch überschrieben."
+    },
     "writer_error": {
       "title": "Aufzeichnung gestoppt",
-      "description": "Zurzeit wird nichts aufgezeichnet ({reason}). Deine Daten werden nie automatisch überschrieben.\n\nPrüfe die Diagnose. Fehlt die Datenbank oder ist sie beschädigt, stelle sie aus einem Backup wieder her oder beginne neu."
+      "description": "Die Datenbank ist beschädigt. Stelle sie aus einem Backup wieder her. Oder entferne die Integration und richte sie neu ein, um neu zu beginnen.\n\nBis dahin wird nichts aufgezeichnet. Deine Daten werden nie automatisch überschrieben."
     },
     "write_stall": {
       "title": "Aufzeichnung stockt",
@@ -2184,6 +2206,7 @@
       "other_vehicle": "Anderes Fahrzeug",
       "automatic": "Automatisch",
       "sessions": "Wallbox-Ladungen ohne Zuordnung",
+      "show_sessions": "Wallbox-Ladungen ohne Zuordnung zeigen",
       "look": "Bitte prüfen",
       "no_trip": "Keine passende Fahrt",
       "no_charge": "Keine passende Ladung",

@@ -99,8 +99,28 @@ function entries(c, charge) {
           h("span", { class: "l" }, c.t("entry.wallbox_session")),
           linked,
         )
-      : null,
+      : unlinked(c, charge),
   ];
+}
+
+/** To the sessions of which one may belong to this charge (TRP-12). */
+function unlinked(c, charge) {
+  const maybe = !charge.session && charge.energy?.flags?.includes("wallbox_candidate");
+  if (!maybe || c.filter.sessions) return null;
+  return h(
+    "div",
+    { class: "acts" },
+    h(
+      "button",
+      {
+        class: "act",
+        type: "button",
+        "data-id": `sessions-${charge.key}`,
+        onclick: () => c.setFilter({ sessions: true }),
+      },
+      c.t("entry.show_sessions"),
+    ),
+  );
 }
 
 function sessionText(c, session, date) {

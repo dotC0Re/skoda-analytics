@@ -838,6 +838,72 @@ test("the switch for sessions without a charge", async () => {
   assert.equal(page.find("filter-sessions").attributes["aria-checked"], "true");
 });
 
+test("from a charge to the sessions that may belong to it", async () => {
+  // LOG-35.4, TRP-12
+  const page = await open("charges");
+  const charge = page.backend.store.chargeEntries().charges
+    .find((r) => !r.session && r.state !== "open" && page.find(r.key));
+  const energy = page.backend.energy;
+  page.backend.energy = (value) =>
+    energy(value?.flags ? { ...value, flags: ["wallbox_candidate"] } : value);
+  page.backend.publish();
+  await settled();
+  await page.tap(charge.key);
+  await page.tap(`sessions-${charge.key}`);
+  assert.equal(page.find("filter-sessions").attributes["aria-checked"], "true");
+  assert.equal(page.find(`sessions-${charge.key}`), null);
+});
+
+test("an open list is not drawn over", async () => {
+  // LOG-31.15
+  const vehicles = [{ id: "car-a", label: "A" }, { id: "car-b", label: "B" }];
+  const page = await open("trips", { vehicles });
+  const list = page.find("vehicle");
+  const publish = async () => {
+    page.backend.publish();
+    await settled();
+  };
+  list.focus();
+  await publish(); // only focused: drawn, and the focus is kept
+  const next = page.find("vehicle");
+  assert.notEqual(next, list);
+  next.focus();
+  next.fire("pointerdown");
+  await publish();
+  assert.equal(page.find("vehicle"), next);
+  next.fire("focusout");
+  assert.notEqual(page.find("vehicle"), next);
+  // choosing draws, too
+  const last = page.find("vehicle");
+  last.focus();
+  last.fire("keydown", { key: "ArrowDown" });
+  await choose(page, "vehicle", "car-b");
+  assert.equal(page.find("vehicle").all("option")[1].attributes.selected, "");
+});
+
+test("texts that did not arrive are asked for again", async (t) => {
+  // LOG-06
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const panel = new (elements.get("skoda-analytics-panel"))();
+  const hass = createHass(new Backend(), TEXTS);
+  const load = hass.loadBackendTranslation;
+  let calls = 0;
+  hass.loadBackendTranslation = async (...args) => {
+    calls += 1;
+    if (calls === 1) throw new Error("lost");
+    return load(...args);
+  };
+  const quiet = async () => {
+    for (let i = 0; i < 20; i += 1) await null;
+  };
+  panel.hass = hass;
+  await quiet();
+  assert.equal(panel.shadowRoot.all("h1").length, 0);
+  t.mock.timers.tick(5000);
+  await quiet();
+  assert.equal(panel.shadowRoot.all("h1").length, 1);
+});
+
 // ------------------------------------------------------------- statistics
 
 const PAIR = ["statistics", "statistics_parts"];

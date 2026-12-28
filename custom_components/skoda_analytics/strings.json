@@ -43,7 +43,8 @@
     },
     "error": {
       "unsuitable": "This entity does not fit here.",
-      "required": "Select the energy counter."
+      "required": "Select the energy counter.",
+      "used_twice": "This entity is already used above."
     },
     "abort": {
       "single_instance_allowed": "Already set up."
@@ -93,7 +94,7 @@
       },
       "import_history_preview": {
         "title": "Start import?",
-        "description": "From {start} to {end}\nVehicle values: {vehicle}\nTemperature and wallbox: {context}\nSkipped: {skipped}\n\nRecording continues."
+        "description": "From {start} to {end}\nVehicle values: {vehicle}\nTemperature and wallbox: {context}\nSkipped: {skipped} (missing: {not_in_registry}, other unit: {unit_mismatch}, newer: {newer_than_period})\n\nRecording continues."
       },
       "rebuild_evaluation": {
         "title": "Recalculate everything",
@@ -103,7 +104,8 @@
     "error": {
       "unsuitable": "This entity does not fit here.",
       "required": "Select the energy counter.",
-      "invalid_period": "The start must be before the end, and the end not in the future."
+      "invalid_period": "The start must be before the end, and the end not in the future.",
+      "used_twice": "This entity is already used above."
     },
     "progress": {
       "import_history": "Importing. This can take a few minutes."
@@ -1702,9 +1704,29 @@
     }
   },
   "issues": {
+    "writer_error_missing": {
+      "title": "Recording stopped",
+      "description": "The database is missing. Restore it from a backup, or remove the integration and set it up again to start over.\n\nNothing is recorded until then. Your data is never overwritten automatically."
+    },
+    "writer_error_replaced": {
+      "title": "Recording stopped",
+      "description": "The database is not the one of this installation. Restore the right one from a backup, or remove the integration and set it up again.\n\nNothing is recorded until then. Your data is never overwritten automatically."
+    },
+    "writer_error_version": {
+      "title": "Recording stopped",
+      "description": "The database needs a newer version of Škoda Analytics or Home Assistant. Install the update, or restore a backup.\n\nNothing is recorded until then. Your data is never overwritten automatically."
+    },
+    "writer_error_unreadable": {
+      "title": "Recording stopped",
+      "description": "The database cannot be read. Check the disk and the access rights, then restart Home Assistant.\n\nNothing is recorded until then. Your data is never overwritten automatically."
+    },
+    "writer_error_stopped": {
+      "title": "Recording stopped",
+      "description": "Saving does not respond any more. Restart Home Assistant.\n\nNothing is recorded until then. Your data is never overwritten automatically."
+    },
     "writer_error": {
       "title": "Recording stopped",
-      "description": "Nothing is recorded at the moment ({reason}). Your data is never overwritten automatically.\n\nCheck the diagnostics. If the database is missing or damaged, restore it from a backup or start over."
+      "description": "The database is damaged. Restore it from a backup, or remove the integration and set it up again to start over.\n\nNothing is recorded until then. Your data is never overwritten automatically."
     },
     "write_stall": {
       "title": "Recording is stuck",
@@ -2184,6 +2206,7 @@
       "other_vehicle": "Other vehicle",
       "automatic": "Automatic",
       "sessions": "Unlinked wallbox sessions",
+      "show_sessions": "Show unlinked wallbox sessions",
       "look": "Please check",
       "no_trip": "No matching trip",
       "no_charge": "No matching charge",

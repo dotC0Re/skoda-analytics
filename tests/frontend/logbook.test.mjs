@@ -238,7 +238,7 @@ test("the input for splitting", async () => {
     assert.equal(found.kind ? found.at : found, wanted, distance);
     assert.equal(said() !== "", typeof wanted === "number", distance);
   }
-  const possible = "Possible: May 21, 2031, 08:00 AM to May 21, 2031, 09:00 AM";
+  const possible = "Possible: May 21, 2031, 8:00 AM to May 21, 2031, 9:00 AM";
   for (const [time, wanted] of [
     ["2031-05-21T08:00", start], ["2031-05-21T08:30", start + 29.5 * MIN],
     ["2031-05-21T09:00", start + 60 * MIN], ["2031-05-21T07:59", possible],
@@ -278,9 +278,9 @@ test("the input for a trip by hand", async () => {
     [{ before: "3", distance: "8" }, "Possible: 1 to 7"], [{ before: "10" }, "Possible: 0 to 9"],
     [{ distance: "0" }, "Possible: 1 to 10"], [{ distance: "11" }, "Possible: 1 to 10"],
     [{ start: "" }, "Enter date and time"], [{ end: "" }, "Enter date and time"],
-    [{ end: "2031-05-21T09:00" }, "Possible: May 21, 2031, 09:00 AM to May 21, 2031, 10:00 AM"],
+    [{ end: "2031-05-21T09:00" }, "Possible: May 21, 2031, 9:00 AM to May 21, 2031, 10:00 AM"],
     [{ end: "2031-05-21T10:00" }, [100, 110]],
-    [{ end: "2031-05-21T10:01" }, "Possible: May 21, 2031, 09:00 AM to May 21, 2031, 10:00 AM"],
+    [{ end: "2031-05-21T10:01" }, "Possible: May 21, 2031, 9:00 AM to May 21, 2031, 10:00 AM"],
   ]) {
     const found = set({ ...all, ...changes });
     assert.deepEqual(found.kind ? [found.lo, found.hi] : found, wanted, JSON.stringify(changes));
@@ -357,7 +357,7 @@ test("a charge with receipt and session", async () => {
   // LOG-35.1 to LOG-35.3, LOG-35.5
   const c = await context("en", open);
   const shown = (changes, more = {}) => listed({ ...c, ...more }, charges, [{ ...CHARGE, ...changes }]);
-  const to = "To Thu, Jan 1, 02:00 AM · +20%";
+  const to = "To Thu, Jan 1, 2:00 AM · +20%";
   const receipt = { command: 3, kwh: 41.5 };
   for (const [changes, wanted] of [
     [{}, ["Receipt"]],
@@ -382,7 +382,7 @@ test("a charge with receipt and session", async () => {
   }
   assert.equal(opened(c, charges, CHARGE).Receipt, undefined);
   assert.equal(opened(c, charges, CHARGE)["Wallbox session"], undefined);
-  assert.equal(opened(c, charges, { ...CHARGE, session: SESSION })["Wallbox session"], "01:00 AM – 01:01 AM");
+  assert.equal(opened(c, charges, { ...CHARGE, session: SESSION })["Wallbox session"], "1:00 AM – 1:01 AM");
   const byHand = { ...SESSION, link: { command: 8, to: "charge" } };
   assert.ok(opened(c, charges, { ...CHARGE, session: byHand })["Wallbox session"].endsWith(" · Linked by hand"));
   // the origin of an energy with a receipt
@@ -410,7 +410,7 @@ test("sessions without a charge and the commands of a link", async () => {
   assert.deepEqual(buttons(away).slice(2), ["Automatic"]);
   press(found, "Other vehicle");
   press(away, "Automatic");
-  press(listed(c, charges, [{ ...CHARGE, session: SESSION }]), "To Thu, Jan 1, 02:00 AM · +20%");
+  press(listed(c, charges, [{ ...CHARGE, session: SESSION }]), "To Thu, Jan 1, 2:00 AM · +20%");
   press(listed(c, charges, [{ ...CHARGE, receipt: { command: 3, kwh: 4 } }]), "Remove receipt");
   const targets = [{ target: "S", expected: 9 }];
   assert.deepEqual(stored, [
@@ -474,7 +474,7 @@ test("which entries can be undone, and for what they were", async () => {
   const last = (changes) => log(c, [{ ...ENTRY, ...changes }]).all("item").at(-1);
   assert.equal(
     plain(last({}).text),
-    "HiddenJan 31, 1970 · 12 kmFeb 10, 1970, 01:00 AM · TestUndo",
+    "HiddenJan 31, 1970 · 12 kmFeb 10, 1970, 1:00 AM · TestUndo",
   );
   assert.ok(plain(last({ count: 3, end: 32 * DAY }).text).includes("3 trips · Jan 31, 1970 – Feb 2, 1970 · 12 km"));
   assert.ok(!last({}).text.includes("trip"));
@@ -488,7 +488,7 @@ test("which entries can be undone, and for what they were", async () => {
   assert.equal(last({}).all("problem").length, 0);
   const event = { kind: "marker", fields: { marker: "software", at: 0, note: "" } };
   const none = { count: 0, distance: null, unit: null, start: null, end: null, user: "" };
-  assert.equal(plain(last({ ...event, ...none }).text), "Event: Software update · Jan 1, 1970Feb 10, 1970, 01:00 AMUndo");
+  assert.equal(plain(last({ ...event, ...none }).text), "Event: Software update · Jan 1, 1970Feb 10, 1970, 1:00 AMUndo");
 });
 
 test("what needs a look", async () => {
@@ -512,7 +512,7 @@ test("what needs a look", async () => {
   ]);
   assert.deepEqual(items.map((x) => buttons(x).length), [0, 1, 0, 1, 0, 0, 0, 0]);
   assert.ok(items[0].text.includes("1 of 3 trips") && !items[1].text.includes(" of "));
-  assert.equal(plain(items.at(-1).all("b")[0].text), "Jan 1, 1970, 01:00 AM");
+  assert.equal(plain(items.at(-1).all("b")[0].text), "Jan 1, 1970, 1:00 AM");
 });
 
 test("drivers and events", async () => {

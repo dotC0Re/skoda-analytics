@@ -139,7 +139,7 @@ Decided by the owner on 2026-12-27, each as recommended.
 1. **LOG-35.1** The area shows the charges of `charge_entries` with everything the rows of `charges` showed.
 2. **LOG-35.2 Receipt:** the opened row of an ended charge offers "Receipt" with the delivered energy in kWh. With several stops it says "All receipts together". A stored one is shown with its value and can be changed or removed. If it is not used, the row says why: "Contradicts the battery level" or "Recorded charges used". The origin of an energy with a receipt says so.
 3. **LOG-35.3 Wallbox:** the opened row names the time of its session and whether it was linked by hand, and offers "Other vehicle" and every other charge of `candidates`; a link by hand also offers "Automatic".
-4. **LOG-35.4** The switch "Wallbox without charge" adds the sessions without a charge as rows, with their time and, if entered, "Other vehicle". Opened, such a row offers its `candidates`, "Other vehicle" and, with a link by hand, "Automatic".
+4. **LOG-35.4** The switch "Wallbox without charge" adds the sessions without a charge as rows, with their time and, if entered, "Other vehicle". Opened, such a row offers its `candidates`, "Other vehicle" and, with a link by hand, "Automatic". A charge without a session that may have been at the wallbox (`wallbox_candidate`) offers to turn the switch on.
 5. **LOG-35.5** An imported charge offers no link.
 
 ### LOG-36 Area "Entries" [LOG-21, LOG-28.3, LOG-28.4; F-69]

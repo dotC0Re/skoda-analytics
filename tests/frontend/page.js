@@ -16,16 +16,19 @@ export class Node {
   get localName() {
     return this.name;
   }
-  addEventListener(name, listener) {
-    this.listeners[name] = listener;
+  addEventListener(name, listener, capture = false) {
+    if (capture) (this.captures ??= {})[name] = listener;
+    else this.listeners[name] = listener;
   }
   removeEventListener(name) {
     delete this.listeners[name];
   }
   /** Let it happen as a browser would: a disabled button does nothing. */
   fire(name, more = {}) {
-    const event = { target: this, currentTarget: this, preventDefault() {}, ...more };
-    if (!this.hasAttribute("disabled")) return this.listeners[name]?.(event);
+    const event = { type: name, target: this, currentTarget: this, preventDefault() {}, ...more };
+    if (this.hasAttribute("disabled")) return undefined;
+    for (let up = this.parentNode; up; up = up.parentNode) up.captures?.[name]?.(event);
+    return this.listeners[name]?.(event);
   }
   setAttribute(name, value) {
     this.attributes[name] = value;

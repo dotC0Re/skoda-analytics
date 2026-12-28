@@ -205,7 +205,7 @@ test("the tiles of a year", async () => {
       lines: ["823.1 to 861.6", "+4% to 2030 (810.8 kWh) uncertain", "-1% to the mean of 2029 and 2030 (849.7 kWh) uncertain"],
     },
   });
-  assert.equal(notes[0], "Compared until May 21, 2031, 04:45 PM");
+  assert.equal(notes[0], "Compared until May 21, 2031, 4:45 PM");
   const over = await show(example("year 2030"));
   assert.ok(!over.notes.some((n) => n.startsWith("Compared until")));
   // silent since then, although the period is over
@@ -594,7 +594,7 @@ test("the table names every reason, the bar says the same", async () => {
   assert.match(rows[2][4], /^[\d,.]+ km · 2028$/);
   assert.equal(rows[3][1], "– · No records"); // its own reason, once
   assert.match(rows[4][4], /^[\d,.]+ km · from 3 years$/);
-  assert.equal(rows[4][0], "May · Compared until May 21, 2031, 04:45 PM");
+  assert.equal(rows[4][0], "May · Compared until May 21, 2031, 4:45 PM");
   assert.ok(e.compared_until < e.end);
   assert.equal(rows[11][1], "– · No data yet");
   const { targets } = await drawnOf(example("year"), parts);
@@ -609,7 +609,7 @@ test("the table names every reason, the bar says the same", async () => {
   again.targets[4].fire("focus");
   assert.equal(shown[0], "May");
   assert.deepEqual(plain(shown[1]).split("\n"), [
-    "Compared until May 21, 2031, 04:45 PM", ...rows[4].slice(1).map((text, k) => `${heads[k]}: ${text}`),
+    "Compared until May 21, 2031, 4:45 PM", ...rows[4].slice(1).map((text, k) => `${heads[k]}: ${text}`),
   ]);
 });
 

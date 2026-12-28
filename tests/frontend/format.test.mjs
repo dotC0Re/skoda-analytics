@@ -11,6 +11,7 @@ import {
   axis,
   boundTime,
   createFormat,
+  dayBefore,
   hourTicks,
   rowTime,
   span,
@@ -41,10 +42,23 @@ test("numbers, dates and times follow the profile", () => {
   assert.equal(own("decimal_comma", "24").number(1234.5, 1), "1.234,5");
   assert.equal(own("none", "24").number(1234.5, 1), "1234.5");
   assert.equal(own("language", "24").time(at("2031-07-01T22:05:00Z")), "00:05");
+  // 12 hours without a leading zero; never split at the end of a line
+  const early = at("2031-07-01T05:02:00Z");
+  assert.equal(own("language", "12").time(early), "7:02\u00a0AM");
+  assert.equal(own("language", "24").time(early), "07:02");
+  assert.equal(en.time(early), "7:02\u00a0AM");
   // no texts in this language: English dates, the profile's numbers
   const it = createFormat({ language: "it" }, BERLIN);
   assert.equal(it.day("2031-07-01", { month: "long" }), "July");
   assert.equal(it.number(1234567), "1.234.567");
+});
+
+test("the day before, also at a change of the clocks", () => {
+  // half an hour after midnight on the day after the longest one
+  const f = createFormat({}, BERLIN);
+  const today = f.iso(at("2031-10-26T23:30:00Z"));
+  assert.deepEqual([today, dayBefore(today)], ["2031-10-27", "2031-10-26"]);
+  assert.equal(dayBefore("2032-03-01"), "2032-02-29");
 });
 
 test("dates belong to the time zone of Home Assistant", () => {
