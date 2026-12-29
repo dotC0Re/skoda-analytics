@@ -4,7 +4,7 @@
 |---|---|
 | **Version** | 3.4 (document version, independent of the software version) |
 | **Date** | 2026-12-28 |
-| **Status** | Binding specification for development. The releases 0.1.0 to 0.5.5 are published; what is installed on the reference installation (R) and which tests are open there is tracked in `docs/roadmap.md`. The functions of chapters 13 to 18 are built; their detailed rules stand in the implementation specifications named there. All decisions are made (chapter 22). Assumptions about the target platform were verified against the source code of Home Assistant Core 2026.12.2 and on the reference installation (23.1). |
+| **Status** | Binding specification for development. The releases 0.1.0 to 0.5.6 are published; what is installed on the reference installation (R) and which tests are open there is tracked in `docs/roadmap.md`. The functions of chapters 13 to 18 are built; their detailed rules stand in the implementation specifications named there. All decisions are made (chapter 22). Assumptions about the target platform were verified against the source code of Home Assistant Core 2026.12.2 and on the reference installation (23.1). |
 | **Integration domain** | `skoda_analytics` |
 | **Target platform** | Home Assistant Core 2026.12.x on Home Assistant OS, local storage (support matrix: SRC-09) |
 | **Scope of use** | Private use; one vehicle, optionally a second |
