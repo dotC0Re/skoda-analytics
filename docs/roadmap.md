@@ -17,8 +17,8 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.2 | Trips and charging (chapter 15) | Built in place P along [`spec-0.2.md`](spec-0.2.md); check on R (T-TRP-09) passed; 0.2.0 released and running on R since 2026-12-26 |
 | 0.2.x frontend | Read API and panel for trips, charging and data quality | Stage B of the plan below; [`spec-0.2.x.md`](spec-0.2.x.md) independently reviewed and approved on 2026-12-26; 0.2.1 and 0.2.2 (corrections) released on 2026-12-26, open: update and T-LOG-04 on R |
 | 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Stages C to F of the plan below: 0.3.0 (energy balance) released on 2026-12-26, 0.3.1 (energy views), 0.3.2 (learned consumption) and 0.3.3 (area "Vehicle") on 2026-12-27; 0.3.3 runs on R, energy and learned model are checked there; open: all areas on a computer and a phone (read part of T-LOG-04); along [`spec-0.3.md`](spec-0.3.md) (1.1; 1.0 reviewed by two independent reviewers and approved by the owner on 2026-12-26, F-37 to F-44) and [`spec-0.3.x.md`](spec-0.3.x.md); stage E along [`spec-0.3-model.md`](spec-0.3-model.md), approved on 2026-12-27 (F-48 to F-52) |
-| 0.4 | Logbook and corrections (chapter 17), then its frontend | Stage G of the plan below built in place P along [`spec-0.4.md`](spec-0.4.md), approved on 2026-12-27 (F-57 to F-67); 0.4.0 released on 2026-12-27; open: update and T-LOG-25 on R. Stage H built along [`spec-0.4.x.md`](spec-0.4.x.md), approved on 2026-12-27 (F-68 to F-74); 0.4.1 and 0.4.2 (texts) released on the same day, 0.4.3 (correction) on 2026-12-28; open: T-LOG-04 (write part) on R |
-| 0.5 | Statistics (chapter 18), then its frontend | Stage I built in place P along [`spec-0.5.md`](spec-0.5.md), approved on 2026-12-28 (F-75 to F-82); 0.5.0 released on 2026-12-28; open: update and T-STA-08 on R. Stage J built in place P along [`spec-0.5.x.md`](spec-0.5.x.md); 0.5.1 released on 2026-12-28, corrections after first use as 0.5.2 on the same day. Corrections after a full code review (0.5.3) and a restructuring (0.5.4) released together as 0.5.4, the second part of the restructuring as 0.5.5, both on 2026-12-28; open: update and T-STA-09 on R |
+| 0.4 | Logbook and corrections (chapter 17), then its frontend | Stage G of the plan below built in place P along [`spec-0.4.md`](spec-0.4.md), approved on 2026-12-27 (F-57 to F-67); 0.4.0 released on 2026-12-27; on R since 2026-12-29 with 0.5.5, T-LOG-25 passed except one log entry (below). Stage H built along [`spec-0.4.x.md`](spec-0.4.x.md), approved on 2026-12-27 (F-68 to F-74); 0.4.1 and 0.4.2 (texts) released on the same day, 0.4.3 (correction) on 2026-12-28; open: T-LOG-04 (write part) on R |
+| 0.5 | Statistics (chapter 18), then its frontend | Stage I built in place P along [`spec-0.5.md`](spec-0.5.md), approved on 2026-12-28 (F-75 to F-82); 0.5.0 released on 2026-12-28; T-STA-08 passed on R on 2026-12-29. Stage J built in place P along [`spec-0.5.x.md`](spec-0.5.x.md); 0.5.1 released on 2026-12-28, corrections after first use as 0.5.2 on the same day. Corrections after a full code review (0.5.3) and a restructuring (0.5.4) released together as 0.5.4, the second part of the restructuring as 0.5.5, both on 2026-12-28; 0.5.5 runs on R since 2026-12-29; T-STA-09 passed except its display, which is part of T-LOG-04; open: T-LOG-04 on a computer and a phone |
 | Optional | Driver assignment (chapter 19), then its frontend | Optional |
 | 1.0 | Business criteria, unattended own operation (T-GRD-01) | Stage L of the plan below, in preparation: restore and corrections checked on a copy of a backup, specification 3.4; open: own operation with 0.5.5 and the R parts of the tests |
 
@@ -461,13 +461,23 @@ What T-GRD-01 asks for, and where it stands on 2026-12-28:
 |---|---|
 | Restore of the database copy | Passed in place P on a copy of a regular backup with 0.5.5: the data set of 0.3.3 is recognized and migrated to schema 4, all bindings and observations are kept, a new session begins. The copy taken afterwards, put back after the loss of the file, starts without a repair issue, and `integrity_check` and `foreign_key_check` pass |
 | Correction path | Passed on the same copy through the write API: drivers, assignment of all trips, change, undo, hide, note and marker. After the restore and after a rebuild every trip has its driver, the log is unchanged and the statistics are the same |
-| Update | From 0.3.3 to 0.5.5 with synthetic data and on the copy; on R planned for 2026-12-29 |
+| Update | From 0.3.3 to 0.5.5 with synthetic data, on the copy and on R (2026-12-29, after a backup): schema 4, status `recording`, no repair issue |
 | Missing driver, AI or cloud does not stop capture | Outages of the source are covered by T-OPS and seen in own operation; no driver and no AI is needed anywhere |
 | No personal data in the repository | Checked before every commit and in CI (T-SEC-04) |
-| Unattended own operation with representative use | Open: runs since 2026-12-12, with the current functions only after the update. Open R parts: T-LOG-04, T-LOG-25, T-STA-08, T-STA-09 |
+| Unattended own operation with representative use | Open: recording runs since 2026-12-12, the current functions since 2026-12-29. Open R part: T-LOG-04 |
 | Specification up to date | Done with version 3.4: decisions, parameters and differences. The numbered rules, schemas and test cases stay in `spec-0.*.md` (F-90) |
 
 The harness of the check on the copy stays outside the repository (real data).
+
+Check on R after the update to 0.5.5 (2026-12-29, read-only): the distances and
+energies of the sensors, the overview and the statistics are equal for week,
+month and year, also their ranges; the sums of the logbook equal the overview;
+every settled trip from before the update is unchanged; no negative energy, no
+efficiency above 100 %, no conflicts; the files of the page are those of the
+release. One fault: Home Assistant loads a module named `logbook` of every
+integration as its platform for the logbook of Home Assistant and logged an
+error at the start, without any other effect. The module is now called
+`logbook_rows.py`, and a test forbids such names; released with the next version.
 
 ## First installation on R
 
