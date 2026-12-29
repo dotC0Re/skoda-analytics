@@ -38,6 +38,7 @@ minor version count as tested (D-26).
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.5.4 | Corrections of a full code review, rebuild in parts, smaller modules; all tests of the places P, N and B repeated, with fault samples of the changed modules without open faults; the same rows as 0.5.2 on a copy of a backup; reviewed independently, its findings corrected; update from 0.3.3 tested with synthetic data; T-STA-08 and T-STA-09 (R) open |
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.5.5 | As 0.5.4; second part of the restructuring; all tests of the places P, N and B repeated, with a fault sample of the energy balance without open faults; the same rows and energies as 0.5.4 on a copy of a backup; reviewed independently; update from 0.3.3 tested with synthetic data; T-LOG-25, T-STA-08 and T-STA-09 (R) passed on 2026-12-29 except an error in the log at the start (module name `logbook`); T-LOG-04 (R) open |
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.5.6 | As 0.5.5; one module renamed, so that Home Assistant no longer takes it for a platform; all tests of the places P and N repeated; B and the fault sample not repeated, because the page and the rules are unchanged; log at the start on R open |
+| 2026.12.3 | 3.14.10 | 3.46.1 | 0.5.7 | As 0.5.6; hints of the statistics reworked; all tests of the places P and N repeated, B for the areas statistics and vehicle; the fault sample not repeated, because the pure modules are unchanged; update on R open |
 
 ## Test helpers (QAS-01, D-21)
 
