@@ -27,7 +27,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
-from . import commands, logbook, statistics, views
+from . import commands, logbook_rows, statistics, views
 from .comparison import Selection
 from .const import CONF_LABEL, CONF_VEHICLE_ID, CONF_WALLBOX, DOMAIN
 from .db import Database, now_us
@@ -419,7 +419,11 @@ async def _logbook(
 ) -> dict[str, Any]:
     request = hub.request(msg)
     return await hub.read(
-        logbook.read_logbook, request, _limit(hub), msg.get("driver"), msg["hidden"]
+        logbook_rows.read_logbook,
+        request,
+        _limit(hub),
+        msg.get("driver"),
+        msg["hidden"],
     )
 
 
@@ -430,7 +434,7 @@ async def _corrections(
     if cursor is not None and "revision" not in msg:
         raise ReadError("invalid_format")
     answer = await hub.read(
-        logbook.read_corrections, vehicle, msg.get("revision"), cursor
+        logbook_rows.read_corrections, vehicle, msg.get("revision"), cursor
     )
     names = {user.id: user.name or "" for user in await hass.auth.async_get_users()}
     attention = answer.get("attention", {})
@@ -445,20 +449,20 @@ async def _charge_entries(
     hass: HomeAssistant, hub: Hub, msg: dict[str, Any]
 ) -> dict[str, Any]:
     return await hub.read(
-        logbook.read_charge_entries, hub.request(msg), _limit(hub), msg["sessions"]
+        logbook_rows.read_charge_entries, hub.request(msg), _limit(hub), msg["sessions"]
     )
 
 
 async def _drivers(
     hass: HomeAssistant, hub: Hub, _msg: dict[str, Any]
 ) -> dict[str, Any]:
-    return await hub.read(logbook.read_drivers)
+    return await hub.read(logbook_rows.read_drivers)
 
 
 async def _markers(
     hass: HomeAssistant, hub: Hub, msg: dict[str, Any]
 ) -> dict[str, Any]:
-    return await hub.read(logbook.read_markers, hub.vehicle(msg["vehicle"]))
+    return await hub.read(logbook_rows.read_markers, hub.vehicle(msg["vehicle"]))
 
 
 async def _statistics(

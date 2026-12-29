@@ -260,3 +260,16 @@ def test_times_of_the_rows_stand_in_one_place() -> None:
         )
     }
     assert own == {"published.py"}
+
+
+def test_no_module_is_taken_for_a_platform() -> None:
+    """ARC-05: Home Assistant loads modules with these names from every integration.
+
+    It calls them without asking whether they are meant; `logbook` was an error at
+    every start. Of `energy` it asks first.
+    """
+    reserved = {
+        "condition", "group", "intent", "logbook", "onboarding", "recorder",
+        "significant_change", "silabs_multiprotocol", "system_health", "trigger",
+    }  # fmt: skip
+    assert not reserved & {path.stem for path in PACKAGE.iterdir()}

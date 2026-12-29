@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
-from . import comparison, logbook, spans, views
+from . import comparison, logbook_rows, spans, views
 from .comparison import (
     COMPARED,
     DISTANCES,
@@ -165,7 +165,7 @@ def read(db: Database, ctx: Context, ask: Ask) -> Data:
         state,
     )
     versions = views.read_versions(db, ctx)
-    drivers = logbook.read_drivers(db, ctx)["drivers"]
+    drivers = logbook_rows.read_drivers(db, ctx)["drivers"]
     head |= {"energy_state": state}
     return Data(head, versions, source, plans, whole, drivers)
 

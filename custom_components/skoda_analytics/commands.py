@@ -23,7 +23,7 @@ import voluptuous as vol
 
 from .corrections import FIELDS, Command, Logbook, Row, Target
 from .entries import Published, fold
-from .logbook import (
+from .logbook_rows import (
     in_reach,
     item_target,
     overlapping,
