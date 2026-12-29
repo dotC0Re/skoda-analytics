@@ -277,7 +277,7 @@ function historyCard(c, m) {
   return chartCard(c, {
     id: "history",
     title,
-    sub: `${UNIT} · ${c.t("model.history_sub")}`,
+    sub: `${UNIT} ${c.t("model.no_start")} · ${c.t("model.history_sub")}`,
     table: () =>
       table(
         [c.t("chart.month"), c.t("model.base")],

@@ -161,6 +161,22 @@ const LIKE = {
   standby: "driving",
 };
 
+/** Statistics of the first year: nothing to compare with, energy for a part. */
+export function firstYear(name, answer) {
+  if (name !== "statistics" || !answer.figures) return answer;
+  for (const of of Object.values(answer.comparisons ?? {})) {
+    of.current.obstacle = of.previous.obstacle = "before_records";
+    Object.assign(of, { to_previous: null, to_mean: null, mean: null });
+    Object.assign(of.previous, { value: null, lo: null, hi: null });
+  }
+  const { figures, period } = answer;
+  for (const key of ["used", "total_consumption", "driving", "driving_consumption"]) figures[key].share = 0.47;
+  figures.estimated.value ??= 0;
+  figures.estimated.value += 1075.4;
+  Object.assign(period, { myskoda: 0.97, assumed_uncharged: 0.98, charge_possible: true, charge_assumed_absent: true });
+  return answer;
+}
+
 /** An answer of the statistics while there is no energy. */
 function withoutEnergy({ figures, comparisons, groups, energy_state: reason }) {
   const none = { value: null, lo: null, hi: null, reason, share: null, without: null };

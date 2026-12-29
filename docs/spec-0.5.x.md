@@ -92,7 +92,7 @@ Decided by the owner on 2026-12-28, each as recommended.
 1. **LOG-39.1** Four tiles: `distance`, `total_consumption`, `used`, `charged`; with a filter `distance`, `trips`, `driving_consumption`, `driving`, the last two with the line "Distributed by the model". Each shows its own value with its unit and, if it has one, its range as in the overview. The consumptions are always called "Consumption with parking" and "Consumption while driving", never only "Consumption".
 2. **LOG-39.2** Below stand two lines: the difference to the year before and to the mean, each in percent with the value it refers to, for example "+12% to 2025 (9,800 km)". Without `relative` the absolute difference is shown. If the compared value, rounded as shown, differs from the own one, the line begins with it.
 3. **LOG-39.3** A difference that is not `certain` has the mark "uncertain". The mark is missing if the difference has no range by the nature of the figure (numbers of trips) or if both its bounds are 0. No difference has a colour or an arrow that rates it.
-4. **LOG-39.4** Without a difference the line names the reason instead: that of the compared side, if it has one, otherwise with the year that of the year before. For `no_value` it is the `reason` of the figure. For a mean without any year it says "No year to compare".
+4. **LOG-39.4** Without a difference the line names the reason instead: that of the compared side, if it has one, otherwise with the year that of the year before. For `no_value` it is the `reason` of the figure. For a mean without any year it says "No year to compare". `before_records` applies to every figure: it stands once below the period ("2025: no data to compare", or "data incomplete, no comparison" if that year has a value), the tiles have no line for it, and "Compared until" (LOG-38.8) is missing.
 5. **LOG-39.5 Mean:** from three years on it is called "Mean of {count} years", with two "Mean of 2024 and 2025", with one by its year. If its only year is the year before, the line is missing.
 6. **LOG-39.6** Tiles have no difference lines for `all`.
 7. **LOG-39.7** A figure without a value shows "–" and its reason. 0 is shown only if the value is 0.
@@ -117,10 +117,10 @@ Decided by the owner on 2026-12-28, each as recommended.
 
 1. **LOG-41.1** Two cards: "From readings" with `distance`, `unexplained_distance`, `trips`, `combined`, `used`, `total_consumption`, `charged`, `wallbox` and the number of charges, and "Distributed by the model" with `driving`, `driving_consumption`, `standby` and `estimated`. No figure stands in both, and nothing is added across them.
 2. **LOG-41.2** Each card says in one sentence what it rests on: "Odometer, wallbox and battery level times capacity" and "Battery level distributed to trips and parking".
-3. **LOG-41.3** Each figure is a row with its value and the difference to the year before as in LOG-39; opened, it shows range, share, "Assumed: not charged" for `assumed`, both differences, and the single years. `estimated`, `unexplained_distance` and the charges have no years (STA-09.4).
+3. **LOG-41.3** Each figure is a row: below its name its share as in LOG-39.8 or, without a value, the reason; below its value the difference to the year before, if there is one. Why there is none is said only when it is opened. Opened, it shows range, share, "Assumed: not charged" for `assumed`, both differences, and the single years. `estimated`, `unexplained_distance` and the charges have no years (STA-09.4).
 4. **LOG-41.4 Single years:** the latest first, each with its value and, if it has one, its reason. Years contained in the mean are marked. Years with `before_records` are left out.
 5. **LOG-41.5** `wallbox` is named "Counted by the wallbox" and is never set against `charged` as an efficiency.
-6. **LOG-41.6** The first card ends with the notes that apply: the share of the distance from the app export, the share for which no charging in between is assumed, a charge that is possible or only assumed absent.
+6. **LOG-41.6** The first card ends with the notes that apply: the share of the distance from the app export, the share for which it is unknown whether the vehicle was charged in between (`assumed_uncharged`; `charge_assumed_absent` adds no line of its own), and that a charge may be missing (`charge_possible`).
 7. **LOG-41.7** A line at the end of the area names what all years have in common: "All years with today's battery capacity" and the versions of the evaluation and the energy computation.
 
 ### LOG-42 By driver and by length [STA-11; F-79, F-80]
@@ -166,7 +166,10 @@ Texts that the page already has are used again, also for reasons.
 | {distance} not assignable | {distance} nicht zuzuordnen |
 | Below 10 km / 10 to 50 km / From 50 km | Unter 10 km / 10 bis 50 km / Ab 50 km |
 | No year to compare | Kein Vergleichsjahr |
-| Before the first record (`before_records`) | Vor der ersten Aufzeichnung |
+| Records begin later (`before_records`) | Aufzeichnung beginnt später |
+| {year}: no data to compare / data incomplete, no comparison | {year}: keine Daten zum Vergleich / Daten unvollständig, kein Vergleich |
+| Other trips, estimated / All trips, estimated | Übrige Fahrten, geschätzt / Alle Fahrten, geschätzt |
+| not contained in driving energy | nicht in der Fahrenergie enthalten |
 | Records end earlier (`after_records`) | Aufzeichnung endet früher |
 | Trip across the boundary (`boundary`) | Fahrt über die Grenze |
 | Too much not assignable (`unassigned`) | Zu viel nicht zuzuordnen |
@@ -232,7 +235,9 @@ Found while building; the rules are to be read with it:
 | LOG-39.4 | A value whose period has no odometer value has the reason "No records" | "No data" stood beside a value |
 | LOG-39.7 | A mean of numbers of trips has a decimal place | "0" stood there for one trip in three years |
 | LOG-41.6, 42.5 | With a filter all these notes are missing | They are about the whole period, not about the driver or the length |
-| LOG-41.1 | "Also estimated" is missing if nothing was estimated | "Energy unknown" would be wrong |
+| LOG-41.1 | `estimated` is missing if nothing was estimated | "Energy unknown" would be wrong |
+| LOG-41.1 | `estimated` is called "Other trips, estimated", without a driving energy "All trips, estimated", with the line "not contained in driving energy" (2026-12-29) | "Also estimated" did not say what was estimated |
+| LOG-39.4, 41.3, 41.6 | The reason of a missing comparison stands once, not in every row; the share of the distance stands in the row; clearer notes (2026-12-29) | Seen on R: the same three lines beside every value, while nothing said that an energy covers only a part of the distance |
 | LOG-41.3 | An opened figure also names its origin ("Based on") | The API delivers it; STA-04 asks for the provenance |
 | LOG-42.1 | "Without driver" and "Maybe several trips" are missing without such trips | A row of zeros |
 

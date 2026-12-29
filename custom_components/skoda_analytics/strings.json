@@ -748,7 +748,7 @@
             "name": "Share of the distance"
           },
           "estimated_energy": {
-            "name": "Also estimated"
+            "name": "Other trips, estimated"
           },
           "unexplained_energy": {
             "name": "Also unexplained"
@@ -800,7 +800,7 @@
             "name": "Share of the distance"
           },
           "estimated_energy": {
-            "name": "Also estimated"
+            "name": "Other trips, estimated"
           },
           "unexplained_energy": {
             "name": "Also unexplained"
@@ -852,7 +852,7 @@
             "name": "Share of the distance"
           },
           "estimated_energy": {
-            "name": "Also estimated"
+            "name": "Other trips, estimated"
           },
           "unexplained_energy": {
             "name": "Also unexplained"
@@ -904,7 +904,7 @@
             "name": "Share of the distance"
           },
           "estimated_energy": {
-            "name": "Also estimated"
+            "name": "Other trips, estimated"
           },
           "unexplained_energy": {
             "name": "Also unexplained"
@@ -956,7 +956,7 @@
             "name": "Share of the distance"
           },
           "estimated_energy": {
-            "name": "Also estimated"
+            "name": "Other trips, estimated"
           },
           "unexplained_energy": {
             "name": "Also unexplained"
@@ -2137,6 +2137,7 @@
       "temperature": "Outdoor temperature",
       "usual_chart": "Line chart of the usual consumption",
       "history": "Base consumption over time",
+      "no_start": "without extra per trip",
       "history_sub": "Monthly, from up to 12 months",
       "history_chart": "Chart of the base consumption per month"
     },
@@ -2328,8 +2329,13 @@
       "below": "Below {to}",
       "between": "{from} to {to}",
       "above": "From {from}",
-      "imported": "{share} of the distance from MyŠkoda",
-      "assumed": "{share} of the distance: assumed not charged",
+      "imported": "{share} of the distance from the MyŠkoda export",
+      "assumed": "For {share} of the distance unknown whether charged in between",
+      "charge_missing": "Maybe a charge is missing",
+      "records_none": "{year}: no data to compare",
+      "records_partly": "{year}: data incomplete, no comparison",
+      "not_contained": "not contained in driving energy",
+      "all_estimated": "All trips, estimated",
       "capacity": "All years with today's battery capacity",
       "versions": "Evaluation {evaluation} · Energy {energy}",
       "from": "From",
@@ -2351,7 +2357,7 @@
       "driving": "Driving energy",
       "driving_consumption": "Consumption while driving",
       "standby": "Standby consumption",
-      "estimated": "Also estimated"
+      "estimated": "Other trips, estimated"
     },
     "stats_basis": {
       "observed": "Odometer",
@@ -2361,7 +2367,7 @@
       "metered": "Wallbox"
     },
     "stats_reason": {
-      "before_records": "Before the first record",
+      "before_records": "Records begin later",
       "after_records": "Records end earlier",
       "other_unit": "Other unit",
       "boundary": "Trip across the boundary",

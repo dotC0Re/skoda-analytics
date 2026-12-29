@@ -193,6 +193,17 @@ const isUnsure = (name, d) =>
 const line = (c, text, unsure) =>
   unsure ? h("div", { class: "d" }, text, " ", tag(c.t("stats.uncertain"))) : text;
 
+const tooEarly = (q) => q?.obstacle === "before_records";
+
+/** Nothing to compare with: true for every figure, so it stands once (LOG-39.4). */
+function recordsNote(c, { period, comparisons }) {
+  const all = Object.values(comparisons ?? {});
+  if (!all.some((x) => tooEarly(x.current) || tooEarly(x.previous))) return null;
+  const some = all.some((x) => tooEarly(x.previous) && x.previous.value !== null);
+  const year = capital(yearName(c, period, 1));
+  return note(c.t(some ? "stats.records_partly" : "stats.records_none", { year }));
+}
+
 /**
  * The differences of a figure to the year before and to the mean, or why there
  * is none (LOG-39.2 to 39.5). `own` is the value that stands above them.
@@ -202,6 +213,7 @@ function differences(c, name, { unit, period, comparisons }, own, whole = true) 
   if (!of) return [];
   const short = (value) => amount(c, name, unit, value, RATIOS.includes(name));
   const { current, previous, mean } = of;
+  if (tooEarly(current) || tooEarly(previous)) return []; // said once above
   if (current.obstacle !== null) {
     if (own === null && current.obstacle === "no_value") return []; // said there
     return [c.t("stats.no_comparison", { reason: why(c, current) })];
@@ -346,7 +358,8 @@ export function statistics(c) {
     card(c, "model", shown(MODEL), data),
   ];
   return [
-    data.comparisons && cut(period) ? note(until(c, period)) : null,
+    recordsNote(c, data) ??
+      (data.comparisons && cut(period) ? note(until(c, period)) : null),
     unassigned && c.f.number(unassigned, 1) !== c.f.number(0)
       ? note(c.t("stats.unassignable", { distance: c.f.distance(unassigned, unit) }))
       : null,
@@ -592,8 +605,7 @@ function card(c, group, names, data) {
     below = [
       share("stats.imported", period.myskoda),
       share("stats.assumed", data.energy_state === "ready" ? period.assumed_uncharged : 0),
-      period.charge_possible ? note(reasonText(c, "charging_possible")) : null,
-      period.charge_assumed_absent ? note(named(c, "energy_flag", "assumed_uncharged")) : null,
+      period.charge_possible ? note(c.t("stats.charge_missing")) : null,
     ];
   }
   const energies = names.some(isEnergy);
@@ -613,7 +625,11 @@ function figureRow(c, name, data) {
   const has = q && q.value !== null;
   const value = has ? amount(c, name, unit, q.value) : "–";
   const lines = q ? differences(c, name, data, q.value) : earlier(c, name, data).filter(Boolean);
-  const first = q ? (has ? differences(c, name, data, q.value, false) : [why(c, q)]) : [c.t("stats.no_data_yet")];
+  // beside the value only a difference; why there is none is said when opened
+  const compared = has && comparisons?.[name]?.current.obstacle === null && comparisons[name].to_previous;
+  const other = name === "estimated"; // LOG-41.1
+  const below = q ? [has ? shareText(c, name, q) : why(c, q), other ? c.t("stats.not_contained") : ""] : [];
+  const title = other && figures.driving.value === null ? c.t("stats.all_estimated") : figureName(c, name, data.filter);
   const notes = q
     ? [has ? "" : why(c, q), shareText(c, name, q), q.assumed ? named(c, "energy_flag", "assumed_uncharged") : ""]
     : [];
@@ -622,9 +638,13 @@ function figureRow(c, name, data) {
     c,
     `stats-row-${name}`,
     [
-      h("span", {}, figureName(c, name, data.filter)),
-      h("b", { class: "n" }, value),
-      h("span", { class: "s opt" }, first),
+      h("span", {}, h("span", {}, title), below.filter(Boolean).map((text) => h("span", { class: "s" }, text))),
+      h(
+        "span",
+        { class: "n" },
+        h("b", {}, value),
+        h("span", { class: "s" }, compared ? differences(c, name, data, q.value, false) : q ? null : lines[0]),
+      ),
     ],
     [
       [c.t("energy.possible"), q ? rangeText(c, name, unit, q) : ""],
@@ -657,9 +677,8 @@ function chargesRow(c, charges) {
     c,
     "stats-row-charges",
     [
-      h("span", {}, c.tv("stats_figure", "charges")),
-      h("b", { class: "n" }, c.f.number(sum)),
-      h("span", { class: "s opt" }),
+      h("span", {}, h("span", {}, c.tv("stats_figure", "charges"))),
+      h("span", { class: "n" }, h("b", {}, c.f.number(sum))),
     ],
     sites.map(([site, count]) => [c.tv("site", site), count ? c.f.number(count) : ""]),
   );

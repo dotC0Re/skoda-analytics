@@ -38,7 +38,7 @@ async function show(data, parts = null, { lang = "en", ...changes } = {}) {
     tiles: Object.fromEntries(
       page.all("tile").map((t) => [plain(t.all("l")[0].text), { value: plain(t.all("v")[0].text), lines: lines(t) }]),
     ),
-    rows: page.all("row").map((r) => plain(r.children.slice(0, 3).map((e) => e.text).join(" | "))),
+    rows: page.all("row").map((r) => plain(r.children.slice(0, 2).flatMap((e) => e.children.map((x) => x.text)).filter(Boolean).join(" | "))),
     notes: texts(page.all("sub")),
     find: (id) => page.querySelector(`[data-id="${id}"]`),
     options: () => page.querySelectorAll("optgroup").map((g) => [g.attributes.label, texts(g.all("option"))]),
@@ -330,7 +330,7 @@ test("the mean names its years", async () => {
 });
 
 const REASONS = {
-  before_records: "Before the first record", after_records: "Records end earlier",
+  after_records: "Records end earlier",
   other_unit: "Other unit", boundary: "Trip across the boundary", unassigned: "Too much not assignable",
   coverage: "Too few values", no_counterpart: "Not in this year", other_source: "App counts trips differently",
 };
@@ -357,6 +357,23 @@ test("why there is no comparison", async () => {
     // LOG-39.7: the figure itself has no value: its reason once
     const figure = { ...NONE, reason: reason || null };
     assert.deepEqual(await linesOf("distance", { ...none, current: q, figure }), [says]);
+  }
+  // no records of the year before: said once, not at every figure
+  for (const [current, value, says] of [
+    ["before_records", null, "2030: no data to compare"], [null, null, "2030: no data to compare"],
+    [null, 7, "2030: data incomplete, no comparison"],
+  ]) {
+    const data = example("year");
+    for (const of of Object.values(data.comparisons)) {
+      Object.assign(of, none, {
+        current: { ...of.current, obstacle: current },
+        previous: side({ year: 2030, value, obstacle: "before_records" }),
+      });
+    }
+    const { tiles, page, notes } = await show(data);
+    assert.equal(notes.filter((n) => n === says).length, 1, says);
+    assert.equal(page.text.split(/compar/i).length, 2); // no "Compared until" either
+    assert.deepEqual(tiles.Distance.lines, []);
   }
   // another reason than the one of the missing value is said beside it
   const missing = { ...none, current: side({ obstacle: "boundary" }), figure: { ...NONE, reason: "no_energy" } };
@@ -406,7 +423,7 @@ test("a period without figures yet", async () => {
   assert.equal(tiles.Distance.lines[0], "No data yet");
   assert.match(tiles.Distance.lines[1], /^2030: [\d,]+ km$/);
   assert.match(tiles.Distance.lines[2], /^Mean of \d years: [\d,.]+ km$/);
-  assert.equal(rows[0], "Distance | – | No data yet");
+  assert.match(rows[0], /^Distance \| – \| 2030: [\d,]+ km$/);
   assert.ok(!rows.some((r) => /^(Unexplained|Charges|Also)/.test(r)));
   assert.equal(page.all("groups").length, 0);
   // LOG-39.4, LOG-39.5: a refused year is not shown, a single one has its name
@@ -660,7 +677,7 @@ test("two cards, nothing in both", async () => {
   const { page, rows, notes } = await show(data);
   const cards = page.all("figures").map((card) => ({
     title: card.all("h2")[0].text, sub: card.all("sub")[0].text,
-    names: card.all("row").map((r) => r.children[0].text),
+    names: card.all("row").map((r) => r.children[0].children[0].text),
   }));
   assert.deepEqual(cards, [
     {
@@ -670,10 +687,16 @@ test("two cards, nothing in both", async () => {
     },
     {
       title: "Distributed by the model", sub: "Battery level distributed to trips and parking",
-      names: ["Driving energy", "Consumption while driving", "Standby consumption", "Also estimated"],
+      names: ["Driving energy", "Consumption while driving", "Standby consumption", "Other trips, estimated"],
     },
   ]);
-  assert.equal(rows.at(-5), "Charges | 25 |");
+  assert.equal(rows.at(-5), "Charges | 25");
+  // the estimate names what it covers: the other trips, or all without a driving energy
+  assert.equal(rows.at(-1), "Other trips, estimated | not contained in driving energy | 3.0 kWh");
+  Object.assign(data.figures.driving, NONE, { reason: "below_resolution" });
+  const without = (await show(data)).rows;
+  assert.ok(without.includes("All trips, estimated | not contained in driving energy | 3.0 kWh"));
+  assert.ok(without.includes("Driving energy | Battery level hardly changed | –"));
   assert.ok(![...rows, ...notes].some((t) => /efficien/i.test(t)));
 });
 
@@ -688,6 +711,13 @@ test("an opened figure", async () => {
       page.all("dd").map((dd, i) => [names[i], dd.children.map((x) => plain(x.text ?? x))]),
     );
   };
+  // closed: the share below the name, the difference below the value, no other hint
+  const closed = example("year");
+  closed.figures.used.share = 0.9;
+  const rowOf = async () => (await show(closed)).rows.find((r) => r.startsWith("Energy used"));
+  assert.equal(await rowOf(), "Energy used | for 90% of the distance | 848.4 kWh | +1% to 2030 (837.0 kWh) uncertain");
+  Object.assign(closed.comparisons.used, { to_previous: null, previous: side({ year: 2030, obstacle: "coverage" }) });
+  assert.equal(await rowOf(), "Energy used | for 90% of the distance | 848.4 kWh");
   const used = await lines("used", (data) => {
     data.figures.used.assumed = true;
     data.figures.used.share = 0.9;
@@ -737,12 +767,12 @@ test("what applies to the whole period", async () => {
   };
   const no = { myskoda: 0, assumed_uncharged: 0, charge_possible: false, charge_assumed_absent: false };
   const all = [
-    "25% of the distance from MyŠkoda", "5% of the distance: assumed not charged",
-    "Maybe charged in between", "Assumed: not charged",
+    "25% of the distance from the MyŠkoda export",
+    "For 5% of the distance unknown whether charged in between", "Maybe a charge is missing",
   ];
   for (const [change, wanted] of [
     [{ myskoda: 0.25 }, [0]], [{ assumed_uncharged: 0.05 }, [1]], [{ charge_possible: true }, [2]],
-    [{ charge_assumed_absent: true }, [3]], [{ myskoda: 0.004 }, []], [{ myskoda: null, assumed_uncharged: null }, []],
+    [{ charge_assumed_absent: true }, []], [{ myskoda: 0.004 }, []], [{ myskoda: null, assumed_uncharged: null }, []],
   ]) {
     const found = await notes({ ...no, ...change });
     assert.deepEqual(all.filter((n) => found.includes(n)), wanted.map((i) => all[i]));

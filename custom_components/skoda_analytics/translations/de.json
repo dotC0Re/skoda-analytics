@@ -748,7 +748,7 @@
             "name": "Anteil der Strecke"
           },
           "estimated_energy": {
-            "name": "Dazu geschätzt"
+            "name": "Übrige Fahrten, geschätzt"
           },
           "unexplained_energy": {
             "name": "Dazu ungeklärt"
@@ -800,7 +800,7 @@
             "name": "Anteil der Strecke"
           },
           "estimated_energy": {
-            "name": "Dazu geschätzt"
+            "name": "Übrige Fahrten, geschätzt"
           },
           "unexplained_energy": {
             "name": "Dazu ungeklärt"
@@ -852,7 +852,7 @@
             "name": "Anteil der Strecke"
           },
           "estimated_energy": {
-            "name": "Dazu geschätzt"
+            "name": "Übrige Fahrten, geschätzt"
           },
           "unexplained_energy": {
             "name": "Dazu ungeklärt"
@@ -904,7 +904,7 @@
             "name": "Anteil der Strecke"
           },
           "estimated_energy": {
-            "name": "Dazu geschätzt"
+            "name": "Übrige Fahrten, geschätzt"
           },
           "unexplained_energy": {
             "name": "Dazu ungeklärt"
@@ -956,7 +956,7 @@
             "name": "Anteil der Strecke"
           },
           "estimated_energy": {
-            "name": "Dazu geschätzt"
+            "name": "Übrige Fahrten, geschätzt"
           },
           "unexplained_energy": {
             "name": "Dazu ungeklärt"
@@ -2137,6 +2137,7 @@
       "temperature": "Außentemperatur",
       "usual_chart": "Liniendiagramm des üblichen Verbrauchs",
       "history": "Grundverbrauch im Verlauf",
+      "no_start": "ohne Zuschlag je Fahrt",
       "history_sub": "Monatlich, aus bis zu 12 Monaten",
       "history_chart": "Diagramm des Grundverbrauchs je Monat"
     },
@@ -2328,8 +2329,13 @@
       "below": "Unter {to}",
       "between": "{from} bis {to}",
       "above": "Ab {from}",
-      "imported": "{share} der Strecke aus MyŠkoda",
-      "assumed": "{share} der Strecke: Annahme, nicht geladen",
+      "imported": "{share} der Strecke aus dem MyŠkoda-Export",
+      "assumed": "Für {share} der Strecke nicht bekannt, ob dazwischen geladen wurde",
+      "charge_missing": "Evtl. fehlt eine Ladung",
+      "records_none": "{year}: keine Daten zum Vergleich",
+      "records_partly": "{year}: Daten unvollständig, kein Vergleich",
+      "not_contained": "nicht in der Fahrenergie enthalten",
+      "all_estimated": "Alle Fahrten, geschätzt",
       "capacity": "Alle Jahre mit heutiger Akkukapazität",
       "versions": "Auswertung {evaluation} · Energie {energy}",
       "from": "Von",
@@ -2351,7 +2357,7 @@
       "driving": "Fahrenergie",
       "driving_consumption": "Verbrauch beim Fahren",
       "standby": "Standverbrauch",
-      "estimated": "Dazu geschätzt"
+      "estimated": "Übrige Fahrten, geschätzt"
     },
     "stats_basis": {
       "observed": "Kilometerstand",
@@ -2361,7 +2367,7 @@
       "metered": "Wallbox"
     },
     "stats_reason": {
-      "before_records": "Vor der ersten Aufzeichnung",
+      "before_records": "Aufzeichnung beginnt später",
       "after_records": "Aufzeichnung endet früher",
       "other_unit": "Andere Einheit",
       "boundary": "Fahrt über die Grenze",

@@ -21,7 +21,7 @@
   }
 </style>
 <script type="module">
-  import { Backend, NOW, createHass } from "./hass.js";
+  import { Backend, NOW, createHass, firstYear } from "./hass.js";
   /** So many months until May 2031, some of them unknown. */
   const months = (n) =>
     Array.from({ length: n }, (_, i) => {
@@ -50,6 +50,7 @@
     paged: { pageDays: 5, pageCommands: 6, otherUnit: 2 },
     none: { vehicles: [] },
     drivers: { drivers: 20 },
+    first_year: { alter: firstYear },
     long: { learned: { history: months(40) } },
     two_years: { learned: { history: months(24) } },
     ...Object.fromEntries(

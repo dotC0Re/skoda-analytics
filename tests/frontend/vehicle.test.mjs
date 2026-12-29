@@ -338,7 +338,7 @@ test("base consumption over time: a gap is no value", async () => {
   const list = { ...c, tables: new Set(["history"]) };
   const show = (n, gaps, context = c) => card(context, { ...LEARNED, history: months(n, gaps) }, title);
   const chart = show(3, [1]);
-  assert.ok(chart.text.includes("kWh/100 km · Monthly, from up to 12 months"));
+  assert.ok(chart.text.includes("kWh/100 km without extra per trip · Monthly, from up to 12 months"));
   assert.equal(chart.all("svg")[0].attributes["aria-label"], "Chart of the base consumption per month");
   assert.deepEqual([chart.all("circle").length, chart.all("whisker").length], [2, 2]);
   assert.deepEqual(chart.all("rect").map((x) => x.attributes["aria-label"]), [
