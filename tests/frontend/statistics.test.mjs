@@ -229,7 +229,7 @@ test("the tiles with a filter", async () => {
   const modelled = Object.keys(tiles).filter((n) => tiles[n].lines[0] === "Distributed by the model");
   assert.deepEqual(modelled, ["Consumption while driving", "Driving energy"]);
   assert.deepEqual(rows.map((r) => r.split(" | ")[0]), [
-    "Distance", "Trips", "Driving energy", "Consumption while driving",
+    "Distance", "Trips", "Driving energy", "Consumption while driving", "Consumption at 110 km/h",
   ]);
   assert.ok(notes.includes("66 km not assignable"));
   assert.equal(page.all("groups").length, 0);
@@ -636,7 +636,9 @@ test("the list of figures", async () => {
     "Distance", "Single trips", "Maybe several trips", "Energy used", "Consumption with parking",
     "Into battery", "Counted by the wallbox",
   ];
-  const model = ["Driving energy", "Consumption while driving", "Standby consumption"];
+  const model = [
+    "Driving energy", "Consumption while driving", "Consumption at 110 km/h", "Standby consumption",
+  ];
   const { options, notes, find } = await show(example("year"), example("year distance"));
   assert.deepEqual(options(), [["From readings", readings], ["Distributed by the model", model]]);
   assert.ok(notes.includes("km · From readings"));
@@ -645,12 +647,12 @@ test("the list of figures", async () => {
   const chosen = await show(example("year driver-a"), example("year driving"));
   assert.deepEqual(chosen.options(), [
     ["From readings", ["Distance", "Trips"]],
-    ["Distributed by the model", ["Driving energy", "Consumption while driving"]],
+    ["Distributed by the model", ["Driving energy", "Consumption while driving", "Consumption at 110 km/h"]],
   ]);
   assert.ok(chosen.notes.includes("kWh · Distributed by the model"));
   for (const [figure, says] of [
     ...["distance", "trips", "combined", "used", "total_consumption", "charged", "wallbox"].map((f) => [f, "From readings"]),
-    ...["driving", "driving_consumption", "standby"].map((f) => [f, "Distributed by the model"]),
+    ...["driving", "driving_consumption", "converted_consumption", "standby"].map((f) => [f, "Distributed by the model"]),
   ]) {
     const { notes: found } = await show(example("year"), { ...example("year distance"), figure });
     const unit = { distance: "km · ", trips: "", combined: "" }[figure] ?? (/consumption/.test(figure) ? "kWh/100 km · " : "kWh · ");
@@ -687,10 +689,11 @@ test("two cards, nothing in both", async () => {
     },
     {
       title: "Distributed by the model", sub: "Battery level distributed to trips and parking",
-      names: ["Driving energy", "Consumption while driving", "Standby consumption", "Other trips, estimated"],
+      names: ["Driving energy", "Consumption while driving", "Consumption at 110 km/h",
+        "Standby consumption", "Other trips, estimated"],
     },
   ]);
-  assert.equal(rows.at(-5), "Charges | 25");
+  assert.equal(rows.at(-6), "Charges | 25");
   // the estimate names what it covers: the other trips, or all without a driving energy
   assert.equal(rows.at(-1), "Other trips, estimated | not contained in driving energy | 3.0 kWh");
   Object.assign(data.figures.driving, NONE, { reason: "below_resolution" });
@@ -799,8 +802,8 @@ test("by driver and by length", async () => {
   const heads = ["", "Distance", "Trips", "Driving energy (kWh)", "kWh/100 km"];
   assert.deepEqual([drivers.title, drivers.sub, drivers.heads], ["By driver", "Energy distributed by the model", heads]);
   assert.deepEqual(drivers.rows, [
-    ["Anna <b>", "2,282 km", "85", "465.1", "20.4"],
-    ["Beninactive", "1,876 km", "67", "362.0", "19.3"],
+    ["Anna <b>", "2,282 km", "85", "465.1", "20.4At 110 km/h: 19.4"],
+    ["Beninactive", "1,876 km", "67", "362.0", "19.3At 110 km/h: 19.3"],
     ["Unexplained", "66 km", "", "", ""],
   ]);
   assert.deepEqual([lengths.title, lengths.sub, lengths.heads], ["By trip length", "Energy distributed by the model", heads]);
@@ -819,7 +822,7 @@ test("by driver and by length", async () => {
     Object.assign(ben.driving, NONE, { reason: "no_energy" });
   });
   const [first, second, third] = more.found[0].rows;
-  assert.equal(first[4], "20.4for 80% of the distance");
+  assert.equal(first[4], "20.4for 80% of the distanceAt 110 km/h: 19.4");
   assert.equal(second[3], "–Energy unknown");
   assert.deepEqual(third.slice(0, 3), ["Without driver", "40 km", "2"]);
   assert.equal(more.found[0].buttons.at(-1).dataset.id, "by-driver:open");
@@ -837,12 +840,65 @@ test("by driver and by length", async () => {
   assert.deepEqual(none.found.map((g) => g.title), ["By trip length"]);
 });
 
+test("the consumption at the base speed", async () => {
+  // LOG-44.1 to LOG-44.5, T-LOG-33
+  const row = "stats-row-converted_consumption";
+  const shown = async (change = () => {}, changes = {}) => {
+    const data = example("year");
+    change(data, data.figures.converted_consumption);
+    const { page, rows } = await show(data, null, { open: new Set([row]), ...changes });
+    const names = texts(page.all("dt"));
+    return {
+      closed: rows.find((r) => /11?0 km\/h|68 mph/.test(r)), page,
+      lines: Object.fromEntries(page.all("dd").map((dd, i) => [names[i], dd.children.map((x) => plain(x.text ?? x))])),
+    };
+  };
+  const only = "Only the air resistance is converted. Wind, cold and driving style stay in the value.";
+  const { closed, lines } = await shown();
+  assert.equal(closed, "Consumption at 110 km/h | Trips from 50 km on | 19.4 kWh/100 km | -13% to 2030 (22.2) uncertain");
+  assert.equal(lines["Based on"][0], "Distributed by the model, then converted");
+  assert.deepEqual([lines.Possible, lines.Notes], [["17.2 to 21.0 kWh/100 km"], [only]]);
+  // the share is that of the long trips; without a value the reason stands there
+  const part = await shown((_, q) => (q.share = 0.7));
+  assert.match(part.closed, /\| Trips from 50 km on \| for 70% of these trips' distance \|/);
+  assert.deepEqual(part.lines.Notes, [only, "for 70% of these trips' distance"]);
+  for (const [reason, text] of [["not_convertible", "No trip can be converted"], ["no_long_trip", "No trip from 50 km on"]]) {
+    const none = await shown((_, q) => Object.assign(q, NONE, { reason }));
+    assert.equal(none.closed, `Consumption at 110 km/h | Trips from 50 km on | ${text} | –`);
+  }
+  // in no year a value: no row, neither while the figures are not there yet
+  const nothing = (data) => {
+    Object.assign(data.figures.converted_consumption, NONE, { reason: "not_convertible" });
+    for (const y of data.comparisons.converted_consumption.years) Object.assign(y, NONE);
+  };
+  assert.equal((await shown(nothing)).closed, undefined);
+  assert.equal((await shown((data) => { nothing(data); data.figures = null; })).closed, undefined);
+  assert.equal((await shown((data) => { nothing(data); data.comparisons = null; })).closed, undefined);
+  // an odometer in miles
+  const miles = await shown((data) => (data.unit = "mi"));
+  assert.match(miles.closed, /^Consumption at 68 mph \| Trips from 31 mi on/);
+  // German
+  const german = await shown(undefined, { ...(await context("de")), open: new Set([row]) });
+  assert.match(german.page.text, /Verbrauch bei 110 km\/hFahrten ab 50 km/);
+  // by driver and by length: a second line, only where there is a value
+  const groups = async (change = () => {}) => (await shown(change)).page.all("groups")
+    .map((card) => card.all("tbody")[0].all("tr").map((tr) => plain(tr.all("td").at(-1).text)));
+  const [drivers, lengths] = await groups();
+  assert.match(drivers[0], /At 110 km\/h: 19\.4$/);
+  assert.match(drivers[1], /At 110 km\/h: 19\.3$/);
+  assert.deepEqual(lengths.map((x) => x.includes("At 110")), [false, false, true, false, false]);
+  const [[anna]] = await groups((data) => {
+    data.groups.drivers.groups[0].converted_consumption.share = 0.5;
+  });
+  assert.match(anna, /At 110 km\/h: 19\.4for 50% of these trips' distance$/);
+});
+
 test("every reason has a text in both languages", async () => {
   // LOG-39.4; T-STA-04
   for (const lang of ["en", "de"]) {
     const c = await context(lang);
     globalThis.missingTexts = [];
-    for (const reason of [...Object.keys(REASONS), "no_value", "no_evidence", "too_short", "no_charge", "no_energy"]) {
+    for (const reason of [...Object.keys(REASONS), "no_value", "no_evidence", "too_short", "no_charge", "no_energy", "no_long_trip", "not_convertible"]) {
       assert.ok(c.t(`stats_reason.${reason}`), reason);
     }
     for (const reason of ["conflict", "charging_possible", "charge_bridged", "below_resolution", "no_anchor", "end_open"]) {

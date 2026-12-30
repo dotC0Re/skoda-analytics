@@ -364,6 +364,13 @@ def trip_energy(
         "reason": e.reason,
         "flags": list(e.flags),
         "expected": rounded(e.expected),
+        "converted": e.converted  # LOG-43.1
+        and {
+            "value": rounded(e.converted.value),
+            "lo": rounded(e.converted.lo),
+            "hi": rounded(e.converted.hi),
+            "speed": round(e.converted.speed),
+        },
     }
 
 

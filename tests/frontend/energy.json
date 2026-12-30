@@ -9,7 +9,8 @@
       "method": "window",
       "reason": null,
       "flags": [],
-      "expected": null
+      "expected": null,
+      "converted": null
     },
     "allocated": {
       "value": 4.235,
@@ -22,7 +23,8 @@
       "flags": [
         "provisional"
       ],
-      "expected": null
+      "expected": null,
+      "converted": null
     },
     "implausible": {
       "value": 11.55,
@@ -36,7 +38,8 @@
         "provisional",
         "implausible"
       ],
-      "expected": null
+      "expected": null,
+      "converted": null
     },
     "estimate": {
       "value": null,
@@ -47,7 +50,8 @@
       "method": "estimate",
       "reason": "below_resolution",
       "flags": [],
-      "expected": null
+      "expected": null,
+      "converted": null
     },
     "unexplained": {
       "value": 3.079,
@@ -60,7 +64,8 @@
       "flags": [
         "provisional"
       ],
-      "expected": null
+      "expected": null,
+      "converted": null
     },
     "conflict": {
       "value": null,
@@ -73,7 +78,8 @@
       "flags": [
         "provisional"
       ],
-      "expected": null
+      "expected": null,
+      "converted": null
     },
     "assumed": {
       "value": 2.689,
@@ -87,7 +93,8 @@
         "provisional",
         "assumed_uncharged"
       ],
-      "expected": null
+      "expected": null,
+      "converted": null
     },
     "possible": {
       "value": null,
@@ -98,7 +105,8 @@
       "method": null,
       "reason": "charging_possible",
       "flags": [],
-      "expected": null
+      "expected": null,
+      "converted": null
     },
     "replaced": {
       "value": null,
@@ -111,7 +119,8 @@
       "flags": [
         "charge_bridged"
       ],
-      "expected": null
+      "expected": null,
+      "converted": null
     },
     "bridged": {
       "value": null,
@@ -125,7 +134,8 @@
         "provisional",
         "charge_bridged"
       ],
-      "expected": null
+      "expected": null,
+      "converted": null
     },
     "nothing": {
       "value": null,
@@ -138,7 +148,8 @@
       "flags": [
         "provisional"
       ],
-      "expected": null
+      "expected": null,
+      "converted": null
     },
     "surrounding": {
       "value": null,
@@ -152,7 +163,8 @@
         "charge_bridged",
         "start_unsettled"
       ],
-      "expected": null
+      "expected": null,
+      "converted": null
     },
     "after_full": {
       "value": 3.078,
@@ -166,7 +178,27 @@
         "provisional",
         "near_full"
       ],
-      "expected": null
+      "expected": null,
+      "converted": null
+    },
+    "long": {
+      "value": 19.245,
+      "lo": 18.48,
+      "hi": 21.56,
+      "estimate": null,
+      "consumption": 16.037,
+      "method": "window",
+      "reason": null,
+      "flags": [
+        "provisional"
+      ],
+      "expected": null,
+      "converted": {
+        "value": 20.037,
+        "lo": 17.701,
+        "hi": 22.708,
+        "speed": 90
+      }
     }
   },
   "charges": {

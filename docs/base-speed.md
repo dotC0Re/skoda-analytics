@@ -1,8 +1,8 @@
 # Consumption at a base speed: strategy
 
 **Status:** Approved by the owner on 2026-12-30 with the recommendations of
-section 6. The rules stand in the draft [`spec-0.6.md`](spec-0.6.md), which counts
-where the two differ. Nothing is built.
+section 6. The rules stand in [`spec-0.6.md`](spec-0.6.md), which counts where
+the two differ.
 
 **Aim:** Trips at different speeds become comparable: "What would this trip
 have consumed at 110 km/h?" The measured consumption stays what it is and is

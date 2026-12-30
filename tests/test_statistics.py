@@ -165,7 +165,7 @@ async def test_an_answer(ready: Any, client: Client) -> None:  # noqa: F811
     assert [y["obstacle"] for y in use["years"][:3]] == [None, None, "no_value"]
     assert answer["comparisons"]["trips"]["to_previous"]["certain"] is False
     assert answer["comparisons"]["wallbox"]["current"]["obstacle"] is None
-    assert [len(c["years"]) for c in answer["comparisons"].values()] == [10] * 10
+    assert [len(c["years"]) for c in answer["comparisons"].values()] == [10] * 11
 
     parts = await client.ok("statistics_parts", **MAY, parts="day", figure="distance")
     assert parts["period"] == {k: period[k] for k in parts["period"]}
@@ -355,7 +355,7 @@ async def test_drivers(ready: Any, client: Client) -> None:  # noqa: F811
     assert one["figures"]["distance"]["value"] == 45
     assert one["figures"]["used"]["reason"] == "filtered"
     assert list(one["comparisons"]) == [
-        "distance", "trips", "driving", "driving_consumption"
+        "distance", "trips", "driving", "driving_consumption", "converted_consumption"
     ]  # fmt: skip
     # 10 of 100 km are open.
     assert one["comparisons"]["distance"]["current"]["obstacle"] == "unassigned"

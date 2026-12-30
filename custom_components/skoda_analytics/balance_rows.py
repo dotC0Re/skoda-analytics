@@ -86,6 +86,7 @@ class SegmentRow(NamedTuple):
     flags: int
     first_increase_at: int
     last_increase_at: int
+    state: str
     energy: dict[str, Any]
 
 
@@ -141,7 +142,7 @@ TABLES: Final = (
         "segment_id",
         "segment_id, vehicle_id, class, source, unit, chain, odo_start, odo_end,"
         " start_lo, start_hi, end_lo, end_hi, flags, first_increase_at,"
-        " last_increase_at, evidence",
+        " last_increase_at, state, evidence",
     ),
     (
         "charges",

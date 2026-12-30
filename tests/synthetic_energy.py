@@ -72,6 +72,12 @@ class FakeVehicle:
         kwh = float(len(segments))
         return Part(Quantity(kwh, kwh, kwh)) if kwh else Part()
 
+    def converted(self, start: int, end: int, segments: Any) -> Part:
+        """60 km with 20 kWh/100 km for every trip that is asked for."""
+        km = 60.0 * len(segments)
+        use = Quantity(20.0, 17.0, 24.0)
+        return Part(Quantity(km / 5, km / 5, km / 5), use, km) if km else Part()
+
     def doubts(self, start: int, end: int) -> Doubts:
         return self.unsure
 

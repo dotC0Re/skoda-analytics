@@ -30,6 +30,7 @@ from custom_components.skoda_analytics.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.skoda_analytics.energy_model import (
+    AtBaseSpeed,
     ChargeEnergy,
     ChargingEfficiency,
     Coefficient,
@@ -742,7 +743,7 @@ def fake_march() -> FakeVehicle:
         trips={
             11: TripEnergy(
                 1.23456, 1.0, 1.5, None, 12.34567, "window", None, ("provisional",),
-                1.11111,
+                1.11111, AtBaseSpeed(22.34567, 20.0, 25.0, 84.6),
             ),
             12: TripEnergy(
                 None, -0.25, 0.9, 0.55555, None, "estimate", "below_resolution"
@@ -812,7 +813,7 @@ def without_energy(value: Any) -> Any:
 async def test_energy_in_the_answers(
     hub: Any, client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """T-LOG-12, T-LOG-13: LOG-10.1 to 10.4, LOG-11.1 to 11.3.
+    """T-LOG-12, T-LOG-13, T-LOG-33: LOG-10.1 to 10.4, 11.1 to 11.3, 43.1, STA-13.5.
 
     Null and 0 stay apart, and everything is rounded like the distances.
     """
@@ -849,15 +850,20 @@ async def test_energy_in_the_answers(
     estimate, shown = rows_of(after["logbook"])
     # The same fields as in the logbook, except those of entries.
     assert view["last_trip"].items() <= estimate.items()
+    # STA-13.5: only trips have a consumption at the base speed, no sum.
+    assert "converted" in view["last_trip"]["energy"]
+    assert not [k for k in view["current"]["energy"] if "converted" in k]
     assert shown["energy"] == {
         "value": 1.235, "lo": 1.0, "hi": 1.5, "estimate": None,
         "consumption": 12.346, "method": "window", "reason": None,
         "flags": ["provisional"], "expected": 1.111,
+        # LOG-43.1: the speed is a whole number
+        "converted": {"value": 22.346, "lo": 20.0, "hi": 25.0, "speed": 85},
     }  # fmt: skip
     assert estimate["energy"] == {  # the estimate never stands in `value`
         "value": None, "lo": -0.25, "hi": 0.9, "estimate": 0.556,
         "consumption": None, "method": "estimate", "reason": "below_resolution",
-        "flags": [], "expected": None,
+        "flags": [], "expected": None, "converted": None,
     }  # fmt: skip
     assert not any("energy" in s for d in after["logbook"]["days"] for s in d["strip"])
     empty, full = rows_of(after["charge_entries"])
@@ -1216,7 +1222,7 @@ async def test_energy_in_diagnostics_and_logs(
         data = await async_get_config_entry_diagnostics(hass, hub)
         assert data["energy"] == (
             state
-            and {"energy_version": 6, "algorithm_version": state[0], "error": state[1]}
+            and {"energy_version": 7, "algorithm_version": state[0], "error": state[1]}
         )
         assert [(v["capacity_set"], v["energy"]) for v in data["vehicles"]] == [
             (True, energy), (False, None),
@@ -1335,7 +1341,8 @@ async def test_shapes_of_the_answers(
     await client.ok("command", **marker | {"kind": "change_marker"} | changed)
     ids = (1, 2, 3)
     fake = FakeVehicle(
-        trips={i: TripEnergy() for i in ids}, charges={i: ChargeEnergy() for i in ids}
+        trips={i: TripEnergy(converted=AtBaseSpeed(20, 18, 23, 85)) for i in ids},
+        charges={i: ChargeEnergy() for i in ids},
     )
     young = replace(learned().changes[0], detected=now_us())
     fake.shown = replace(learned(), changes=(young,))

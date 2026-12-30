@@ -20,8 +20,8 @@ export function between(c, q, full, bare = full) {
 const range = (c, q) => between(c, q, kwh(c), tenth(c));
 
 /** A text of a fixed list; a value that this page does not know as its key. */
-export const named = (c, group, value) =>
-  c.tv(group, value.replaceAll("+", "_")) || value; // keys of texts have no "+"
+export const named = (c, group, value, words) =>
+  c.tv(group, value.replaceAll("+", "_"), words) || value; // keys of texts have no "+"
 
 const notes = (c, flags) => flags.map((f) => named(c, "energy_flag", f)).join(", ");
 
@@ -153,9 +153,22 @@ function amount(c, e, reason) {
   return reason ? `${text} · ${reason}` : text;
 }
 
+export const BASE_SPEED = 110; // km/h (PAR-117)
+
+/** The consumption at the base speed, only if there is one (LOG-43.2, 43.3). */
+function atBaseSpeed(c, q, unit) {
+  if (!q) return "";
+  const lines = [
+    c.t("time.approx", { time: c.f.consumption(q.value) }),
+    between(c, q, c.f.consumption, tenth(c)),
+    c.t("energy.drag_speed", { speed: c.f.speed(q.speed, unit) }),
+  ];
+  return lines.filter(Boolean).map((text) => h("div", {}, text));
+}
+
 const why = (c, reason) => (reason ? named(c, "energy_reason", reason) : "");
 
-/** The lines of an opened trip (LOG-13.2). */
+/** The lines of an opened trip (LOG-13.2, LOG-43). */
 export function tripEnergy(c, trip) {
   const e = trip.energy;
   if (!e) return [];
@@ -175,6 +188,10 @@ export function tripEnergy(c, trip) {
     [
       c.t("energy.consumption"),
       e.consumption === null ? "" : c.f.consumption(e.consumption),
+    ],
+    [
+      c.t("energy.at_speed", { speed: c.f.speed(BASE_SPEED, trip.unit) }),
+      atBaseSpeed(c, e.converted, trip.unit),
     ],
     [c.t("energy.origin"), e.method ? named(c, "energy_method", e.method) : ""],
     [c.t("energy.notes"), notes(c, e.flags)],

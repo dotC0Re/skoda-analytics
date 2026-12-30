@@ -608,6 +608,8 @@ def vehicle_evidence(
             "temp": temperature(sensors, ends, seg.start_hi, track.p),
             "trip": track.watch(lo, seg.end_hi, first, last),  # type: ignore[arg-type]
         }
+        if not app:
+            energy["readings"] = [list(x) for x in seg.readings]
         result.segments[segment_id(seg)] = energy
         park = segment_park(seg.start_hi, seg.end_lo, seg.end_hi)
         order = segment_order(seg.start_hi, seg.odo_start)

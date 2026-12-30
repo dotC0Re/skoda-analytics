@@ -72,6 +72,10 @@ Energy (since 0.3.0):
   levels and the assumed limits. An estimate, taken from other trips, stands in
   for a trip too short to have a value of its own; it is kept apart and never
   added to a sum.
+- Consumption at 110 km/h (since 0.6.0): what a trip from 50 km on would have
+  used at that speed, in the opened trip and in the statistics. Only the air
+  resistance is converted; wind, cold and driving style stay in the value. It
+  needs trips recorded by this integration, not those of the app export.
 - Base consumption (since 0.3.2): what the vehicle uses per 100 km, without the
   extra energy each start costs. It is learned from all trips between two
   charges of the last year and has no value until it is known to 5 %, mostly

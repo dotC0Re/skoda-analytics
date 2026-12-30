@@ -1,4 +1,4 @@
-"""Energy balance over the published rows (ENE-23 to ENE-41, ANA-08; D-52 to D-54).
+"""Energy balance over the published rows (ENE-23 to ENE-44, ANA-08; D-52 to D-54).
 
 `compute` is a pure function of the rows of one published run, the capacities,
 the time zone and what a person has entered. The way of the data:
@@ -20,6 +20,7 @@ from collections.abc import Container, Iterable, Mapping, Sequence
 from itertools import accumulate
 from typing import TYPE_CHECKING, Final
 
+from . import drag
 from .balance_chain import Node, Park, Run, clipped, share, standing
 from .balance_rows import (
     BalanceParams,
@@ -37,6 +38,7 @@ from .energy import EPS, INF, RECEIPT, TRIP, UNEXPLAINED, WALLBOX, Band
 from .energy_model import (
     FLAGS,
     REASONS,
+    AtBaseSpeed,
     ChargeEnergy,
     ChargingEfficiency,
     Doubts,
@@ -51,7 +53,9 @@ from .energy_model import (
     VehicleEntries,
 )
 from .estimate import QualifiedRun, rate
-from .segments import CANDIDATE_TRIP
+from .segments import CANDIDATE_TRIP, MYSKODA
+from .segments import OPEN as RUNNING
+from .units import km_per
 
 if TYPE_CHECKING:
     from zoneinfo import ZoneInfo
@@ -89,6 +93,11 @@ class Vehicle:
         self._trip_times = _Times((n.start_hi, n.start_hi) for n in solved.trips)
         self._park_times = _Times((p.start, p.end) for p in solved.parks)
         self._charge_times = _Times((n.start_hi, n.start_hi) for n in solved.charges)
+        self._speeds = {
+            n.row.segment_id: v
+            for n in solved.trips
+            if (v := self._convertible(n)) is not None
+        }
         self.trips = {n.row.segment_id: self._trip(n) for n in solved.trips}
         self.charges = {n.row.charge_id: self._charge(n) for n in solved.charges} | {
             c.row.charge_id: self._public_charge(c, counts)
@@ -156,6 +165,61 @@ class Vehicle:
             self.solved.model.expected(n.start_hi, drive_of(n))
             if n.row.cls == CANDIDATE_TRIP
             else None,
+            self._at_base_speed(n),
+        )
+
+    # -- at one speed (ENE-42 to ENE-44) --------------------------------------
+    def _convertible(self, n: Node) -> drag.Speed | None:
+        """The speed of a trip that can be converted (ENE-43.1)."""
+        row, p = n.row, drag.PARAMS
+        if (
+            row.cls != CANDIDATE_TRIP
+            or row.source == MYSKODA
+            or row.state == RUNNING
+            or n.km < p.base_min_distance - EPS
+            or consumption_of(n, self._point, self._p) is None
+            or None in n.range
+        ):
+            return None
+        v = drag.speed_of(row.energy.get("readings") or (), n.km, km_per(row.unit))
+        return None if v is None or v.value < p.base_min_speed - EPS else v
+
+    def _at_base_speed(self, n: Node) -> AtBaseSpeed | None:
+        """ENE-43.2 to 43.5."""
+        speed = self._speeds.get(n.row.segment_id)
+        if speed is None:
+            return None
+        energy = tuple(x * self._point for x in (n.value, *n.range))  # type: ignore[operator]
+        found = drag.convert(energy, [(n.km, speed)])  # type: ignore[arg-type]
+        if found is None or max(found.down, found.up) > (
+            drag.PARAMS.base_range_max + EPS
+        ):
+            return None
+        value, down, up = found
+        return AtBaseSpeed(value, max(0.0, value - down), value + up, speed.value)
+
+    def converted(self, start: float, end: float, segments: Container[int]) -> Part:
+        """Chosen trips at the base speed (ENE-44.1, 44.2)."""
+        trips = [
+            n
+            for n in self._moved(start, end)
+            if n.row.segment_id in segments and n.row.segment_id in self._speeds
+        ]
+        if not trips:
+            return Part()
+        value = self._point * sum(n.value for n in trips)  # type: ignore[misc]
+        ways = [(n.km, self._speeds[n.row.segment_id]) for n in trips]
+        found = drag.convert((value, *self._outer(trips)), ways)  # type: ignore[arg-type]
+        if found is None:
+            return Part()
+        km = sum(n.km for n in trips)
+        use = found.value, max(0.0, found.value - found.down), found.value + found.up
+        flags = {f for n in trips for f in n.flags if f in _SUM_FLAGS}
+        return Part(
+            Quantity(*(x * km / 100 for x in use)),
+            Quantity(*use),
+            km,
+            flags=_flags(flags),
         )
 
     def _charge(self, n: Node) -> ChargeEnergy:

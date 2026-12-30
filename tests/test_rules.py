@@ -1,4 +1,4 @@
-"""The rules of the specifications 0.3 to 0.5 and the tests that name them (T-QAS-04).
+"""The rules of the specifications 0.3 to 0.6 and the tests that name them (T-QAS-04).
 
 Only the naming is checked; whether a test decides its rule is what
 `scripts/fault_sample.py` is for.
@@ -71,6 +71,7 @@ def test_every_rule_and_only_rules_are_named() -> None:
         ("spec-0.4.x.md", 4),
         ("spec-0.5.md", 4),
         ("spec-0.5.x.md", 4),
+        ("spec-0.6.md", 4),
     ):
         spec = (ROOT / "docs" / name).read_text(encoding="utf-8")
         section = spec.split(f"\n## {first} ")[1].split(f"\n## {first + 1} ")[0]
@@ -83,6 +84,7 @@ def test_every_rule_and_only_rules_are_named() -> None:
     assert {"LOG-20.7", "LOG-29.2", "SEC-07.6", "DBS-10.4", "ENE-41.3"} <= rules
     assert {"STA-06.1", "STA-07.7", "STA-09.5", "STA-10.9", "STA-12.6"} <= rules
     assert {"LOG-38.1", "LOG-40.12", "LOG-42.5"} <= rules
+    assert {"ENE-42.6", "ENE-44.4", "STA-13.5", "LOG-44.5"} <= rules
     # Replaced by the learned consumption (spec-0.3-model.md, section 8).
     rules -= REPLACED
     mentioned, decided = set(), set()

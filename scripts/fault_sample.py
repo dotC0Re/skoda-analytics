@@ -39,8 +39,8 @@ ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = Path("custom_components", "skoda_analytics")
 PURE = (
     "units", "energy", "segments", "charging", "periods", "spans", "comparison",
-    "validation", "estimate", "consumption", "energy_evidence", "balance_rows",
-    "balance_chain", "balance_solve", "balance", "corrections",
+    "validation", "estimate", "consumption", "energy_evidence", "drag",
+    "balance_rows", "balance_chain", "balance_solve", "balance", "corrections",
 )  # fmt: skip
 # Modules that are parts of one and share its tests.
 TESTS = {f"balance_{part}": "balance" for part in ("rows", "chain", "solve")}
@@ -74,6 +74,7 @@ _AGAIN = "the month is entered a second time, with the same result"
 _BEGIN = "set before it is read, because both sums start at 0"
 _UNUSED = "only the errors of the full fit are read"
 _ORDER = "only own before ha_history matters here"
+_USER = "read by balance.py only; test_balance.py has its limits"
 EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
     "corrections": {
         "_WIDTH: Final = 50.0": {
@@ -137,6 +138,22 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
         "if q <= x <= p:": {
             "q <= x <= p -> q < x <= p": _FACTOR,
             "q <= x <= p -> q <= x < p": _FACTOR,
+        },
+    },
+    "drag": {
+        "_EPS: Final = 1e-9  # rounding of the arithmetic, for limits that include"
+        " a value": {"_EPS: Final = 1e-09 -> _EPS: Final = 2e-09": _EPS},
+        "base_min_distance: float = 50.0  # PAR-120, km": {
+            "base_min_distance: float = 50.0 -> base_min_distance: float = 100.0": _USER
+        },
+        "base_range_max: float = 5.0  # PAR-125, kWh/100 km": {
+            "base_range_max: float = 5.0 -> base_range_max: float = 10.0": _USER
+        },
+        "series, time, way = [], 0.0, 0.0": {
+            "([], 0.0, 0.0) -> ([], 1.0, 0.0)": _DIGITS
+        },
+        "if not read or read < p.read_share * km - _EPS:": {
+            "read < p.read_share * km - _EPS -> read <= p.read_share * km - _EPS": _EPS
         },
     },
     "estimate": {
@@ -256,6 +273,10 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
         },
     },
     "comparison": {
+        "or trip.distance * per_km < DRAG.base_min_distance - EPS": {
+            "trip.distance * per_km < DRAG.base_min_distance - EPS"
+            " -> trip.distance * per_km <= DRAG.base_min_distance - EPS": _EPS
+        },
         "EPS: Final = 1e-9": {"EPS: Final = 1e-09 -> EPS: Final = 2e-09": _EPS},
         "while i < len(self.trips) and self._later[i] < end:": {
             "self._later[i] < end -> self._later[i] <= end": _SPEED
@@ -367,6 +388,18 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
         },
     },
     "balance": {
+        "or n.km < p.base_min_distance - EPS": {
+            "n.km < p.base_min_distance - EPS"
+            " -> n.km <= p.base_min_distance - EPS": _EPS
+        },
+        "return None if v is None or v.value < p.base_min_speed - EPS else v": {
+            "v.value < p.base_min_speed - EPS"
+            " -> v.value <= p.base_min_speed - EPS": _EPS
+        },
+        "if found is None or max(found.down, found.up) > (": {
+            "max(found.down, found.up) > drag.PARAMS.base_range_max + EPS"
+            " -> max(found.down, found.up) >= drag.PARAMS.base_range_max + EPS": _EPS
+        },
         "return drop >= self._p.point_min_drop - EPS": {
             "drop >= self._p.point_min_drop - EPS"
             " -> drop > self._p.point_min_drop - EPS": _EPS

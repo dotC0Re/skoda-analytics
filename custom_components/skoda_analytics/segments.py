@@ -178,6 +178,8 @@ class Segment:
     departure_at: int | None
     evidence: dict[str, str]
     chain: str = ""  # F-29: key of the first accepted value of the chain run
+    # Time and mileage of every accepted increase (ENE-42.1)
+    readings: tuple[tuple[int, float], ...] = ()
 
     @property
     def distance(self) -> float:
@@ -555,6 +557,7 @@ class _Context:
             None if departure is None else departure.at,
             evidence,
             run.chain,
+            tuple((inc.new.at, inc.new.value) for inc in group),
         )
 
     def _departure(self, prev_at: int, first_at: int) -> Change | None:

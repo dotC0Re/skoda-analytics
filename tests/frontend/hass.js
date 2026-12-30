@@ -29,7 +29,7 @@ function bounds(granularity, day) {
 const range = (lo, hi) => ({ lo, hi });
 
 /** Every situation of a trip or charge in turn, as the balance delivers it. */
-const TRIPS = ["window", "allocated", "estimate", "assumed", "implausible", "conflict"];
+const TRIPS = ["window", "allocated", "long", "estimate", "assumed", "implausible", "conflict"];
 function tripEnergy(trip) {
   if (trip.class === "unallocated") return ENERGY.trips.unexplained;
   if (trip.state === "open") return ENERGY.trips.nothing;
@@ -158,6 +158,7 @@ function synthetic() {
 // Figures without examples of their own, and one of the same unit.
 const LIKE = {
   used: "driving", combined: "trips", wallbox: "charged", driving_consumption: "total_consumption",
+  converted_consumption: "total_consumption",
   standby: "driving",
 };
 
@@ -193,6 +194,7 @@ function withoutEnergy({ figures, comparisons, groups, energy_state: reason }) {
   for (const group of Object.values(groups ?? {}).flatMap((g) => g.groups)) {
     Object.assign(group.driving, none);
     Object.assign(group.driving_consumption, none);
+    Object.assign(group.converted_consumption, none);
   }
 }
 

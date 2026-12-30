@@ -19,7 +19,7 @@ where the project stands and what comes next; it repeats no requirements.
 | 0.3 | Energy and SoC (chapter 16): balance first, then the learning model, each followed by its frontend | Stages C to F of the plan below: 0.3.0 (energy balance) released on 2026-12-26, 0.3.1 (energy views), 0.3.2 (learned consumption) and 0.3.3 (area "Vehicle") on 2026-12-27; 0.3.3 runs on R, energy and learned model are checked there; open: all areas on a computer and a phone (read part of T-LOG-04); along [`spec-0.3.md`](spec-0.3.md) (1.1; 1.0 reviewed by two independent reviewers and approved by the owner on 2026-12-26, F-37 to F-44) and [`spec-0.3.x.md`](spec-0.3.x.md); stage E along [`spec-0.3-model.md`](spec-0.3-model.md), approved on 2026-12-27 (F-48 to F-52) |
 | 0.4 | Logbook and corrections (chapter 17), then its frontend | Stage G of the plan below built in place P along [`spec-0.4.md`](spec-0.4.md), approved on 2026-12-27 (F-57 to F-67); 0.4.0 released on 2026-12-27; on R since 2026-12-29 with 0.5.5, T-LOG-25 passed except one log entry (below). Stage H built along [`spec-0.4.x.md`](spec-0.4.x.md), approved on 2026-12-27 (F-68 to F-74); 0.4.1 and 0.4.2 (texts) released on the same day, 0.4.3 (correction) on 2026-12-28; open: T-LOG-04 (write part) on R |
 | 0.5 | Statistics (chapter 18), then its frontend | Stage I built in place P along [`spec-0.5.md`](spec-0.5.md), approved on 2026-12-28 (F-75 to F-82); 0.5.0 released on 2026-12-28; T-STA-08 passed on R on 2026-12-29. Stage J built in place P along [`spec-0.5.x.md`](spec-0.5.x.md); 0.5.1 released on 2026-12-28, corrections after first use as 0.5.2 on the same day. Corrections after a full code review (0.5.3) and a restructuring (0.5.4) released together as 0.5.4, the second part of the restructuring as 0.5.5, both on 2026-12-28; 0.5.5 runs on R since 2026-12-29, 0.5.6 (module name) and 0.5.7 (hints of the statistics) released on the same day, 0.5.8 (charges at the wallbox) on 2026-12-30; T-STA-09 passed except its display, which is part of T-LOG-04; open: T-LOG-04 on a computer and a phone |
-| 0.6 | Consumption converted to 110 km/h | Stage M of the plan below; draft [`spec-0.6.md`](spec-0.6.md), not approved |
+| 0.6 | Consumption converted to 110 km/h | Stage M of the plan below, built in place along [`spec-0.6.md`](spec-0.6.md), approved on 2026-12-30 (F-91 to F-97); release and T-ENE-32 on R open |
 | Optional | Driver assignment (chapter 19), then its frontend | Optional |
 | 1.0 | Business criteria, unattended own operation (T-GRD-01) | Stage L of the plan below, in preparation: restore and corrections checked on a copy of a backup, specification 3.4; open: own operation with 0.5.5 and the R parts of the tests |
 
@@ -499,10 +499,15 @@ Two more changes for 0.5.8, ordered by the owner on the same day:
 ### M Consumption at 110 km/h (0.6.0)
 
 Wish of the owner of 2026-12-30: compare trips at different speeds, as ABRP
-does. Strategy in [`base-speed.md`](base-speed.md), draft of the rules in
-[`spec-0.6.md`](spec-0.6.md); nothing is built before its approval. Backend
-first, then the page, in one release. Learning the additional consumption by
-speed per vehicle follows once enough long trips are recorded.
+does. Strategy in [`base-speed.md`](base-speed.md), rules in
+[`spec-0.6.md`](spec-0.6.md), approved on 2026-12-30 with F-91 to F-97; what
+was found while building stands in its section 10. Backend and page are built
+and come in one release. All recorded data is evaluated once more at the first
+start, because the mileage readings of a trip are new in the evidence. On a copy
+of a backup every trip, charge, energy and sum is the same as with 0.5.8
+(T-ENE-32); the slope over the speed remains for R. Learning
+the additional consumption by speed per vehicle follows once enough long trips
+are recorded.
 
 ## First installation on R
 

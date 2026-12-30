@@ -170,6 +170,19 @@ def test_restart_and_failed_poll_while_driving() -> None:
         assert segment.flags & COVERAGE_GAP == gap
 
 
+def test_readings_of_a_segment() -> None:
+    """T-ENE-30: ENE-42.1: every accepted increase, neither more nor less."""
+    car = Car().park(12).drive(2).park(2).unavailable().drive(1, 5)
+    car.poll(value=car.odo + 500).poll(value=car.odo - 3).drive(1).park(12)
+    increases = [car.readings[i] for i in (12, 13, 17, 20)]
+    car.drive(1, 7).park(12)
+    first, second = car.run().segments
+    assert first.readings == tuple((r.at, r.value) for r in increases)
+    assert first.readings[0][0] == first.first_increase_at
+    assert first.readings[-1] == (first.last_increase_at, first.odo_end)
+    assert second.readings == ((second.first_increase_at, second.odo_end),)
+
+
 @pytest.mark.parametrize(
     ("gap", "cls"),
     [  # up to the first poll after it; PAR-33 and PAR-34 belong to the longer class

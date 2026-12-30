@@ -2058,7 +2058,9 @@
       "efficiency": "Ladewirkungsgrad",
       "on_cable": "Danach am Kabel, z. B. Heizung",
       "where": "Siehe Fahrzeugeinstellungen",
-      "too_short": "Zu wenig Strecke"
+      "too_short": "Zu wenig Strecke",
+      "at_speed": "Bei {speed}",
+      "drag_speed": "Für den Luftwiderstand zählt: ca. {speed}"
     },
     "energy_state": {
       "capacity_missing": "Akkukapazität fehlt",
@@ -2343,7 +2345,11 @@
       "last": "Bis",
       "show": "Anzeigen",
       "date": "Datum eingeben",
-      "order": "Ende vor Beginn"
+      "order": "Ende vor Beginn",
+      "long_trips": "Fahrten ab {distance}",
+      "of_long_trips": "für {share} der Strecke dieser Fahrten",
+      "only_drag": "Umgerechnet wird nur der Luftwiderstand. Wind, Kälte und Fahrweise bleiben im Wert.",
+      "converted": "Vom Modell verteilt, dann umgerechnet"
     },
     "stats_figure": {
       "distance": "Strecke",
@@ -2358,7 +2364,8 @@
       "driving": "Fahrenergie",
       "driving_consumption": "Verbrauch beim Fahren",
       "standby": "Standverbrauch",
-      "estimated": "Übrige Fahrten, geschätzt"
+      "estimated": "Übrige Fahrten, geschätzt",
+      "converted_consumption": "Verbrauch bei {speed}"
     },
     "stats_basis": {
       "observed": "Kilometerstand",
@@ -2380,7 +2387,9 @@
       "no_evidence": "Keine Aufzeichnung",
       "too_short": "Zu wenig Strecke",
       "no_charge": "Keine Ladung an der Wallbox",
-      "no_energy": "Energie unbekannt"
+      "no_energy": "Energie unbekannt",
+      "not_convertible": "Keine Fahrt umrechenbar",
+      "no_long_trip": "Keine Fahrt ab {distance}"
     }
   }
 }

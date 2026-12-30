@@ -561,6 +561,9 @@ def test_imported_trips() -> None:
         [[us(-900), us(-859), *unknown, 80, 72]],
         [[us(-600), us(-499), *unknown, 71, 90]],
     ]
+    # T-ENE-30: ENE-42.1: readings only of what was observed.
+    assert not any("readings" in e for e in app)
+    assert own["readings"][-1][1] == 1020 and len(own["readings"]) > 1
     # The parking between them, and the one up to the first own trip.
     assert app[0]["park"]["gaps"] == [[us(-860), us(-599), *unknown, 72, 71]]
     assert app[1]["park"]["gaps"] == [[us(-500), 0, None, False, 90, 50]]
@@ -895,7 +898,7 @@ def _unknown() -> Story:
 async def test_bounded_runs_give_the_evidence_of_a_rebuild(
     tmp_path: Path, story: Story
 ) -> None:
-    """T-ANA-07: ANA-08.2, 08.3 and 08.4, runs through the whole recording."""
+    """T-ANA-07: ANA-08.2, 08.3 and 08.4, ENE-42.1, runs through the whole recording."""
     db = data_set(tmp_path / "bounded.db")
     full = data_set(tmp_path / "full.db")
     bounded, rebuilt = _Runtime(db), _Runtime(full)
@@ -919,6 +922,7 @@ async def test_bounded_runs_give_the_evidence_of_a_rebuild(
         assert _evidence(db) == _evidence(full), until
     assert kept > 10
     found = _evidence(db)
+    assert all(e["readings"] for _, e in found["segment"])  # ENE-42.1
     parks = [e["park"] for name in ("segment", "charging_segment")
              for _, e in found[name]]  # fmt: skip
     if story.pauses:

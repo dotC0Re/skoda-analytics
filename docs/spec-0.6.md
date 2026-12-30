@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Version** | Draft 0.2, not approved; reviewed by an independent reviewer (section 9) |
+| **Version** | 1.0, reviewed by an independent reviewer (section 9), approved by the owner on 2026-12-30 |
 | **Date** | 2026-12-30 |
 | **Refines** | Stage M of `roadmap.md`; the strategy [`base-speed.md`](base-speed.md) |
 | **Release** | 0.6.0: consumption of longer trips converted to 110 km/h, in the opened trip and in the statistics. No schema change; one new evaluation of all recorded data at the first start |
-| **Status** | Draft. The decisions F-91 to F-95 were approved with the strategy on 2026-12-30; F-96 and F-97 are open. Earlier stage specifications stay in force; this document adds to them and replaces only what section 7 lists. |
+| **Status** | Approved on 2026-12-30: F-91 to F-95 with the strategy, F-96 and F-97 with this document. Built in place P, N and B; what was found on the way stands in section 10. Earlier stage specifications stay in force; this document adds to them and replaces only what section 7 lists. |
 
 Two trips can only be compared if they were driven at a similar speed. This
 stage answers what a trip would have consumed at 110 km/h. The consumption as
@@ -34,17 +34,17 @@ at both ends, uploads of the vehicle every 4, 7 and 10 minutes.
 
 ## 2 Owner decisions
 
-F-91 to F-95 were approved on 2026-12-30 as recommended.
+All were approved on 2026-12-30 as recommended.
 
-| ID | Question | Decision or recommendation | Affects |
+| ID | Question | Decision | Affects |
 |---|---|---|---|
 | F-91 | Base speed | **Fixed 110 km/h**, as the reference consumption of [ABRP](https://abrp.featurebase.app/articles/3305478-reference-consumption). **Alternative:** a setting, on demand | PAR-117 |
 | F-92 | Is the temperature converted as well? | **No.** **Consequence:** the value is higher in winter than the reference of ABRP, which holds for mild weather without wind | ENE-43 |
 | F-93 | From which distance on? | **50 km** | PAR-120 |
 | F-94 | Trips from the app export | **No converted value**, because only their average speed is known. **Consequence:** a comparison with the year before is possible only when both years were recorded by this integration | ENE-43.1 |
 | F-95 | Does the speed change how energy is distributed over trips? | **No.** a(T) + b · distance stays, and no existing value changes | ENE-43.6 |
-| F-96 | Is the additional consumption by speed (k) learned at once? | **Recommendation: not yet.** At first 10 ± 3 applies to every vehicle; the range contains the uncertainty. **Consequence:** trips far from 110 km/h have a wide range. **Alternative:** learn it now, which nobody could check before enough long trips are recorded | PAR-118, section 8 |
-| F-97 | Where is it shown? | **Recommendation:** in the opened trip, and in the statistics as one more figure and per driver. Neither in the closed row nor in the overview, and no sensor. **Alternative:** also as a sensor | LOG-43, LOG-44 |
+| F-96 | Is the additional consumption by speed (k) learned at once? | **Not yet.** At first 10 ± 3 applies to every vehicle; the range contains the uncertainty. **Consequence:** trips far from 110 km/h have a wide range. **Alternative:** learn it now, which nobody could check before enough long trips are recorded | PAR-118, section 8 |
+| F-97 | Where is it shown? | **In the opened trip**, and in the statistics as one more figure and per driver. Neither in the closed row nor in the overview, and no sensor. **Alternative:** also as a sensor | LOG-43, LOG-44 |
 
 ## 3 Developer decisions
 
@@ -173,7 +173,7 @@ joins the configuration hash.
 ## 6 Tests and order of work
 
 The rules of section 6.1 of `spec-0.3.md` apply; `tests/test_rules.py` reads
-this document as well once it is implemented. P, N, B and R as in
+this document as well. P, N, B and R as in
 `spec-0.2.x.md` and `specification.md`.
 
 | ID | Requirement | Test | Passed when | Fault it must reject |
@@ -231,3 +231,14 @@ and the data for the readings were found right. Changed:
 | "Driven: 85 km/h" would be taken for the average speed | LOG-43.2 |
 | Running trips, split trips, share of a driver undecided | ENE-43.1, 44.3, LOG-43.4 |
 | Pass criteria without a number or a grouping; missing consequences and differences | Sections 4, 6 and 7 |
+
+## 10 Found while building
+
+The rules are to be read with it:
+
+| Rule | Found | Done |
+|---|---|---|
+| ENE-43.2, 44.1 | A very fast trip with an energy far too low would get a converted value of 0 or less | Such a value is not shown: the trip has none, a sum has the reason `not_convertible` |
+| ENE-44.4 | A period in which the mileage was never known has no trips either, but "No trip from 50 km on" would claim to know that | It has the reason `no_evidence`, as the distance (STA-07.4) |
+| T-ENE-31 | "In at least 80 % of the trips and 95 % of the sums" did not say whether for each k. Many runs: k = 7 84 % and 99.7 %, k = 10 89 % and 100 %, k = 13 79 % and 95.7 %; the least are long country roads with k = 13, 36 % | The criterion is for the three k together. **Consequence:** for a vehicle whose true k lies at the edge of PAR-118 and which mostly drives slowly, the true value can lie outside the range. This ends with a learned k (section 8) |
+| LOG-44.1 | The basis "Distributed by the model" does not say that a value was converted | The opened row says "Distributed by the model, then converted" ("Vom Modell verteilt, dann umgerechnet") |

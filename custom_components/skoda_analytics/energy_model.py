@@ -19,10 +19,12 @@ Segment::
                    "report": Point},    # q_r, only for "range"
      "parked": Point,                   # first SoC from `soc_lag` on (23.3)
      "temp": Point,                     # ENE-33.5, lowest valid sensor
-     "trip": Watch, "park": Watch}
+     "trip": Watch, "park": Watch,
+     "readings": [Point, ...]}          # mileage at every accepted increase,
+                                       # in its own unit (ENE-42.1)
 
     For an imported trip `departure.kind` is "app" and `departure.soc` and
-    `parked` hold the start and end SoC of the export.
+    `parked` hold the start and end SoC of the export; it has no `readings`.
 
 Charge (only `reported` and `hidden`; a hidden one has neither `q1`, `q2`
 nor `last`)::
@@ -69,7 +71,7 @@ from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
 from typing import Final, Protocol
 
-ENERGY_VERSION: Final = 6
+ENERGY_VERSION: Final = 7
 """Version of the energy computation (ENE-31.4), apart from ALGORITHM_VERSION."""
 
 REASONS: Final = (
@@ -131,6 +133,16 @@ class Quantity:
 
 
 @dataclass(frozen=True, slots=True)
+class AtBaseSpeed:
+    """The consumption of a trip converted to PAR-117 (ENE-43), kWh/100 km."""
+
+    value: float
+    lo: float
+    hi: float
+    speed: float  # driven, as it counts for drag (ENE-42.4), km/h
+
+
+@dataclass(frozen=True, slots=True)
 class TripEnergy:
     """Energy of one segment in kWh; `value` only if it is shown (ENE-27.3)."""
 
@@ -143,6 +155,7 @@ class TripEnergy:
     reason: str | None = None
     flags: tuple[str, ...] = ()
     expected: float | None = None  # usual at this distance and temperature (ENE-37)
+    converted: AtBaseSpeed | None = None  # only a comparison (ENE-43.6)
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,7 +197,7 @@ class PeriodEnergy:
 
 @dataclass(frozen=True, slots=True)
 class Part:
-    """The energy of a part of a period's items (STA-08, STA-11.5)."""
+    """The energy of a part of a period's items (STA-08, STA-11.5, STA-13)."""
 
     energy: Quantity = Quantity()
     consumption: Quantity = Quantity()  # kWh/100 km
@@ -292,6 +305,9 @@ class VehicleEnergy(Protocol):
         self, start: int, end: int, segments: Container[int], has_evidence: bool
     ) -> Part:
         """The driving energy of chosen trips by segment_id (STA-11.5)."""
+
+    def converted(self, start: int, end: int, segments: Container[int]) -> Part:
+        """Chosen trips at the base speed (ENE-44); `known` stays 0."""
 
     def doubts(self, start: int, end: int) -> Doubts:
         """What the period assumes about charging (STA-07.5)."""

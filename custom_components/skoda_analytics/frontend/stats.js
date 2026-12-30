@@ -1,11 +1,11 @@
-// The area "Statistics" (LOG-38 to LOG-42): figures of a period beside those of
+// The area "Statistics" (LOG-38 to LOG-42, LOG-44): figures of a period beside those of
 // earlier years. Nothing is computed here: what can be compared, what is certain
 // and what a mean contains is delivered. `c.stats` is what was chosen.
 
 import { chartCard, plot, table, target } from "./chart.js";
 import { h, note, tag, tile } from "./dom.js";
-import { between, energyState, named } from "./energy.js";
-import { axis } from "./format.js";
+import { BASE_SPEED, between, energyState, named } from "./energy.js";
+import { axis, MILE } from "./format.js";
 import { editing, formOf, moment, row } from "./parts.js";
 
 const KINDS = ["week", "month", "quarter", "season", "year", "all", "range"];
@@ -15,15 +15,16 @@ export const PARTS = {
 };
 const LENGTHS = ["short", "middle", "long"];
 const LIMITS = [10, 50]; // km
-const MILE = 1.609344; // km
+const LONG = 50; // km (PAR-120)
 
 // The two cards and groups of the list: nothing stands in both (LOG-41.1).
 const READINGS = ["distance", "trips", "combined", "used", "total_consumption", "charged", "wallbox"];
-const MODEL = ["driving", "driving_consumption", "standby"];
-const FILTERED = ["distance", "trips", "driving", "driving_consumption"]; // STA-11.2
+const CONVERTED = "converted_consumption"; // to one speed (STA-13)
+const MODEL = ["driving", "driving_consumption", CONVERTED, "standby"];
+const FILTERED = ["distance", "trips", "driving", "driving_consumption", CONVERTED]; // STA-11.2
 const COUNTS = ["trips", "combined"];
 const LENGTHY = ["distance", "unexplained_distance"];
-const RATIOS = ["total_consumption", "driving_consumption"];
+const RATIOS = ["total_consumption", "driving_consumption", CONVERTED];
 const CHARGING = ["charged", "wallbox"];
 const TILES = ["distance", "total_consumption", "used", "charged"];
 const FILTERED_TILES = ["distance", "trips", "driving_consumption", "driving"];
@@ -126,7 +127,11 @@ const firm = (text) => text.replace(" ", "\u00a0");
 
 /** For a driver every row of the logbook counts, not only single trips (STA-11.2). */
 const figureName = (c, name, filter) =>
-  name === "trips" && filter?.driver ? c.tv("area", "trips") : c.tv("stats_figure", name);
+  name === "trips" && filter?.driver
+    ? c.tv("area", "trips")
+    : c.tv("stats_figure", name, { speed: baseSpeed(c) });
+const baseSpeed = (c) => c.f.speed(BASE_SPEED, c.pages[0].unit);
+const longWay = (c) => c.f.length(LONG, c.pages[0].unit);
 
 const unitOf = (name, unit) => {
   if (COUNTS.includes(name)) return "";
@@ -137,11 +142,11 @@ const unitOf = (name, unit) => {
 const OWN_REASONS = [
   "before_records", "after_records", "other_unit", "boundary", "unassigned", "no_value",
   "coverage", "no_counterpart", "other_source", "no_evidence", "too_short", "no_charge",
-  "no_energy",
+  "no_energy", "no_long_trip", "not_convertible",
 ];
 const reasonText = (c, reason) =>
   OWN_REASONS.includes(reason)
-    ? named(c, "stats_reason", reason)
+    ? named(c, "stats_reason", reason, { distance: longWay(c) })
     : named(c, "energy_reason", reason);
 
 /** Why a side is not compared, or why it has no value; "" if neither. */
@@ -159,6 +164,7 @@ function shareText(c, name, q) {
   if (q.without) return c.tn("energy.charges_without", q.without);
   if (q.share === null || c.f.percent(q.share) === c.f.percent(1)) return "";
   const share = c.f.percent(q.share);
+  if (name === CONVERTED) return c.t("stats.of_long_trips", { share });
   return name === "standby" ? c.t("energy.of_parking", { share }) : c.t("energy.of_distance", { share });
 }
 
@@ -588,9 +594,12 @@ function drawing(c, name, text, parts, period, heads, rows) {
 /** One of the two cards of figures (LOG-41). */
 function card(c, group, names, data) {
   if (!names.length) return null;
-  const { period, figures, charges, unit } = data;
+  const { period, figures, charges, comparisons } = data;
   const readings = group === "readings";
-  const rows = names.map((name) => figureRow(c, name, data));
+  const some = (name) =>
+    name !== CONVERTED || // LOG-44.4: missing without a value in any year
+    [figures?.[name], ...(comparisons?.[name]?.years ?? [])].some((q) => (q?.value ?? null) !== null);
+  const rows = names.filter(some).map((name) => figureRow(c, name, data));
   const further = (name) => figures?.[name] && figureRow(c, name, data);
   const share = (key, value) =>
     value && c.f.percent(value) !== c.f.percent(0)
@@ -628,10 +637,12 @@ function figureRow(c, name, data) {
   // beside the value only a difference; why there is none is said when opened
   const compared = has && comparisons?.[name]?.current.obstacle === null && comparisons[name].to_previous;
   const other = name === "estimated"; // LOG-41.1
+  const converted = name === CONVERTED;
   const below = q ? [has ? shareText(c, name, q) : why(c, q), other ? c.t("stats.not_contained") : ""] : [];
+  if (converted) below.unshift(c.t("stats.long_trips", { distance: longWay(c) }));
   const title = other && figures.driving.value === null ? c.t("stats.all_estimated") : figureName(c, name, data.filter);
   const notes = q
-    ? [has ? "" : why(c, q), shareText(c, name, q), q.assumed ? named(c, "energy_flag", "assumed_uncharged") : ""]
+    ? [converted ? c.t("stats.only_drag") : "", has ? "" : why(c, q), shareText(c, name, q), q.assumed ? named(c, "energy_flag", "assumed_uncharged") : ""]
     : [];
   const block = (texts) => texts.map((text) => h("div", {}, text));
   return row(
@@ -648,7 +659,7 @@ function figureRow(c, name, data) {
     ],
     [
       [c.t("energy.possible"), q ? rangeText(c, name, unit, q) : ""],
-      [c.t("energy.origin"), q?.basis ? named(c, "stats_basis", q.basis) : ""],
+      [c.t("energy.origin"), converted ? c.t("stats.converted") : q?.basis ? named(c, "stats_basis", q.basis) : ""],
       [c.t("notes_title"), notes.some(Boolean) ? block(notes.filter(Boolean)) : ""],
       [c.t("stats.comparison"), lines.length ? block(lines) : ""],
       [c.t("stats.single"), single(c, name, data, comparisons?.[name])],
@@ -721,6 +732,16 @@ function groupCard(c, { unit, energy_state: state }, id, title, rest, found, nam
       .filter(Boolean)
       .map((text) => h("div", { class: "sub" }, text)),
   ];
+  /** The consumption as driven, below it the one at the base speed (LOG-44.3). */
+  const consumption = (g) => {
+    const [value, lines] = energy("driving_consumption", g.driving_consumption);
+    const { [CONVERTED]: q } = g;
+    if (q.value === null) return [value, lines];
+    const text = `${c.t("energy.at_speed", { speed: baseSpeed(c) })}: ${amount(c, CONVERTED, unit, q.value, true)}`;
+    const share = shareText(c, CONVERTED, q);
+    const more = [h("div", { class: "sub line" }, text), share ? h("div", { class: "sub" }, share) : null];
+    return [value, lines, more];
+  };
   const rows = found
     .filter((g) => g.trips || g.distance || !OPTIONAL.includes(g.driver ?? g.length))
     .map((g) => {
@@ -743,7 +764,7 @@ function groupCard(c, { unit, energy_state: state }, id, title, rest, found, nam
         firm(c.f.distance(g.distance, unit)),
         c.f.number(g.trips),
         ...(ready
-          ? [energy("driving", g.driving), energy("driving_consumption", g.driving_consumption)]
+          ? [energy("driving", g.driving), consumption(g)]
           : []),
       ];
     });

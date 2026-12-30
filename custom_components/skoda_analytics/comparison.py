@@ -1,4 +1,4 @@
-"""Figures of a period and their comparison with earlier years (STA-07 to 11).
+"""Figures of a period and their comparison with earlier years (STA-07 to 11, 13).
 
 Pure functions of the rows of one published run, its energy and the logbook.
 No Home Assistant, no database: `statistics.py` reads the rows and turns the
@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 from itertools import accumulate
 from typing import TYPE_CHECKING, Final, NamedTuple
 
+from .drag import PARAMS as DRAG
 from .energy_model import Doubts, Part, PeriodEnergy, Quantity
 from .segments import CANDIDATE_TRIP, COMBINED_SEGMENT, MYSKODA, UNALLOCATED
 from .spans import FUTURE, RUNNING, Span, compared_end
@@ -37,15 +38,18 @@ EPS: Final = 1e-9
 
 DISTANCES: Final = ("distance", "unexplained_distance", "trips", "combined")
 ENERGIES: Final = (
-    "used", "total_consumption", "driving", "driving_consumption", "standby",
+    "used", "total_consumption", "driving", "driving_consumption",
+    "converted_consumption", "standby",
     "estimated", "charged", "wallbox",
 )  # fmt: skip
 FIGURES: Final = (*DISTANCES, *ENERGIES)
 COMPARED: Final = tuple(  # STA-09.4
     f for f in FIGURES if f not in ("unexplained_distance", "estimated")
 )
-FILTERED: Final = ("distance", "trips", "driving", "driving_consumption")  # STA-11.2
-_RATIOS: Final = ("total_consumption", "driving_consumption")
+FILTERED: Final = (  # STA-11.2, 13.3
+    "distance", "trips", "driving", "driving_consumption", "converted_consumption",
+)  # fmt: skip
+_RATIOS: Final = ("total_consumption", "driving_consumption", "converted_consumption")
 _COVERAGE: Final = dict.fromkeys(_RATIOS, RATIO_COVERAGE) | dict.fromkeys(
     ("used", "driving", "standby"), SUM_COVERAGE
 )
@@ -309,6 +313,8 @@ class Period:
 
     def unsure(self, name: str) -> bool:
         """Whether something that no range contains may be missing (STA-10.8)."""
+        if name == "converted_consumption":
+            return True  # its range does not hold always (STA-13.2)
         if name in ("charged", "wallbox"):
             return self.doubts.possible or self.doubts.assumed
         if name in ("used", "total_consumption"):
@@ -348,6 +354,8 @@ class Period:
             return _of_part(self.used, name in _RATIOS)
         if name in ("driving", "driving_consumption"):
             return _of_part(self._driving(), name in _RATIOS)
+        if name == "converted_consumption":
+            return _of_part(self.converted(self.select), True)
         sums = self.sums
         if name == "estimated":
             return Figure(sums.estimated)
@@ -407,6 +415,34 @@ class Period:
             part = Part()
         return distance, number, replace(part, known=km)
 
+    def converted(self, select: Selection) -> Part:
+        """The long trips of a selection at the base speed (ENE-44, STA-13)."""
+        per_km = km_per(self.source.unit)
+        known, whole = 0.0, set()
+        for i in self.source.within(self.start, self.end):
+            trip = self.source.trips[i]
+            if (
+                trip.cls != CANDIDATE_TRIP
+                or trip.distance * per_km < DRAG.base_min_distance - EPS
+            ):
+                continue
+            distance, _, all_of_it = self._mine(i, select)
+            known += distance * per_km
+            if all_of_it:
+                whole.add(trip.segment_id)
+        if self.source.energy is None:
+            return Part(known=known, reason=self.source.energy_state)
+        part = self.source.energy.converted(self.start, self.end, whole)
+        if part.consumption.value is not None:
+            reason = None
+        elif known:
+            reason = "not_convertible"
+        elif self.seen:
+            reason = "no_long_trip"
+        else:
+            reason = "no_evidence"
+        return replace(part, known=known, reason=reason)
+
 
 def _of_part(part: Part, ratio: bool) -> Figure:
     q = part.consumption if ratio else part.energy
@@ -438,6 +474,7 @@ class Group:
     trips: int
     driving: Figure
     consumption: Figure
+    converted: Figure  # STA-13.4
 
 
 def groups(period: Period, kind: str) -> tuple[list[Group], float]:
@@ -461,7 +498,8 @@ def groups(period: Period, kind: str) -> tuple[list[Group], float]:
             replace(f, reason="no_energy") if f.value is None and not f.reason else f
             for f in figures
         )
-        found.append(Group(value, distance, number, driving, use))
+        converted = _of_part(period.converted(Selection(kind, value)), True)
+        found.append(Group(value, distance, number, driving, use, converted))
     source = period.source
     rest = sum(
         source.trips[i].distance

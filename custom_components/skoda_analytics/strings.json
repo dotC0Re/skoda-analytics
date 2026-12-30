@@ -2058,7 +2058,9 @@
       "efficiency": "Charging efficiency",
       "on_cable": "Later on the cable, e.g. heating",
       "where": "See vehicle settings",
-      "too_short": "Too little distance"
+      "too_short": "Too little distance",
+      "at_speed": "At {speed}",
+      "drag_speed": "Speed that counts for drag: approx. {speed}"
     },
     "energy_state": {
       "capacity_missing": "Battery capacity missing",
@@ -2343,7 +2345,11 @@
       "last": "To",
       "show": "Show",
       "date": "Enter a date",
-      "order": "End before start"
+      "order": "End before start",
+      "long_trips": "Trips from {distance} on",
+      "of_long_trips": "for {share} of these trips' distance",
+      "only_drag": "Only the air resistance is converted. Wind, cold and driving style stay in the value.",
+      "converted": "Distributed by the model, then converted"
     },
     "stats_figure": {
       "distance": "Distance",
@@ -2358,7 +2364,8 @@
       "driving": "Driving energy",
       "driving_consumption": "Consumption while driving",
       "standby": "Standby consumption",
-      "estimated": "Other trips, estimated"
+      "estimated": "Other trips, estimated",
+      "converted_consumption": "Consumption at {speed}"
     },
     "stats_basis": {
       "observed": "Odometer",
@@ -2380,7 +2387,9 @@
       "no_evidence": "No records",
       "too_short": "Too little distance",
       "no_charge": "No charge at the wallbox",
-      "no_energy": "Energy unknown"
+      "no_energy": "Energy unknown",
+      "not_convertible": "No trip can be converted",
+      "no_long_trip": "No trip from {distance} on"
     }
   }
 }

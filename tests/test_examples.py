@@ -30,7 +30,7 @@ from custom_components.skoda_analytics.energy_model import (
 
 from . import synthetic_consumption as simulated
 from .synthetic_energy import FakeVehicle
-from .test_balance import DAY, TZ, Log, _ene_10, gap, us
+from .test_balance import DAY, TZ, Log, _ene_10, _long, _way, gap, us
 
 FILE = Path(__file__).parent / "frontend" / "energy.json"
 MODELS = FILE.with_name("model.json")
@@ -131,6 +131,13 @@ def _full() -> Log:
     return log
 
 
+def _alone() -> Log:
+    """A long trip at 90 km/h (ENE-43)."""
+    log = Log()
+    _long(log, 1)
+    return log
+
+
 def _partly() -> Log:
     """Two charges at the wallbox, one of them with an unknown energy."""
     log = _ene_10()
@@ -200,6 +207,7 @@ def _examples() -> dict[str, Any]:
             nothing=(_drive((0, 20, None, None)), 1),
             surrounding=(_inside(), 1),
             after_full=(_full(), 2),
+            long=(_alone(), 1),
         ),
         "charges": _charges(
             wallbox=(_heated(), 1),
@@ -358,9 +366,11 @@ def _history() -> comparison.Source:
             cls = next((c for n, c in seldom.items() if day % n == 0), None)
             if not app:
                 kind = {"cls": cls} if cls else {}
-            number = log.trip(
-                at, at + 5 + km, km, round(begin), round(after), **kind
-            )  # fmt: skip
+            took = 5 + km
+            if km > 100 and not app:  # at 80 to 120 km/h
+                took = round(60 * km / (80 + km % 40))
+                kind["readings"] = _way(at, km, 60 * km / took, log.odo)
+            number = log.trip(at, at + took, km, round(begin), round(after), **kind)
             drivers[number] = (
                 None
                 if cls == "unallocated" and not app
@@ -460,7 +470,8 @@ def _statistics() -> dict[str, Any]:
         result[f"{kind} distance"] = answer(kind, "distance")
     result["future distance"] = answer("month", "distance", date(2031, 6, 9))
     result["week total_consumption"] = answer("week", "total_consumption")
-    for figure in ("distance", "trips", "total_consumption", "driving", "charged"):
+    for figure in ("distance", "trips", "total_consumption", "driving", "charged",
+                   "converted_consumption"):  # fmt: skip
         result[f"year {figure}"] = answer("year", figure)
     result["year 2030 distance"] = answer("year", "distance", before)
     return result

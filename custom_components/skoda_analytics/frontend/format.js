@@ -2,6 +2,7 @@
 // LOG-08). No DOM and no text: everything visible comes from translations.
 
 export const HOUR = 3_600_000_000; // all times are µs UTC
+export const MILE = 1.609344; // km
 
 const NUMBER_LOCALES = {
   comma_decimal: ["en-US"],
@@ -96,6 +97,9 @@ export function createFormat(locale, timeZone) {
     signed,
     plural: (n) => (plural.select(n) === "one" ? "one" : "other"),
     distance: (value, unit) => `${number(value, 1)} ${unit || "km"}`,
+    /** A speed or distance given in km/h or km, in the unit of the odometer. */
+    speed: (value, unit) => (unit === "mi" ? `${number(value / MILE)} mph` : `${number(value)} km/h`),
+    length: (value, unit) => (unit === "mi" ? `${number(value / MILE)} mi` : `${number(value)} km`),
     power: (value) => `${number(value, 1)} kW`,
     tenth,
     hundredth: (value) => fixed(value, 2),

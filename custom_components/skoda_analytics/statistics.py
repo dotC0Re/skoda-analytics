@@ -48,6 +48,7 @@ BASIS: Final = dict.fromkeys(DISTANCES, "observed") | {  # STA-07.1
     "total_consumption": "balance",
     "driving": "allocated",
     "driving_consumption": "allocated",
+    "converted_consumption": "estimated",  # STA-13.1
     "standby": "allocated",
     "estimated": "estimated",
     "charged": "balance",
@@ -323,6 +324,7 @@ def _groups(own: Period, kind: str) -> dict[str, Any]:
                 "trips": g.trips,
                 "driving": _figure(g.driving),
                 "driving_consumption": _figure(g.consumption),
+                "converted_consumption": _figure(g.converted),
             }
             for g in found
         ],

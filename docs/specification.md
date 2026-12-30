@@ -793,6 +793,15 @@ PAR-30 to PAR-49, 114 and 116 belong to trips and charging, 50 and 51 to the rea
 | PAR-113 | `length_limits` | 10 and 50 km | Assumption: errand, regular trip, journey |
 | PAR-114 | `idle_power_max` | 1.0 kW | Below the least power of a charge at a wallbox (6 A on one phase, 1.4 kW); seen on R after the end of a charge and while unplugging |
 | PAR-116 | `eval_part_rows` | 250,000 rows | About three months of one vehicle and a wallbox; bounds the memory of a rebuild (measured on the synthetic year with two vehicles: 72 MiB instead of 657 MiB, two years 79 MiB) |
+| PAR-117 | `base_speed` | 110 km/h | F-91 |
+| PAR-118 | `drag_rate` | 10 ± 3 kWh/100 km for each (100 km/h)² | Published measurement and physics (section 1 of `spec-0.6.md`); the spread is assumed |
+| PAR-119 | `base_min_speed` | 70 km/h | Assumption: below it stop-and-go counts more than drag |
+| PAR-120 | `base_min_distance` | 50 km | F-93 |
+| PAR-121 | `step_max` | 12.5 min | Between two and three polls of 5 minutes |
+| PAR-122 | `part_min` | 9.5 min | Simulated: two polls less jitter |
+| PAR-123 | `read_share` | 50 % | Assumption: more than half must be known |
+| PAR-124 | `speed_error` | −(4 + 500 / D), +(5 + 600 / D) km/h, D the distance in km | Simulated |
+| PAR-125 | `base_range_max` | 5 kWh/100 km | Assumption: a wider range says nothing about a trip |
 
 ## 12 Quality assurance
 
@@ -1061,7 +1070,7 @@ Detailed rules: TRP-06 to TRP-15, ANA-05 to ANA-07 in [`spec-0.2.md`](spec-0.2.m
 
 ## 16 Energy and SoC reconstruction (0.3)
 
-Detailed rules: ENE-23 to ENE-34, ANA-08, ANA-09 in [`spec-0.3.md`](spec-0.3.md) (balance), ENE-35 to ENE-38, ANA-10 in [`spec-0.3-model.md`](spec-0.3-model.md) (learned consumption), ENE-39 to ENE-41 in [`spec-0.4.md`](spec-0.4.md) (markers, receipts, manual link).
+Detailed rules: ENE-23 to ENE-34, ANA-08, ANA-09 in [`spec-0.3.md`](spec-0.3.md) (balance), ENE-35 to ENE-38, ANA-10 in [`spec-0.3-model.md`](spec-0.3-model.md) (learned consumption), ENE-39 to ENE-41 in [`spec-0.4.md`](spec-0.4.md) (markers, receipts, manual link), ENE-42 to ENE-44 in [`spec-0.6.md`](spec-0.6.md) (consumption at 110 km/h).
 
 **ENE-01 SoC interpolation (core function):** Produces **model-based allocations**, not measurements. For connected, sufficiently observed windows without double-counted end-point losses: common balance, intermediate anchors, charging, standby and unexplained energy. With unproven preconditions, unknown or only as a reference model. A constant SoC means neither zero consumption nor necessarily a positive estimate. No artificial splitting of inseparable trips.
 
@@ -1327,7 +1336,7 @@ The model of ENE-14 is described per vehicle by the following coefficients (unit
 
 ## 17 Logbook and corrections (0.4)
 
-Detailed rules: LOG-04 to LOG-09 in [`spec-0.2.x.md`](spec-0.2.x.md) (API and page), LOG-10 in `spec-0.3.md`, LOG-11 to LOG-15 in [`spec-0.3.x.md`](spec-0.3.x.md) (energy on the page), LOG-16 to LOG-19 in `spec-0.3-model.md` and `spec-0.3-model-views.md`, LOG-20 to LOG-29, SEC-07, DBS-10 in [`spec-0.4.md`](spec-0.4.md) (corrections), LOG-30 to LOG-37 in [`spec-0.4.x.md`](spec-0.4.x.md) (entering on the page), LOG-38 to LOG-42 in [`spec-0.5.x.md`](spec-0.5.x.md) (statistics on the page).
+Detailed rules: LOG-04 to LOG-09 in [`spec-0.2.x.md`](spec-0.2.x.md) (API and page), LOG-10 in `spec-0.3.md`, LOG-11 to LOG-15 in [`spec-0.3.x.md`](spec-0.3.x.md) (energy on the page), LOG-16 to LOG-19 in `spec-0.3-model.md` and `spec-0.3-model-views.md`, LOG-20 to LOG-29, SEC-07, DBS-10 in [`spec-0.4.md`](spec-0.4.md) (corrections), LOG-30 to LOG-37 in [`spec-0.4.x.md`](spec-0.4.x.md) (entering on the page), LOG-38 to LOG-42 in [`spec-0.5.x.md`](spec-0.5.x.md) (statistics on the page), LOG-43 and LOG-44 in [`spec-0.6.md`](spec-0.6.md) (consumption at 110 km/h).
 
 **LOG-01 Interface (0.4/0.5):** Responsive interface shipped with the integration, English and German, light/dark; no separate accounts, no build on the user's side, no external assets. Prefer standard mechanisms; panel or card after a usability and feasibility test. Areas: overview, logbook, statistics, drivers, charging, data quality. An API of its own only as far as needed, as in SEC-05, with paginated revision-bound lists. Setup, unload and frontend lifecycle tested.
 
@@ -1365,7 +1374,7 @@ Unresolved cases require no mandatory action (GRD-02).
 
 ## 18 Statistics and comparisons (0.5)
 
-Detailed rules: STA-06 to STA-12 in [`spec-0.5.md`](spec-0.5.md), the page LOG-38 to LOG-42 in [`spec-0.5.x.md`](spec-0.5.x.md).
+Detailed rules: STA-06 to STA-12 in [`spec-0.5.md`](spec-0.5.md), the page LOG-38 to LOG-42 in [`spec-0.5.x.md`](spec-0.5.x.md); the consumption at 110 km/h, STA-13 and LOG-44, in [`spec-0.6.md`](spec-0.6.md).
 
 **STA-01 Filters and periods:** Uniform filter (vehicle, period, driver state, distance class, temperature source, data quality). Periods free, day, ISO week, month, quarter, year, rolling, seasons; winter belongs to the year of January/February (winter 2027 = Dec 2026 – Feb 2027). IANA time zone, half-open intervals, DST and leap years correct. Trips with a proven time are assigned to the start period; no falsely exact split across midnight; uncertain transitions separate; the known total stays.
 
@@ -1426,6 +1435,7 @@ A/B are no C measurement; no mixed energy ratio as the default. Two separate vie
 | 0.3 | SoC reconstruction B0–B3 incl. balance across charging, wallbox assignment, learning vehicle model and charging diagnosis | T-ENE-01, 02, 05 to 09, 12, 16 to 27, T-ANA-05 to T-ANA-08, T-LOG-12 to T-LOG-20, T-QAS-04; R-09 decided (D-51) |
 | 0.4 | Logbook, corrections, permissions, responsive operation | T-LOG-01, 02, 04, 21 to 29, T-SEC-03, T-SEC-05, T-DBS-05, T-ENE-28, T-ENE-29, T-ANA-09 |
 | 0.5 | Statistics and comparisons | T-STA-01 to T-STA-09, T-ANA-03, T-LOG-30 to T-LOG-32 |
+| 0.6 | Consumption at 110 km/h | T-ENE-30 to T-ENE-32, T-STA-10, T-LOG-33, T-LOG-34 |
 | optional | Driver assignment / Ollama | T-DRV-01, T-DRV-02 |
 | 1.0 | Core functions by business criteria; unattended own operation; tested restore and correction path; no AI requirement | T-GRD-01; every open R part of the tests above |
 
@@ -1487,7 +1497,7 @@ Results: the tests of place P of 0.1 and 0.1.x pass in CI on every commit; the d
 
 All in place P unless stated otherwise. The tests T-HIS-01 to T-HIS-06 belong to release 0.1.1; all test data is synthetic (GRD-06), and the MyŠkoda fixtures are generated files in the export format with invented addresses and coordinates.
 
-The implementation specifications restate the tests T-TRP, T-ANA, T-ENE, T-LOG and T-STA of this table for the released rules and add T-TRP-05 to T-TRP-09, T-ANA-04 to T-ANA-09, T-ENE-17 to T-ENE-29, T-LOG-05 to T-LOG-32, T-STA-05 to T-STA-09, T-SEC-03 (extended), T-SEC-05, T-DBS-05 and T-QAS-04; there the newest wording counts. T-ENE-03, 04, 11 and 15 belong to functions that were not built (validation in operation, activation, data sheet values); T-ENE-27 takes their place. T-ENE-10, 13 and 14 are replaced by T-ENE-23 to T-ENE-26. Which test has passed where stands in `support-matrix.md`.
+The implementation specifications restate the tests T-TRP, T-ANA, T-ENE, T-LOG and T-STA of this table for the released rules and add T-TRP-05 to T-TRP-09, T-ANA-04 to T-ANA-09, T-ENE-17 to T-ENE-32, T-LOG-05 to T-LOG-34, T-STA-05 to T-STA-10, T-SEC-03 (extended), T-SEC-05, T-DBS-05 and T-QAS-04; there the newest wording counts. T-ENE-03, 04, 11 and 15 belong to functions that were not built (validation in operation, activation, data sheet values); T-ENE-27 takes their place. T-ENE-10, 13 and 14 are replaced by T-ENE-23 to T-ENE-26. Which test has passed where stands in `support-matrix.md`.
 
 | ID | Covers | Check | Expectation |
 |---|---|---|---|
@@ -1537,7 +1547,7 @@ The implementation specifications restate the tests T-TRP, T-ANA, T-ENE, T-LOG a
 
 ### 22.1 Owner decisions
 
-F-01 to F-09 confirmed on 2026-12-11, F-10 to F-25 on 2026-12-12, F-26 to F-30 on 2026-12-13, F-31 on 2026-12-19, F-32 to F-47 on 2026-12-26, F-48 to F-74 on 2026-12-27, F-75 to F-90 on 2026-12-28. The alternatives that were offered stand in the implementation specifications.
+F-01 to F-09 confirmed on 2026-12-11, F-10 to F-25 on 2026-12-12, F-26 to F-30 on 2026-12-13, F-31 on 2026-12-19, F-32 to F-47 on 2026-12-26, F-48 to F-74 on 2026-12-27, F-75 to F-90 on 2026-12-28, F-91 to F-97 on 2026-12-30. The alternatives that were offered stand in the implementation specifications.
 
 | ID | Question | Decision | Affects |
 |---|---|---|---|
@@ -1631,6 +1641,13 @@ F-01 to F-09 confirmed on 2026-12-11, F-10 to F-25 on 2026-12-12, F-26 to F-30 o
 | F-88 | What does the chart show if one side cannot be compared? | **Only the bar of the period itself**, without the year before and without the mean; the table and the short text at the bar name the reason. **Consequence:** the chart has gaps although values are known. | LOG-40.4 |
 | F-89 | Is a mean of earlier years shown for single days? | **No**, only from months on; days are set against the same day of the last year. **Consequence:** the mean of a week or month stands in the tiles only. | LOG-40.5 |
 | F-90 | Do the numbered rules, schemas and test cases of the releases move into this document? | **No**, they stay in the implementation specifications. **Consequence:** this document stays readable; for the details of a function the implementation specification named in its chapter has to be read as well. | Chapter 0 |
+| F-91 | Which speed are consumptions converted to? | **110 km/h, fixed**, as the reference consumption of ABRP | ENE-43 |
+| F-92 | Is the temperature converted as well? | **No.** **Consequence:** the converted value is higher in winter than the reference of ABRP, which holds for mild weather without wind. | ENE-43 |
+| F-93 | From which distance on? | **50 km.** Below it the speed improved nothing in the trial. | ENE-43.1 |
+| F-94 | Do trips from the app export get a converted value? | **No**, because only their average speed is known. **Consequence:** two years can be compared only if both were recorded by this integration. | ENE-43.1, STA-13 |
+| F-95 | Does the speed change how energy is distributed over trips? | **No**, and no existing value changes. | ENE-43.6 |
+| F-96 | Is the additional consumption by speed learned at once? | **Not yet.** At first 10 ± 3 kWh/100 km for each (100 km/h)² applies to every vehicle. **Consequence:** trips far from 110 km/h have a wide range. | PAR-118 |
+| F-97 | Where is the converted consumption shown? | **In the opened trip and in the statistics**, there also per driver. Neither in the closed row nor in the overview, and no sensor. | LOG-43, LOG-44 |
 
 ### 22.2 Open questions
 
@@ -1741,6 +1758,10 @@ None at present.
 | D-99 | The mean is a short dashed line at each bar, not one line through the chart | Section 1 of `spec-0.5.x.md` |
 | D-100 | The period has the colour of its kind (LOG-09: trips, charging), the year before the neutral grey of the page | The data colours are fixed and checked; the past stands back |
 | D-101 | A range from–to is entered in the input of LOG-31, but nothing is stored | It keeps typed dates and the focus |
+| D-102 | For another speed only the difference in drag is added; the consumption is not multiplied by a ratio | Rolling, heating and electronics do not grow with the square of the speed (section 3 of `spec-0.6.md`) |
+| D-103 | The evaluation stores the mileage readings of a trip, not a speed | `evidence.energy` contains measured values only (ANA-08.1); another parameter then needs no new evaluation |
+| D-104 | The uncertainties of energy, speed and drag are added as squares, those of the speed of several trips plainly | The first three are independent; the speeds of the trips of one vehicle have the same upload interval and the same roads |
+| D-105 | The share of the converted consumption refers to the trips from 50 km on | Short trips can never have a value |
 
 ## 23 Status and risks
 
@@ -1851,6 +1872,10 @@ Checked against the source code of Home Assistant Core 2026.12.2 and, read-only 
 - **AI:** [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs).
 
 ## 26 Change history
+
+**3.4, maintenance (2026-12-30)** – The consumption at 110 km/h (0.6.0) taken over; no released function changes.
+
+- Chapters 16 to 18: where its detailed rules stand. Chapter 11.1: PAR-117 to PAR-125. Chapter 22: owner decisions F-91 to F-97, developer decisions D-102 to D-105.
 
 **3.4 (2026-12-28)** – The releases 0.2 to 0.5 taken over; no released function changes.
 

@@ -14,6 +14,7 @@ from custom_components.skoda_analytics import (
     commands,
     comparison,
     corrections,
+    drag,
     energy_model,
     evaluator,
     monitor,
@@ -125,9 +126,13 @@ def test_constants_of_the_page() -> None:
     assert years == ["first", str(min(api._YEARS)), "last", str(max(api._YEARS))]
     limits = found("stats.js", r"const LIMITS = \[(.*?)\]")
     assert [float(v) for v in limits] == list(comparison.LENGTH_LIMITS)
-    assert [float(v) for v in found("stats.js", r"const MILE = ([\d.]+)")] == [
+    assert [float(v) for v in found("format.js", r"const MILE = ([\d.]+)")] == [
         units.km_per("mi")
     ]
+    base = [("energy.js", "BASE_SPEED"), ("stats.js", "LONG")]  # LOG-43.2, 44.1
+    assert [float(found(f, rf"const {n} = ([\d.]+)")[0]) for f, n in base] == [
+        drag.PARAMS.base_speed, drag.PARAMS.base_min_distance
+    ]  # fmt: skip
     for file, name in (("bar.js", "REFUSALS"), ("reading.js", "WAITING")):
         codes = found(file, rf"const {name} = \[(.*?)\]")
         assert codes and set(codes) <= set(api.ERRORS), name

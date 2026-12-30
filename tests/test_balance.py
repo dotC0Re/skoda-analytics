@@ -11,12 +11,14 @@ import json
 import random
 import sqlite3
 from dataclasses import replace
+from math import ceil
 from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
 
+from custom_components.skoda_analytics import drag
 from custom_components.skoda_analytics.balance import compute
 from custom_components.skoda_analytics.balance_chain import Builder
 from custom_components.skoda_analytics.balance_rows import (
@@ -84,13 +86,14 @@ class Log:
         flags: int = 0,
         temp: float | None = None,
         start_lo: float | None = None,
+        state: str = "consolidated",
         **energy: Any,
     ) -> int:
         """A trip; `soc` at the departure, `parked` 10 min after the end."""
         row = SegmentRow(
             len(self.rows.segments) + 1, "v", cls, source, unit, chain, self.odo,
             self.odo + km, us(start if start_lo is None else start_lo), us(start),
-            us(end), us(end), flags, us(start), us(end),
+            us(end), us(end), flags, us(start), us(end), state,
             {
                 "departure": {"kind": kind, "soc": point(start, soc),
                               "report": point(start, report)},
@@ -2935,6 +2938,145 @@ def test_energy_of_chosen_trips() -> None:
     # Nobody drove: 0 with an odometer value, otherwise nothing.
     assert v.selected(0, EVER, (), True).energy == Quantity(0, 0, 0)
     assert v.selected(0, EVER, (), False) == Part()
+
+
+# ---------------------------------------------------- at one speed (ENE-43, 44)
+
+
+def _way(start: float, km: float, speed: float, odo: float) -> list:
+    """Readings every 10 min and at the end, at an even speed."""
+    end, step = 60 * km / speed, speed / 6
+    way = [[us(start + 10 * i), odo + step * i] for i in range(1, ceil(end / 10))]
+    return [*way, [us(start + end), odo + km]]
+
+
+def _long(log: Log, day: float, km: float = 120, speed: float = 90, drop: float = 25,
+          **trip: Any) -> int:  # fmt: skip
+    """A trip on a day of its own, after a charge to 80 %."""
+    start = day * DAY
+    left = log.rows.segments[-1].energy["parked"][1] if log.rows.segments else 60
+    log.charge(start - 300, start - 200, left, left, 80)
+    end = start + 60 * km / speed
+    way = _way(start, km, speed, log.odo)
+    return log.trip(start, end, km, 80, 80 - drop, **{"readings": way} | trip)
+
+
+def test_which_trips_are_converted() -> None:
+    """T-ENE-31: ENE-43.1, 43.5: every limit, and what never is."""
+
+    def of(day: float = 1, **trip: Any) -> Any:
+        log = Log()
+        found = _long(log, day, **trip)
+        v = log.vehicle()
+        return v.trips[found].converted, v.converted(0, EVER, {found}).km
+
+    found, km = of()
+    assert (found.speed, km) == (near(90), 120)
+    use = 25 * P / 1.2
+    assert found.value == near(use + 10 * (1.21 - 0.81))
+    assert found.lo < found.value < found.hi
+    for change, converted in (
+        ({"km": 50, "drop": 11}, True),
+        ({"km": 49.9, "drop": 11}, False),
+        ({"speed": 70}, True),
+        ({"speed": 69.9}, False),
+        ({"cls": "combined_segment"}, False),
+        ({"cls": "unallocated"}, False),
+        ({"source": "ha_history"}, True),
+        ({"source": "myskoda"}, False),
+        ({"state": "open"}, False),
+        ({"state": "provisional"}, True),
+        ({"readings": []}, False),
+        ({"flags": 1}, True),  # a failed poll alone excludes nothing (42.5)
+    ):
+        assert (of(**change)[1] > 0) is converted, change
+    # Evidence of an earlier version has no readings.
+    log = Log()
+    _long(log, 1)
+    del log.rows.segments[0].energy["readings"]
+    assert log.vehicle().trips[1].converted is None
+    # Without a shown value there is an estimate at most.
+    unseen = {"gaps": [gap(DAY, DAY + 5, True, False, 80, 80)]}
+    log = Log()
+    _long(log, 1, trip=unseen)
+    v = log.vehicle()
+    assert v.trips[1].value is None and v.trips[1].converted is None
+    assert v.converted(0, EVER, {1}) == Part()
+
+
+def test_a_wide_range_hides_only_the_single_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T-ENE-31: ENE-43.4, 43.5, 44.1, 44.4: such a trip still counts in the sum."""
+    wide, limits = [], drag.PARAMS
+    for speed in (90, 100, 110, 120, 130, 140):
+        log = Log()
+        _long(log, 1, 55, speed, 14)
+        v = log.vehicle()
+        part = v.converted(0, EVER, {1})
+        use, one = part.consumption, v.trips[1].converted
+        side = max(use.value - use.lo, use.hi - use.value)
+        assert (one is None) is (side > 5), speed
+        wide.append(one is None)
+        if one:
+            assert (one.value, one.lo, one.hi) == near(
+                (use.value, use.lo, use.hi), 1e-9
+            )
+        assert part.km == 55 and part.reason is None
+        assert part.energy.value == near(use.value * 0.55, 1e-9)
+    assert wide[0] is False and wide[-1] is True
+    # PAR-125 itself is allowed.
+    for limit, hidden in ((side, False), (side - 1e-5, True)):
+        monkeypatch.setattr(drag, "PARAMS", replace(limits, base_range_max=limit))
+        assert (log.vehicle().trips[1].converted is None) is hidden
+    monkeypatch.undo()
+    # The lower bound stops at 0 (43.4).
+    for drop, least in ((21, (0.1, 0.9)), (18, (0, 0))):
+        log = Log()
+        _long(log, 1, 200, 130, drop)
+        v = log.vehicle()
+        for use in (v.trips[1].converted, v.converted(0, EVER, {1}).consumption):
+            assert least[0] <= use.lo <= least[1] and use.value > 0.5
+    # An energy that cannot belong to the speed gives nothing at all.
+    log = Log()
+    _long(log, 1, 120, 170, 3)
+    v = log.vehicle()
+    assert v.trips[1].value and v.trips[1].converted is None
+    assert v.converted(0, EVER, {1}) == Part()
+
+
+def test_converted_trips_of_a_period() -> None:
+    """T-ENE-31: ENE-44.1, 44.2, 43.6: chosen trips, their period and flags."""
+    log = Log()
+    a, b = _long(log, 1), _long(log, 3, 200, 130, 60)
+    short = log.trip(3 * DAY + 500, 3 * DAY + 530, 20, 20, 15)
+    v = log.vehicle()
+    both = v.converted(0, EVER, {a, b, short})
+    one, two = (v.converted(0, EVER, {i}) for i in (a, b))
+    assert (both.km, one.km, two.km) == (320, 120, 200)
+    assert both.energy.value == near(one.energy.value + two.energy.value, 1e-9)
+    use = both.consumption
+    assert use.lo < use.value < use.hi
+    assert v.converted(us(2 * DAY), EVER, {a, b, short}) == two
+    assert v.converted(0, us(2 * DAY), {a, b, short}) == one
+    assert v.converted(0, EVER, {short}) == Part()
+    # Nothing else depends on it.
+    bare = Log()
+    bare.rows = replace(log.rows, segments=[
+        s._replace(energy={k: x for k, x in s.energy.items() if k != "readings"})
+        for s in log.rows.segments
+    ])  # fmt: skip
+    w = bare.vehicle()
+    assert v.total() == w.total() and v.used(0, EVER) == w.used(0, EVER)
+    assert v.learned(us(4 * DAY)) == w.learned(us(4 * DAY))
+    for i, t in v.trips.items():
+        assert replace(t, converted=None) == w.trips[i]
+    # What the energy rests on is named.
+    log = Log()
+    gaps = {"gaps": [gap(DAY, DAY + 40, False, False, 80, 70)]}
+    _long(log, 1, trip=gaps)
+    assert "assumed_uncharged" in log.vehicle().converted(0, EVER, {1}).flags
+    assert "assumed_uncharged" not in one.flags
 
 
 def test_doubts_about_charging() -> None:

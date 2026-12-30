@@ -213,6 +213,32 @@ test("every kind of trip", async () => {
   }
 });
 
+test("the consumption of a long trip at the base speed", async () => {
+  // LOG-43.2, LOG-43.3, LOG-43.4; T-LOG-33
+  const energy = ENERGY.trips.long;
+  const label = "At 110 km/h";
+  for (const [lang, unit, name, value] of [
+    ["en", "km", label, "approx. 20.0 kWh/100 km17.7 to 22.7 kWh/100 kmSpeed that counts for drag: approx. 90 km/h"],
+    ["en", "mi", "At 68 mph", "approx. 20.0 kWh/100 km17.7 to 22.7 kWh/100 kmSpeed that counts for drag: approx. 56 mph"],
+    ["de", "km", "Bei 110 km/h", "ca. 20,0 kWh/100 km17,7 bis 22,7 kWh/100 kmFür den Luftwiderstand zählt: ca. 90 km/h"],
+  ]) {
+    const c = await context(lang);
+    const found = opened(c, trips, { ...TRIP, unit, energy });
+    assert.equal(plain(found[name]), value);
+    const names = Object.keys(found); // right below the consumption as driven
+    assert.equal(names.indexOf(name), names.indexOf(c.t("energy.consumption")) + 1);
+    // the closed row says nothing about it
+    assert.ok(!area(c, trips, { ...TRIP, unit, energy }).all("row")[0].text.includes("110"));
+  }
+  const c = await context();
+  for (const [name, other] of Object.entries(ENERGY.trips)) {
+    assert.equal(label in opened(c, trips, { ...TRIP, energy: other }), name === "long", name);
+  }
+  // a part of a trip has no energy; the heading of the trip does not show it either
+  const group = { key: "g", distance: 120, energy };
+  assert.doesNotMatch(area(c, trips, { ...TRIP, group, energy: null }).text, /110 km/);
+});
+
 const FROM_CHARGE = [
   "Into battery", "Possible", "Based on", "From wallbox",
   "Charging efficiency", "Later on the cable, e.g. heating", "Notes on energy",

@@ -75,6 +75,9 @@ class Energy:
     charges: dict[int, ChargeEnergy] = field(default_factory=dict)
     per_km: float = 0.2
     chosen: list = field(default_factory=list)
+    long: dict[int, tuple[float, float]] = field(default_factory=dict)
+    asked: list = field(default_factory=list)
+    flags: tuple[str, ...] = ()
 
     def period(self, start: int, end: int, seen: bool) -> PeriodEnergy:
         return self.sums.get(start, PeriodEnergy())
@@ -90,6 +93,17 @@ class Energy:
         kwh = 5.0 * len(self.chosen[-1])
         return Part(Quantity(kwh, kwh - 1, kwh + 1), Quantity(20, 19, 21),
                     25.0 * len(self.chosen[-1]))  # fmt: skip
+
+    def converted(self, start: int, end: int, ids: Container[int]) -> Part:
+        """The long trips of `long`: km and kWh/100 km at the base speed."""
+        found = [x for i, x in sorted(self.long.items()) if i in set(ids)]
+        self.asked.append(set(ids))
+        km = sum(x[0] for x in found)
+        if not km:
+            return Part()
+        use = sum(a * b for a, b in found) / km
+        energy = Quantity(*(x * km / 100 for x in (use, use - 2, use + 3)))
+        return Part(energy, Quantity(use, use - 2, use + 3), km, flags=self.flags)
 
 
 def quantity(value: float, off: float = 1.0) -> Quantity:
@@ -297,7 +311,7 @@ def _full(km: float = 100, **changes: Any) -> tuple[Source, Energy]:
         quantity(16), quantity(30), quantity(16), None, None, (33, 34), 1.0, 0, None,
         standby=quantity(2), standby_coverage=1.0,
     )  # fmt: skip
-    energy = Energy({start: sums}, {start: part(20, km)},
+    energy = Energy({start: sums}, {start: part(20, km)}, long={1: (km, 20)},
                     charges={7: ChargeEnergy(wallbox=(33, 34))})  # fmt: skip
     charges = [Charge(7, "wallbox", start + DAY)]
     trips = [trip(1, "2026-05-05", km)]
@@ -734,3 +748,110 @@ def test_filters() -> None:
     assert Period(s, *window, Selection("driver", "ben"))["distance"] == Figure(
         50, 50, 50
     )
+
+
+# ------------------------------------------------- at one speed (ENE-44, STA-13)
+
+
+def test_long_trips_at_the_base_speed() -> None:
+    """T-STA-10: ENE-44.3, 44.4, STA-13.1: share, reasons and limits."""
+    name, window = "converted_consumption", (may(2026), at("2026-06-01"))
+    app = {"source": "myskoda"}
+
+    def of(*trips: Trip, unit: str = "km", **long: tuple) -> Figure:
+        energy = Energy(long={int(k[1:]): x for k, x in long.items()})
+        return Period(source(*trips, energy=energy, unit=unit), *window)[name]
+
+    # Trips from 50 km on count for the share, also those from the app.
+    trips = [trip(1, "2026-05-02", 60), trip(2, "2026-05-03", 49.9),
+             trip(3, "2026-05-04", 100, **app), trip(4, "2026-05-05", 50),
+             trip(5, "2026-05-06", 90, cls="combined_segment"),
+             trip(6, "2026-06-02", 80)]  # fmt: skip
+    found = of(*trips, i1=(60, 20), i6=(80, 10))
+    assert (found.value, found.lo, found.hi) == (20, 18, 23)
+    assert (found.reason, found.share, found.km) == (None, near(60 / 210), 60)
+    # In miles: 31.0 are less than 50 km, 31.1 more.
+    miles = [trip(1, "2026-05-02", 31.0), trip(2, "2026-05-03", 31.1)]
+    assert of(*miles, unit="mi", i2=(50.05, 20)).share == near(50.05 / 50.0505984)
+    for some, reason, share in (
+        (trips[2:4], "not_convertible", 0),
+        (trips[1:2], "no_long_trip", None),
+        (trips[4:5], "no_long_trip", None),
+        ((), "no_evidence", None),
+    ):
+        found = of(*some)
+        assert (found.value, found.reason, found.share) == (None, reason, share)
+    # Without energy its state comes first.
+    bare = source(*trips, energy_state="capacity_missing")
+    assert Period(bare, *window)[name].reason == "capacity_missing"
+    assert {g.converted.reason for g in groups(Period(bare, *window), "length")[0]} == {
+        "capacity_missing"
+    }
+
+
+def test_long_trips_of_drivers_and_lengths() -> None:
+    """T-STA-10: STA-13.3, 13.4, ENE-44.3: split trips and every filter."""
+    name, window = "converted_consumption", (may(2026), at("2026-06-01"))
+    trips = [trip(1, "2026-05-02", 100), trip(2, "2026-05-03", 80),
+             trip(3, "2026-05-04", 60), trip(4, "2026-05-05", 20)]  # fmt: skip
+    entries = [
+        Entry(1, 100, "anna", True),
+        Entry(2, 30, "anna", False), Entry(2, 50, "ben", False),
+        Entry(3, 60, OPEN, True), Entry(4, 20, "ben", True),
+    ]  # fmt: skip
+    long = {1: (100, 20), 2: (80, 25), 3: (60, 30)}
+    s = source(*trips, entries=entries, energy=Energy(long=long))
+    drivers = {g.value: g.converted for g in groups(Period(s, *window), "driver")[0]}
+    assert s.energy.asked == [{1}, set(), {3}]
+    lengths = {g.value: g.converted for g in groups(Period(s, *window), "length")[0]}
+    for kind, value, use, share, reason in (
+        ("driver", "anna", 20, 100 / 130, None),
+        ("driver", "ben", None, 0, "not_convertible"),  # only a part of one
+        ("driver", OPEN, 30, 1, None),
+        ("length", "short", None, None, "no_long_trip"),
+        ("length", "middle", None, None, "no_long_trip"),
+        ("length", "long", near(5800 / 240), 1, None),
+    ):
+        found = Period(s, *window, Selection(kind, value))[name]
+        assert (found.value, found.reason) == (use, reason), value
+        assert found.share == (share and near(share))
+        assert found == (drivers if kind == "driver" else lengths)[value]
+    assert lengths["combined"].reason == "no_long_trip"
+
+
+def test_the_base_speed_against_earlier_years() -> None:
+    """T-STA-10: STA-13.2: pooled mean, coverage, nothing certain, no app year."""
+    name = "converted_consumption"
+    kms = {2026: 100, 2025: 60, 2024: 180}
+
+    def years(**app: Any) -> Source:
+        trips = [trip(y, f"{y}-05-05", km) for y, km in sorted(kms.items())]
+        energy = Energy(long={2026: (100, 30), 2025: (60, 15), 2024: (180, 20)})
+        return source(*trips, energy=energy, **app)
+
+    s = years()
+    c = compared(s, name)
+    assert c.reason is None and c.mean.years == (2025, 2024)
+    assert c.mean.figure.value == near(4500 / 240)
+    assert (c.mean.figure.lo, c.mean.figure.hi) == (near(16.75), near(21.75))
+    for d, value in ((c.to_previous, 15), (c.to_mean, 30 - 18.75)):
+        assert d.value == near(value) and d.lo > 0 and d.certain is False
+    # 80 % of the long trips are enough.
+    for off, reason in ((0, None), (0.1, "coverage")):
+        trips = [trip(1, "2026-05-05", 320), trip(2, "2026-05-08", 80 + off),
+                 trip(3, "2026-05-09", 49)]  # fmt: skip
+        energy = Energy(long={1: (320, 30)})
+        assert compared(source(*trips, energy=energy), name).reason == reason
+    # A year from the export has long trips, but no value.
+    s = years()
+    del s.energy.long[2025]
+    c = compared(s, name)
+    assert (c.years[0].reason, c.years[0].figure.reason) == (
+        "no_value",
+        "not_convertible",
+    )
+    assert c.to_previous is None and c.mean.years == (2024,)
+    # What rests on an assumption is marked, as for the consumption as driven.
+    s = years()
+    s.energy.flags = ("assumed_uncharged",)
+    assert compared(s, name).current.assumed is True
