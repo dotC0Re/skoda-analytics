@@ -1,7 +1,8 @@
 # Consumption at a base speed: strategy
 
-**Status:** Draft of 2026-12-30, not approved, nothing built. The rules follow
-as an implementation specification after the decisions of section 6.
+**Status:** Approved by the owner on 2026-12-30 with the recommendations of
+section 6. The rules stand in the draft [`spec-0.6.md`](spec-0.6.md), which counts
+where the two differ. Nothing is built.
 
 **Aim:** Trips at different speeds become comparable: "What would this trip
 have consumed at 110 km/h?" The measured consumption stays what it is and is
@@ -84,7 +85,8 @@ for trips left out of the fit:
 - The difference between fast and slow trips nearly vanishes after the
   conversion (from 3.4 to about 0.5 kWh/100 km), but the total scatter falls by
   only about 15 %. Wind, terrain, load and rounding remain. A single converted
-  value is therefore accurate to about ±3 kWh/100 km; means are better.
+  value is therefore accurate to about ±3 to 5 kWh/100 km. A mean evens out
+  wind and terrain, but not the error of the speed (`spec-0.6.md`, ENE-44).
 - Driving time as a further term (heating per hour) cannot be separated from
   speed with these data.
 
