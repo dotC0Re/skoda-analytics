@@ -873,10 +873,15 @@ test("the consumption at the base speed", async () => {
   };
   assert.equal((await shown(nothing)).closed, undefined);
   assert.equal((await shown((data) => { nothing(data); data.figures = null; })).closed, undefined);
+  // a year before the records is not shown, so its value does not count
+  assert.equal((await shown((data) => {
+    nothing(data);
+    Object.assign(data.comparisons.converted_consumption.years[0], { value: 20, obstacle: "before_records" });
+  })).closed, undefined);
   assert.equal((await shown((data) => { nothing(data); data.comparisons = null; })).closed, undefined);
   // an odometer in miles
   const miles = await shown((data) => (data.unit = "mi"));
-  assert.match(miles.closed, /^Consumption at 68 mph \| Trips from 31 mi on/);
+  assert.match(miles.closed, /^Consumption at 68 mph \| Trips from 31\.1 mi on/);
   // German
   const german = await shown(undefined, { ...(await context("de")), open: new Set([row]) });
   assert.match(german.page.text, /Verbrauch bei 110 km\/hFahrten ab 50 km/);
@@ -887,10 +892,15 @@ test("the consumption at the base speed", async () => {
   assert.match(drivers[0], /At 110 km\/h: 19\.4$/);
   assert.match(drivers[1], /At 110 km\/h: 19\.3$/);
   assert.deepEqual(lengths.map((x) => x.includes("At 110")), [false, false, true, false, false]);
+  // an answer of 0.5.8 does not have it
+  const old = await groups((data) => {
+    for (const { groups: all } of Object.values(data.groups)) for (const g of all) delete g.converted_consumption;
+  });
+  assert.ok(!old.flat().some((x) => x.includes("110")));
   const [[anna]] = await groups((data) => {
     data.groups.drivers.groups[0].converted_consumption.share = 0.5;
   });
-  assert.match(anna, /At 110 km\/h: 19\.4for 50% of these trips' distance$/);
+  assert.match(anna, /At 110 km\/h: 19\.4Trips from 50 km on: for 50% of these trips' distance$/);
 });
 
 test("every reason has a text in both languages", async () => {

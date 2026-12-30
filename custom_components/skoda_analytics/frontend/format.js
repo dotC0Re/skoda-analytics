@@ -99,7 +99,7 @@ export function createFormat(locale, timeZone) {
     distance: (value, unit) => `${number(value, 1)} ${unit || "km"}`,
     /** A speed or distance given in km/h or km, in the unit of the odometer. */
     speed: (value, unit) => (unit === "mi" ? `${number(value / MILE)} mph` : `${number(value)} km/h`),
-    length: (value, unit) => (unit === "mi" ? `${number(value / MILE)} mi` : `${number(value)} km`),
+    length: (value, unit) => (unit === "mi" ? `${number(value / MILE, 1)} mi` : `${number(value)} km`),
     power: (value) => `${number(value, 1)} kW`,
     tenth,
     hundredth: (value) => fixed(value, 2),

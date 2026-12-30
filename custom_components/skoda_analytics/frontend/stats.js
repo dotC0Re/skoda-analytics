@@ -597,8 +597,9 @@ function card(c, group, names, data) {
   const { period, figures, charges, comparisons } = data;
   const readings = group === "readings";
   const some = (name) =>
-    name !== CONVERTED || // LOG-44.4: missing without a value in any year
-    [figures?.[name], ...(comparisons?.[name]?.years ?? [])].some((q) => (q?.value ?? null) !== null);
+    name !== CONVERTED || // LOG-44.4: missing without a value in any year shown
+    [figures?.[name], ...(comparisons?.[name]?.years ?? [])]
+      .some((q) => !tooEarly(q) && (q?.value ?? null) !== null);
   const rows = names.filter(some).map((name) => figureRow(c, name, data));
   const further = (name) => figures?.[name] && figureRow(c, name, data);
   const share = (key, value) =>
@@ -736,10 +737,11 @@ function groupCard(c, { unit, energy_state: state }, id, title, rest, found, nam
   const consumption = (g) => {
     const [value, lines] = energy("driving_consumption", g.driving_consumption);
     const { [CONVERTED]: q } = g;
-    if (q.value === null) return [value, lines];
+    if ((q?.value ?? null) === null) return [value, lines];
     const text = `${c.t("energy.at_speed", { speed: baseSpeed(c) })}: ${amount(c, CONVERTED, unit, q.value, true)}`;
     const share = shareText(c, CONVERTED, q);
-    const more = [h("div", { class: "sub line" }, text), share ? h("div", { class: "sub" }, share) : null];
+    const which = `${c.t("stats.long_trips", { distance: longWay(c) })}: ${share}`; // not all trips
+    const more = [h("div", { class: "sub line" }, text), share ? h("div", { class: "sub" }, which) : null];
     return [value, lines, more];
   };
   const rows = found

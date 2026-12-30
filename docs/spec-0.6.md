@@ -242,3 +242,9 @@ The rules are to be read with it:
 | ENE-44.4 | A period in which the mileage was never known has no trips either, but "No trip from 50 km on" would claim to know that | It has the reason `no_evidence`, as the distance (STA-07.4) |
 | T-ENE-31 | "In at least 80 % of the trips and 95 % of the sums" did not say whether for each k. Many runs: k = 7 84 % and 99.7 %, k = 10 89 % and 100 %, k = 13 79 % and 95.7 %; the least are long country roads with k = 13, 36 % | The criterion is for the three k together. **Consequence:** for a vehicle whose true k lies at the edge of PAR-118 and which mostly drives slowly, the true value can lie outside the range. This ends with a learned k (section 8) |
 | LOG-44.1 | The basis "Distributed by the model" does not say that a value was converted | The opened row says "Distributed by the model, then converted" ("Vom Modell verteilt, dann umgerechnet") |
+| LOG-44.1, 44.3 | 50 km are 31.07 mi, so "from 31 mi on" was wrong. In the cards by driver and length nothing said which trips the share means | With miles one decimal. The share there begins with "Trips from 50 km on:" |
+
+An independent review of the code on 2026-12-30 found no wrong value and no
+change of an existing one. It compared the rules with an implementation of its
+own on 400 random vehicles. Besides the last row of the table it led to tests
+with miles, below the resolution and with one wide side.

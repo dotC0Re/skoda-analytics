@@ -2987,9 +2987,14 @@ def test_which_trips_are_converted() -> None:
         ({"state": "open"}, False),
         ({"state": "provisional"}, True),
         ({"readings": []}, False),
+        ({"drop": 1}, False),  # below the resolution, though a value exists
+        ({"km": 31, "speed": 60, "drop": 11, "unit": "mi"}, False),  # 49.9 km
+        ({"km": 31.1, "speed": 60, "drop": 11, "unit": "mi"}, True),
         ({"flags": 1}, True),  # a failed poll alone excludes nothing (42.5)
     ):
         assert (of(**change)[1] > 0) is converted, change
+    found, km = of(km=70, speed=60, unit="mi")  # miles and mph
+    assert (found.speed, km) == (near(96.56064), near(112.65408))
     # Evidence of an earlier version has no readings.
     log = Log()
     _long(log, 1)
@@ -3000,7 +3005,8 @@ def test_which_trips_are_converted() -> None:
     log = Log()
     _long(log, 1, trip=unseen)
     v = log.vehicle()
-    assert v.trips[1].value is None and v.trips[1].converted is None
+    assert (v.trips[1].value, v.trips[1].hi) == (None, None)
+    assert v.trips[1].converted is None
     assert v.converted(0, EVER, {1}) == Part()
 
 
@@ -3030,6 +3036,13 @@ def test_a_wide_range_hides_only_the_single_value(
         monkeypatch.setattr(drag, "PARAMS", replace(limits, base_range_max=limit))
         assert (log.vehicle().trips[1].converted is None) is hidden
     monkeypatch.undo()
+    # One side is enough, here the lower one of a fast trip.
+    log = Log()
+    _long(log, 1, 200, 163, 60)
+    v = log.vehicle()
+    use = v.converted(0, EVER, {1}).consumption
+    assert use.hi - use.value < 5 < use.value - use.lo
+    assert v.trips[1].converted is None
     # The lower bound stops at 0 (43.4).
     for drop, least in ((21, (0.1, 0.9)), (18, (0, 0))):
         log = Log()

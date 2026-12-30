@@ -74,7 +74,7 @@ _AGAIN = "the month is entered a second time, with the same result"
 _BEGIN = "set before it is read, because both sums start at 0"
 _UNUSED = "only the errors of the full fit are read"
 _ORDER = "only own before ha_history matters here"
-_USER = "read by balance.py only; test_balance.py has its limits"
+_USER = "read by other modules, whose tests have its limits"
 EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
     "corrections": {
         "_WIDTH: Final = 50.0": {
