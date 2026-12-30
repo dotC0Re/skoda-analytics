@@ -344,6 +344,30 @@ def test_idle_after_a_charge_is_no_session(kw, states, sessions):
     assert found[0].disconnected_at == (at(13) if sessions == 1 else None)
 
 
+@pytest.mark.parametrize(
+    ("burst", "charges"),
+    [
+        (("charging", "completed"), False),  # an old value repeated, then the new one
+        (("completed", "charging"), True),  # the last value counts, not the lowest
+        (("completed", "unknown"), False),  # an unknown value replaces none
+        (("charging", "unknown"), True),
+    ],
+)
+def test_last_value_of_a_role_counts_in_a_burst(burst, charges):
+    """TRP-07, TRP-12: seen on R, where the heating of the parked car six hours
+    later then belonged to the charge, which lost its vehicle."""
+    before = series(["awaiting_start", "charging", "charging"])
+    end = [replace(x, t=at(3) + k * 4000) for k, x in enumerate(series(burst, start=3))]
+    later = series(["charging", "completed", "disconnected"], start=75)
+    power = series([0, 11, 11, 0], num=True) + series([0.2, 0], num=True, start=75)
+    car = vehicle(states=["ready_for_charging", "charging", "charging", *AC[-1:] * 80])
+    result = run([car], WallboxInput((*before, *end, *later), power=power))
+    (sess,) = result.sessions
+    assert sess.end_lo == (at(75) if charges else at(2))
+    assert sess.link == ("ambiguous" if charges else "linked")
+    assert len(result.findings) == charges
+
+
 def test_idle_ends_where_a_charge_begins():
     """TRP-12, PAR-114: the highest power counts, and only of its own interval."""
     status = series(["awaiting_start", "charging", "charging", "completed"])

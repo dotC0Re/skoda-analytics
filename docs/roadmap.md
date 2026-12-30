@@ -477,7 +477,19 @@ efficiency above 100 %, no conflicts; the files of the page are those of the
 release. One fault: Home Assistant loads a module named `logbook` of every
 integration as its platform for the logbook of Home Assistant and logged an
 error at the start, without any other effect. The module is now called
-`logbook_rows.py`, and a test forbids such names; released as 0.5.6 on the same day, open: its update on R.
+`logbook_rows.py`, and a test forbids such names; released as 0.5.6 on the same day.
+
+Check on R after the update to 0.5.7 (2026-12-30, read-only): no log entry of
+the integration, no repair issue, files of the page as released, the same
+equalities as above. One fault: a wallbox session took in the idle power of the
+parked car hours after the charge and lost its vehicle, so its energy counted
+as unassigned. The wallbox had repeated `charging` a few milliseconds before
+`completed`, and the older value won within the poll. Now the last known value
+of a role counts (TRP-12, algorithm version 7). Replayed with the reports of
+that night, the charge has its session again. Not released yet.
+
+Open: power that the wallbox delivers to the parked car without a charge, such
+as heating before departure, still appears as a session without a vehicle.
 
 ## First installation on R
 

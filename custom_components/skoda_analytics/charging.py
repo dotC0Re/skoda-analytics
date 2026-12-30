@@ -291,11 +291,19 @@ class _Poll:
 
 
 def _polls(
-    items: Iterable[tuple[Sample, Activity]], changes: bool = False
+    *roles: Iterable[tuple[Sample, Activity]], changes: bool = False
 ) -> list[_Poll]:
-    """Cluster classified samples of several roles into polls."""
-    ordered = sorted(items, key=lambda x: (x[0].t, x[0].seq))
-    clusters: list[list[tuple[Sample, Activity]]] = []
+    """Cluster the classified samples of the roles into polls.
+
+    Within a poll the last known value of a role replaces its earlier ones. Seen
+    on R: at the end of a charge the wallbox repeats `charging` a few
+    milliseconds before it reports `completed` (TRP-12).
+    """
+    ordered = sorted(
+        ((s, a, role) for role, items in enumerate(roles) for s, a in items),
+        key=lambda x: (x[0].t, x[0].seq),
+    )
+    clusters: list[list[tuple[Sample, Activity, int]]] = []
     for item in ordered:
         if clusters and item[0].t - clusters[-1][-1][0].t <= POLL_CLUSTER_US:
             clusters[-1].append(item)
@@ -303,8 +311,9 @@ def _polls(
             clusters.append([item])
     polls = []
     for cluster in clusters:
-        act = max(a for _, a in cluster)
-        first = next(s for s, a in cluster if a == act)
+        last = {role: a for _, a, role in cluster if a != Activity.UNKNOWN}
+        act = max(last.values(), default=Activity.UNKNOWN)
+        first = next(s for s, a, role in cluster if a == act == last.get(role, a))
         polls.append(
             _Poll(
                 cluster[0][0].t,
@@ -312,7 +321,7 @@ def _polls(
                 act,
                 first.seq,
                 cluster[0][0].session,
-                any(s.imported for s, _ in cluster),
+                any(s.imported for s, _, _ in cluster),
                 changes,
             )
         )
@@ -354,9 +363,9 @@ def charging_polls(v: VehicleInput) -> list[_Poll]:
     A connected cable alone says nothing about it, so it is left out.
     """
     return _polls(
-        [(s, map_charging_state(s.text)) for s in v.charging_state]
-        + [(s, _power_activity(s)) for s in v.charging_power]
-        + [(s, _cable_activity(s)) for s in v.charging_cable if s.text != "on"]
+        [(s, map_charging_state(s.text)) for s in v.charging_state],
+        [(s, _power_activity(s)) for s in v.charging_power],
+        [(s, _cable_activity(s)) for s in v.charging_cable if s.text != "on"],
     )
 
 
@@ -594,9 +603,9 @@ def _vehicle_segments(
     v: VehicleInput, as_of: int, p: ChargingParams
 ) -> tuple[list[ChargingSegment], list[Finding], tuple[Sample, ...]]:
     polls = _polls(
-        [(s, map_charging_state(s.text)) for s in v.charging_state]
-        + [(s, _power_activity(s)) for s in v.charging_power]
-        + [(s, _cable_activity(s)) for s in v.charging_cable]
+        [(s, map_charging_state(s.text)) for s in v.charging_state],
+        [(s, _power_activity(s)) for s in v.charging_power],
+        [(s, _cable_activity(s)) for s in v.charging_cable],
     )
     layout = [(i0, i1, f, _bounds(polls, i0, i1, p)) for i0, i1, f in _groups(polls, p)]
     public = [
@@ -684,8 +693,8 @@ def _wallbox_polls(w: WallboxInput, p: ChargingParams) -> list[_Poll]:
     that report may describe an earlier change. Later reports are live again.
     """
     polls = _polls(
-        [(s, map_wallbox_status(s.text)) for s in w.status]
-        + [(s, _power_activity(s)) for s in w.power],
+        [(s, map_wallbox_status(s.text)) for s in w.status],
+        [(s, _power_activity(s)) for s in w.power],
         changes=True,
     )
     outages = [
@@ -756,8 +765,8 @@ def _observed(
     known = _spans(
         (x.t, x.session, x.act != Activity.UNKNOWN)
         for x in _polls(
-            [(s, map_wallbox_status(s.text)) for s in w.status if not s.imported]
-            + [(s, _power_activity(s)) for s in w.power if not s.imported]
+            [(s, map_wallbox_status(s.text)) for s in w.status if not s.imported],
+            [(s, _power_activity(s)) for s in w.power if not s.imported],
         )
     )
     online = _spans(

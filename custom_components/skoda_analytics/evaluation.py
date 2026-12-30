@@ -38,7 +38,7 @@ from typing import Any, Final
 from . import charging, energy_evidence, segments, validation
 from .evidence import Evidence, RoleBinding
 
-ALGORITHM_VERSION: Final = 6
+ALGORITHM_VERSION: Final = 7
 # Raw evidence read before the cutoff: covers the departure window and a
 # parking proof (TRP-09), the charging merge gap (TRP-11) and the SoC spike
 # span (TRP-10) with room to spare.
