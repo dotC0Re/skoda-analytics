@@ -495,7 +495,7 @@ Two more changes for 0.5.8, ordered by the owner on the same day:
   It stands with the charge (TRP-12, ENE-28.5, 28.6; energy version 6).
 - The standby energy of a period and its range do not fall below 0 (ENE-34.3).
 
-Planned after it, to be specified first: the consumption of longer trips
+Planned after it, strategy in [`base-speed.md`](base-speed.md): the consumption of longer trips
 converted to a common speed. In a trial on an app export the average speed
 explained part of the consumption of trips from about 50 km on; for shorter
 ones it did not.
