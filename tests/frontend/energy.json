@@ -184,6 +184,10 @@
         "lo": 0.807,
         "hi": 0.931
       },
+      "on_cable": {
+        "lo": 0.228,
+        "hi": 0.334
+      },
       "reason": null,
       "flags": []
     },
@@ -198,6 +202,10 @@
         "hi": null
       },
       "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "on_cable": {
         "lo": null,
         "hi": null
       },
@@ -218,6 +226,10 @@
         "lo": 0.5,
         "hi": 0.578
       },
+      "on_cable": {
+        "lo": null,
+        "hi": null
+      },
       "reason": null,
       "flags": [
         "source_conflict"
@@ -234,6 +246,10 @@
         "hi": null
       },
       "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "on_cable": {
         "lo": null,
         "hi": null
       },
@@ -256,6 +272,10 @@
         "lo": null,
         "hi": null
       },
+      "on_cable": {
+        "lo": null,
+        "hi": null
+      },
       "reason": "no_anchor",
       "flags": []
     },
@@ -270,6 +290,10 @@
         "hi": null
       },
       "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "on_cable": {
         "lo": null,
         "hi": null
       },
@@ -290,6 +314,10 @@
         "lo": null,
         "hi": null
       },
+      "on_cable": {
+        "lo": null,
+        "hi": null
+      },
       "reason": "end_open",
       "flags": []
     },
@@ -304,6 +332,10 @@
         "hi": null
       },
       "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "on_cable": {
         "lo": null,
         "hi": null
       },
@@ -328,6 +360,10 @@
         "lo": null,
         "hi": null
       },
+      "on_cable": {
+        "lo": null,
+        "hi": null
+      },
       "reason": "no_anchor",
       "flags": [
         "charge_bridged",
@@ -345,6 +381,10 @@
         "hi": null
       },
       "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "on_cable": {
         "lo": null,
         "hi": null
       },
@@ -367,6 +407,10 @@
         "lo": null,
         "hi": null
       },
+      "on_cable": {
+        "lo": null,
+        "hi": null
+      },
       "reason": null,
       "flags": []
     },
@@ -384,6 +428,10 @@
         "lo": 0.807,
         "hi": 0.931
       },
+      "on_cable": {
+        "lo": null,
+        "hi": null
+      },
       "reason": null,
       "flags": []
     },
@@ -398,6 +446,10 @@
         "hi": 12.6
       },
       "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "on_cable": {
         "lo": null,
         "hi": null
       },
@@ -421,6 +473,10 @@
         "lo": null,
         "hi": null
       },
+      "on_cable": {
+        "lo": null,
+        "hi": null
+      },
       "reason": "no_anchor",
       "flags": [
         "charge_bridged"
@@ -440,6 +496,10 @@
         "lo": null,
         "hi": null
       },
+      "on_cable": {
+        "lo": null,
+        "hi": null
+      },
       "reason": null,
       "flags": [
         "source_conflict"
@@ -456,6 +516,10 @@
         "hi": null
       },
       "efficiency": {
+        "lo": null,
+        "hi": null
+      },
+      "on_cable": {
         "lo": null,
         "hi": null
       },

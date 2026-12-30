@@ -381,6 +381,7 @@ def charge_energy(
         "receipt": e.receipt,
         "wallbox": _range(e.wallbox),
         "efficiency": _range(e.efficiency),
+        "on_cable": _range(e.on_cable),
         "reason": e.reason,
         "flags": list(e.flags),
     }
@@ -704,9 +705,21 @@ def read_quality(db: Database, ctx: Context, vehicle: str) -> dict[str, Any]:
         ).fetchall()
     )
     # By hand before automatic, for the session and for the charge (ENE-41.3).
-    sessions = sum(
-        links[s] is None if s in links else s not in charges or charges[s] in taken
+    free = {
+        s: links[s] is None if s in links else s not in charges or charges[s] in taken
         for (s,) in db.conn.execute("SELECT session_id FROM wallbox_session")
+    }
+    # What a parked car draws after its charge belongs to the charge (TRP-12).
+    after = dict(
+        db.conn.execute(
+            "SELECT s.session_id, b.session_id FROM wallbox_session s"
+            " JOIN wallbox_session b"
+            " ON b.evidence_key = json_extract(s.evidence, '$.after')"
+        ).fetchall()
+    )
+    sessions = sum(
+        alone and (s in links or s not in after or free[after[s]])
+        for s, alone in free.items()
     )
     (imported,) = db.conn.execute(
         "SELECT max(finished_at) FROM import_run WHERE kind = 'myskoda_trips'"

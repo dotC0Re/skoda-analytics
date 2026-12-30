@@ -107,6 +107,11 @@ _SCOPE_QUERIES: Final = (
     f" (SELECT session_id, {CHARGE_BEGIN} AS charge FROM charging_segment) JOIN"
     f" (SELECT session_id, {SESSION_BEGIN} AS session FROM wallbox_session)"
     " USING (session_id) WHERE (charge < :c) != (session < :c)",
+    # So are a session and the one before it, from which the cable may still be
+    # connected (TRP-12).
+    "SELECT min(a.start_hi) FROM wallbox_session a JOIN wallbox_session b"
+    " ON b.link = 'none' AND b.start_hi >= :c AND b.start_hi - a.end_hi <= :s"
+    " WHERE a.start_hi < :c",
 )
 
 
@@ -135,7 +140,9 @@ def read_scope(
         found = [
             v
             for sql in _SCOPE_QUERIES
-            for (v,) in db.conn.execute(sql, {"c": cutoff}).fetchall()
+            for (v,) in db.conn.execute(
+                sql, {"c": cutoff, "s": consolidate_after}
+            ).fetchall()
             if v is not None
         ]
         earlier = min(found, default=cutoff)

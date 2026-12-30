@@ -467,6 +467,7 @@ def _sessions(db: Database, ctx: Context, vehicle: str) -> list[dict[str, Any]]:
     """The wallbox sessions that are not another vehicle's (LOG-30.8).
 
     `on` is the charge that a session belongs to, by hand or automatically.
+    What a parked car draws after its charge is no row of its own (TRP-12).
     """
     book = ctx.books.get(db, vehicle)
     links = read_entries(db, ctx.books, ctx.vehicles).links
@@ -480,13 +481,19 @@ def _sessions(db: Database, ctx: Context, vehicle: str) -> list[dict[str, Any]]:
     by_hand = set(links.values()) - {None}
     places = {x["id"]: x["place"] for x in read_items(db, vehicle, "session")}
     out = []
-    for s, key, state, start_lo, start_hi, end_lo, end_hi, auto in db.conn.execute(
+    on: dict[str, int | None] = {}
+    for s, key, state, *bounds, auto, after in db.conn.execute(
         "SELECT session_id, evidence_key, state, start_lo, start_hi, end_lo, end_hi,"
-        " link FROM wallbox_session ORDER BY start_hi"
+        " link, json_extract(evidence, '$.after') FROM wallbox_session"
+        " ORDER BY start_hi"
     ):
+        start_lo, start_hi, end_lo, end_hi = bounds
         charge = links[s] if s in links else automatic.get(s)
         if s not in links and charge in by_hand:  # another session was linked to it
             charge = None
+        on[key] = charge
+        if s not in links and charge is None and on.get(after) is not None:
+            continue
         if charge is not None and owner.get(charge) != vehicle:
             continue
         manual = book.links.get(s)

@@ -52,6 +52,7 @@ _EPS = "a difference only at the rounding tolerance of the arithmetic"
 _SPEED = "it only decides how many rows are looked at"
 _SAME = "both sides are equal where the two conditions differ"
 _HELD = "the set already holds both ends of the part"
+_CHARGES = "the poll at that moment says that the wallbox charges"
 _CHARGE = "no charge is distributed, so its weight counts nowhere"
 _SKIP = "it only saves the way through a run without a trip of the period"
 _FACTOR = "every factor there gives the same values of the items"
@@ -463,6 +464,13 @@ EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
         "d1 * d2 < 0": {
             "d1 * d2 < 0 -> d1 * d2 <= 0": _JUMP,
             "d1 * d2 < 0 -> d1 * d2 < 1": _JUMP,
+        },
+        "x.act == Activity.DISCONNECTED and before.end_lo < x.t < sess.start_hi"
+        "  # type: ignore[operator]": {
+            "before.end_lo < x.t < sess.start_hi"
+            " -> before.end_lo <= x.t < sess.start_hi": _CHARGES,
+            "before.end_lo < x.t < sess.start_hi"
+            " -> before.end_lo < x.t <= sess.start_hi": _CHARGES,
         },
         "key=lambda s: (s.vehicle_id, s.start_hi or s.start_lo or 0, s.evidence_key)": {
             "s.start_hi or s.start_lo or 0 -> s.start_hi or s.start_lo or 1": (

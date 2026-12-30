@@ -179,6 +179,32 @@ async def test_bounded_runs_equal_a_rebuild(tmp_path: Path) -> None:
     db.close()
 
 
+async def test_cable_that_stays_connected(tmp_path: Path) -> None:
+    """TRP-12, ANA-05: heating belongs to the charge days ago, also in a window
+    that begins between them."""
+    story = Story(5 * 24 * 60, step=10, **WALLBOX).drive(60, 60, 20, 20)
+    story.charge(120, 70)
+    story.changes = [
+        c for c in story.changes if c[2] not in ("disconnected", "off") or c[0] < 1
+    ]
+    heated = [120 + 100 + h * 60 for h in (20, 42, 64)]
+    for at in heated:
+        story.at(at, box="charging", box_power=2.0)
+        story.at(at + 20, box="completed", box_power=0.0)
+    rows = story.observations()
+    rt = _Runtime(data_set(tmp_path / "observations.db"))
+    for part in range(20):
+        a, b = part * DAY_US // 4, (part + 1) * DAY_US // 4
+        store(rt.db.conn, [r for r in rows if a <= r[1] < b])
+        await _run(rt)
+    bounded = _rows(rt.db)
+    keys = [(r[0], json.loads(r[-1]).get("after")) for r in bounded["session"]]
+    (charge,) = (key for key, after in keys if after is None)
+    assert sorted(a for _, a in keys if a) == [charge] * len(heated)
+    await _same_rebuilt(rt, bounded)
+    rt.db.close()
+
+
 @pytest.mark.parametrize("days", [30, 2, 0.25, -0.25, -2])
 async def test_wrong_clock(tmp_path: Path, days: float) -> None:
     """ANA-05: 20 minutes with a wrong clock cost no trip of the days after.

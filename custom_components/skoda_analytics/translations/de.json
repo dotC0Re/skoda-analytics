@@ -2056,6 +2056,7 @@
       "notes": "Hinweise zur Energie",
       "wallbox": "Aus der Wallbox",
       "efficiency": "Ladewirkungsgrad",
+      "on_cable": "Danach am Kabel, z. B. Heizung",
       "where": "Siehe Fahrzeugeinstellungen",
       "too_short": "Zu wenig Strecke"
     },

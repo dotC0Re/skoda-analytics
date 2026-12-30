@@ -134,11 +134,16 @@ class Log:
         return row.charge_id
 
     def session(
-        self, start: float, end: float | None, energy: dict, link: str = "linked"
+        self,
+        start: float,
+        end: float | None,
+        energy: dict,
+        link: str = "linked",
+        after: str | None = None,
     ) -> int:
         row = SessionRow(
             len(self.rows.sessions) + 1, link, us(start), us(start), us(end), us(end),
-            energy,
+            f"s:{len(self.rows.sessions) + 1}", energy, after,
         )  # fmt: skip
         self.rows.sessions.append(row)
         return row.session_id
@@ -466,17 +471,20 @@ def test_rows_are_read_in_pages() -> None:
     log.trip(400, 420, 20, 56, 52)
     log.charge(100, 200, 47, 47, 60, gain=13)
     for start in (100, 500):
-        log.session(start, start + 50, {"peak": 11.0})
+        log.session(start, start + 50, {"peak": 11.0}, after=f"s:{start}")
     conn = sqlite3.connect(":memory:")
     conn.execute("CREATE TABLE meta (key, value)")
     conn.execute("INSERT INTO meta VALUES ('eval_published_run', '1')")
     for name, _type, table, key, columns in TABLES:
         conn.execute(f"CREATE TABLE {table} ({columns.replace(key, key + ' INTEGER')})")
         for row in getattr(log.rows, name):
-            evidence = {"other": 1, "energy": row.energy}
+            values = row._asdict()
+            evidence = {"other": 1, "energy": values.pop("energy")}
+            if "after" in values:
+                evidence["after"] = values.pop("after")
             conn.execute(
-                f"INSERT INTO {table} VALUES ({', '.join('?' * len(row))})",  # noqa: S608
-                (*row[:-1], json.dumps(evidence)),
+                f"INSERT INTO {table} VALUES ({', '.join('?' * len(values))}, ?)",  # noqa: S608
+                (*values.values(), json.dumps(evidence)),
             )
     pages: list[int] = []
 
@@ -1577,10 +1585,8 @@ def test_standby_between_two_charges() -> None:
     assert rng(a) == (near(4 * P), near(6 * P))
     assert rng(b) == (0, near(6 * P)) and rng(c) == (0, 0.02)
     assert a.value == near(b.value + c.value, 1e-9) and c.value < b.value / 100
-    # The display rose: the parts can be negative, but nothing was gained.
-    a, b, c = days(2, whole, first, second)
-    assert rng(a) == (near(-2 * P), near(-P))
-    assert rng(b) == rng(c) == (near(-2 * P), 0) and a.value is None
+    # The display rose: nothing was gained.
+    assert [rng(x) for x in days(2, whole, first, second)] == [(0, 0)] * 3
     # A stop without duration counts once, and what only touches it not at all.
     log = Log()
     log.trip(DAY - 60, DAY, 10, 80, None)
@@ -2704,6 +2710,37 @@ def test_links(links: dict, wallbox: tuple, unassigned: float) -> None:
     assert v.charges[3].wallbox is None
     # The link of one vehicle leaves another one and the rows as they are.
     assert (_parts(log.vehicle()), log.result().hub) == before
+
+
+@pytest.mark.parametrize(
+    ("links", "on_cable", "unassigned", "outside"),
+    [
+        ({}, ((0.75, 0.75), None), 11.4, 2.0),
+        ({3: None}, (None, None), 12.15, 1.25),  # another car, says a person
+        ({1: None}, (None, None), 23.15, 1.25),  # so was the charge before
+        ({1: 2}, (None, (0.75, 0.75)), 11.4, 2.0),
+    ],
+)
+def test_power_on_the_cable(
+    links: dict, on_cable: tuple, unassigned: float, outside: float
+) -> None:
+    """ENE-28.5, 28.6: heating after a charge is neither a charge nor without
+    a vehicle; it counts as energy between the charges."""
+    log = _linked_day()
+    before = log.vehicle().charges[1]
+    heat = {"first": [us(400), 11.0], "high": [us(410), 11.75], "peak": 2.0,
+            "missing": 0.0, "counter": [100.0, 100.75]}  # fmt: skip
+    log.session(400, 410, heat, "none", after="s:1")
+    for i, counter in ((0, [80.0, 99.5]), (1, [101.5, 113.0])):
+        log.rows.sessions[i].energy["counter"] = counter
+    log.rows.sessions[0].energy["high"][1] = 19.5 - 8.5
+    result = log.entered(links=links)
+    charges = result.vehicles["v"].charges
+    assert (charges[1].on_cable, charges[2].on_cable) == on_cable
+    assert result.hub.unassigned.lo == near(unassigned)
+    assert result.hub.outside == near(outside)
+    if not links:  # the charge itself does not change
+        assert rng(charges[1]) == rng(before)
 
 
 def test_links_and_the_charging_efficiency() -> None:

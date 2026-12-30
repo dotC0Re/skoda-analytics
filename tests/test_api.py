@@ -751,7 +751,7 @@ def fake_march() -> FakeVehicle:
         charges={
             21: ChargeEnergy(
                 10.55555, 10.0, 11.0, "soc+wallbox", (11.22222, 106 / 9),
-                (0.89999, 0.95), None, ("near_full",),
+                (0.89999, 0.95), None, ("near_full",), None, (0.22222, None),
             ),
             22: ChargeEnergy(reason="end_open"),
         },
@@ -864,13 +864,13 @@ async def test_energy_in_the_answers(
     assert full["energy"] == {
         "value": 10.556, "lo": 10.0, "hi": 11.0, "source": "soc+wallbox",
         "wallbox": bounds(11.222, 11.778), "efficiency": bounds(0.9, 0.95),
-        "receipt": None,
+        "receipt": None, "on_cable": bounds(0.222),
         "reason": None, "flags": ["near_full"],
     }  # fmt: skip
     assert empty["energy"] == {
         "value": None, "lo": None, "hi": None, "source": None, "wallbox": bounds(),
         "efficiency": bounds(), "reason": "end_open", "flags": [],
-        "receipt": None,
+        "receipt": None, "on_cable": bounds(),
     }  # fmt: skip
     assert after["quality"]["energy"] == {
         "conflicts": 0, "source_conflicts": 2, "assumed_share": 0.667,
@@ -1216,7 +1216,7 @@ async def test_energy_in_diagnostics_and_logs(
         data = await async_get_config_entry_diagnostics(hass, hub)
         assert data["energy"] == (
             state
-            and {"energy_version": 5, "algorithm_version": state[0], "error": state[1]}
+            and {"energy_version": 6, "algorithm_version": state[0], "error": state[1]}
         )
         assert [(v["capacity_set"], v["energy"]) for v in data["vehicles"]] == [
             (True, energy), (False, None),

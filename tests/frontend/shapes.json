@@ -458,6 +458,8 @@
     "days[].rows[].energy.flags",
     "days[].rows[].energy.hi",
     "days[].rows[].energy.lo",
+    "days[].rows[].energy.on_cable.hi",
+    "days[].rows[].energy.on_cable.lo",
     "days[].rows[].energy.reason",
     "days[].rows[].energy.receipt",
     "days[].rows[].energy.source",

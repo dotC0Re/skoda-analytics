@@ -117,7 +117,9 @@ class SessionRow(NamedTuple):
     start_hi: int
     end_lo: int | None
     end_hi: int | None
+    key: str
     energy: dict[str, Any]
+    after: str | None = None  # key of the session of the charge before (TRP-12)
 
 
 @dataclass(slots=True)
@@ -154,7 +156,7 @@ TABLES: Final = (
         SessionRow,
         "wallbox_session",
         "session_id",
-        "session_id, link, start_lo, start_hi, end_lo, end_hi, evidence",
+        "session_id, link, start_lo, start_hi, end_lo, end_hi, evidence_key, evidence",
     ),
 )
 
@@ -179,8 +181,12 @@ async def async_read_rows(runtime: Runtime, algorithm_version: int) -> Rows:
             page = await runtime.async_query(
                 lambda db, s=sql, a=after: db.conn.execute(s, (a, limit)).fetchall()
             )
-            target += [row_type(*r[:-1], json.loads(r[-1]).get("energy")
-                                or {}) for r in page]  # fmt: skip
+            for *values, evidence in page:
+                found = json.loads(evidence)
+                row = row_type(*values, found.get("energy") or {})
+                if "after" in found:
+                    row = row._replace(after=found["after"])
+                target.append(row)
             if len(page) < limit:
                 break
     return rows
@@ -260,6 +266,20 @@ def linked(rows: Rows, links: Mapping[int, int | None]) -> Rows:
         charges=charges,
         sessions=[s._replace(link=link(s)) for s in rows.sessions],
     )
+
+
+def on_cable(rows: Rows) -> dict[int, int]:
+    """Session of a parked car without a charge: the charge before (ENE-28.5).
+
+    Not if a person has linked it, or taken the wallbox from that charge.
+    """
+    charge = {c.session_id: c.charge_id for c in rows.charges if c.session_id}
+    of = {s.key: charge.get(s.session_id) for s in rows.sessions}
+    return {
+        s.session_id: found
+        for s in rows.sessions
+        if s.link == "none" and (found := of.get(s.after or "")) is not None
+    }
 
 
 def hub_energy(

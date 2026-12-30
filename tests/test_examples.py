@@ -107,6 +107,16 @@ def _inside() -> Log:
     return log
 
 
+def _heated() -> Log:
+    """A charge, and hours later the heating of the parked car (ENE-28.5)."""
+    log = _ene_10()
+    counted = {"first": [us(600), 12.4], "high": [us(610), 12.734]}
+    log.session(
+        600, 610, counted | {"peak": 2.0, "missing": 0.106}, "none", after="s:1"
+    )
+    return log
+
+
 def _wallbox_only() -> Log:
     """A charge without a SoC; the counter of the wallbox says a bit more."""
     log = _ene_10(None, None)
@@ -192,7 +202,7 @@ def _examples() -> dict[str, Any]:
             after_full=(_full(), 2),
         ),
         "charges": _charges(
-            wallbox=(_ene_10(), 1),
+            wallbox=(_heated(), 1),
             elsewhere=(_ene_10(wallbox=False), 1),
             contradiction=(_ene_10(high=20.0), 1),
             hidden=(_hidden(), 1),

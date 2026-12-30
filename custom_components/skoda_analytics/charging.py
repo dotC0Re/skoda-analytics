@@ -917,6 +917,54 @@ def _intersect(
     return None if lo is not None and hi is not None and lo > hi else (lo, hi)
 
 
+def _on_cable(
+    sessions: list[WallboxSession],
+    segments: Sequence[ChargingSegment],
+    polls: Sequence[_Poll],
+    observed: Sequence[tuple[int, int]],
+    p: ChargingParams,
+) -> None:
+    """Sessions of a parked car that does not charge (TRP-12), such as heating.
+
+    `after` in the evidence is the session of the charge since which the cable
+    was provably never pulled.
+    """
+    longest = p.obs_max_interval + p.outage_lag  # `observed` ends that much early
+
+    def watched(a: int, b: int) -> bool:
+        for lo, hi in sorted(observed):
+            if lo - a > longest:
+                break
+            a = max(a, hi)
+        return b - a <= longest
+
+    def hidden(s: WallboxSession) -> bool:
+        return any(
+            c.kind == "hidden"
+            and c.start_lo <= s.end_hi  # type: ignore[operator]
+            and s.start_lo <= c.end_hi  # type: ignore[operator]
+            for c in segments
+        )
+
+    for n in range(1, len(sessions)):
+        before, sess = sessions[n - 1], sessions[n]
+        linked = before.link == "linked"
+        after = before.evidence_key if linked else before.evidence.get("after")
+        if (
+            after is not None
+            and sess.link == "none"
+            and None not in (before.end_hi, sess.end_hi)
+            and sess.start_hi - before.end_hi <= p.consolidate_after  # type: ignore[operator]
+            and not any(
+                x.act == Activity.DISCONNECTED and before.end_lo < x.t < sess.start_hi  # type: ignore[operator]
+                for x in polls
+            )
+            and watched(before.end_hi, sess.start_hi)  # type: ignore[arg-type]
+            and not hidden(sess)
+        ):
+            sessions[n] = replace(sess, evidence=sess.evidence | {"after": after})
+
+
 def evaluate_charging(
     vehicles: Sequence[VehicleInput],
     wallbox: WallboxInput | None,
@@ -992,6 +1040,8 @@ def evaluate_charging(
                 )
             )
         sessions[n] = replace(sess, link=link)
+    if wallbox:
+        _on_cable(sessions, segments, _wallbox_polls(wallbox, p), observed, p)
 
     vehicles_by_id = {v.vehicle_id: v for v in vehicles}
     for i, seg in enumerate(segments):

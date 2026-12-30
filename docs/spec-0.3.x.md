@@ -70,7 +70,7 @@ decide, as in `spec-0.3.md`.
 ### LOG-14 Charging [LOG-08; ENE-28]
 
 1. **LOG-14.1** A row shows the energy into the battery with "approx." below the gain, or "Energy unknown".
-2. **LOG-14.2** The opened row shows the energy into the battery, or "unknown" with the reason; its range; the source; the wallbox energy as a range; the charging efficiency as a range; and the flags as notes, except `charge_bridged`, because the reason already says it.
+2. **LOG-14.2** The opened row shows the energy into the battery, or "unknown" with the reason; its range; the source; the wallbox energy as a range; the charging efficiency as a range; what the parked car drew on the cable after the charge (`on_cable`, ENE-28.5), if anything; and the flags as notes, except `charge_bridged`, because the reason already says it.
 3. **LOG-14.3** Three reasons have a text of their own, because the general one would be wrong for a charge: a running charge "in progress", a hidden charge "Charge not observed", and an imported public charge with a range "Only the gain is known".
 4. **LOG-14.4** Wallbox energy and energy into the battery have different names in every place; the page adds neither to the other and never shows one in place of the other (ENE-28.8). A charge without assigned wallbox energy shows no line for it, not 0.
 5. **LOG-14.5** With `source_conflict` both ranges stay visible, and the note names the contradiction (ENE-29.4).

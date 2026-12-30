@@ -215,7 +215,7 @@ test("every kind of trip", async () => {
 
 const FROM_CHARGE = [
   "Into battery", "Possible", "Based on", "From wallbox",
-  "Charging efficiency", "Notes on energy",
+  "Charging efficiency", "Later on the cable, e.g. heating", "Notes on energy",
 ];
 
 test("every kind of charge", async () => {
@@ -224,30 +224,30 @@ test("every kind of charge", async () => {
   const NONE = undefined;
   for (const [name, changes, closed, ...lines] of [
     ["wallbox", {}, "approx. 10.8 kWh", "approx. 10.8 kWh", "10.0 to 11.6 kWh",
-      "Battery level and wallbox", "12.4 kWh", "81% to 93%", NONE],
+      "Battery level and wallbox", "12.4 kWh", "81% to 93%", "0.2 to 0.3 kWh", NONE],
     ["elsewhere", {}, "approx. 10.8 kWh", "approx. 10.8 kWh", "10.0 to 11.6 kWh",
-      "Battery level", NONE, NONE, NONE],
+      "Battery level", NONE, NONE, NONE, NONE],
     ["contradiction", {}, "approx. 10.8 kWh", "approx. 10.8 kWh", "10.0 to 11.6 kWh",
-      "Battery level", "20.0 kWh", "50% to 58%", "Battery contradicts wallbox"],
+      "Battery level", "20.0 kWh", "50% to 58%", NONE, "Battery contradicts wallbox"],
     ["hidden", { kind: "hidden" }, "Energy unknown", "Unknown · Charge not observed",
-      "at least 6.9 kWh", "Battery level", NONE, NONE, "Maybe at the wallbox"],
+      "at least 6.9 kWh", "Battery level", NONE, NONE, NONE, "Maybe at the wallbox"],
     ["public", { kind: "imported_public" }, "Energy unknown", "Unknown · Only the gain is known",
-      "21.6 to 24.6 kWh", "Battery level", NONE, NONE, NONE],
+      "21.6 to 24.6 kWh", "Battery level", NONE, NONE, NONE, NONE],
     ["covered", { kind: "imported_public" }, "Energy unknown", "Unknown · Battery level missing",
-      NONE, NONE, NONE, NONE, NONE],
+      NONE, NONE, NONE, NONE, NONE, NONE],
     // "Includes a charge" would be wrong for a charge
     ["inside", {}, "Energy unknown", "Unknown · Charge not separable",
-      "9.2 to 14.6 kWh", "Battery level", NONE, NONE,
+      "9.2 to 14.6 kWh", "Battery level", NONE, NONE, NONE,
       "Battery level at start uncertain, Charging power does not match"],
     ["wallbox_only", {}, "Energy unknown", "Unknown · Battery level missing",
-      "9.9 to 12.3 kWh", "Wallbox", "12.4 to 12.6 kWh", NONE,
+      "9.9 to 12.3 kWh", "Wallbox", "12.4 to 12.6 kWh", NONE, NONE,
       "Wallbox counters contradictory"],
     ["full", {}, "approx. 10.8 kWh", "approx. 10.8 kWh", "10.0 to 11.2 kWh",
-      "Battery level", NONE, NONE, "Full or at charge limit"],
+      "Battery level", NONE, NONE, NONE, "Full or at charge limit"],
     ["open_end", {}, "Energy unknown", "Unknown · End of charge uncertain",
-      "9.2 to 10.9 kWh", "Battery level", NONE, NONE, NONE],
+      "9.2 to 10.9 kWh", "Battery level", NONE, NONE, NONE, NONE],
     ["open_end", { state: "open" }, "Energy unknown", "Unknown · in progress",
-      "9.2 to 10.9 kWh", "Battery level", NONE, NONE, NONE],
+      "9.2 to 10.9 kWh", "Battery level", NONE, NONE, NONE, NONE],
   ]) {
     const charge = { ...CHARGE, ...changes, energy: ENERGY.charges[name] };
     const shown = area(c, charges, charge).all("row")[0].text;

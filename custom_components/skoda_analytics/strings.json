@@ -2056,6 +2056,7 @@
       "notes": "Notes on energy",
       "wallbox": "From wallbox",
       "efficiency": "Charging efficiency",
+      "on_cable": "Later on the cable, e.g. heating",
       "where": "See vehicle settings",
       "too_short": "Too little distance"
     },

@@ -368,6 +368,71 @@ def test_last_value_of_a_role_counts_in_a_burst(burst, charges):
     assert len(result.findings) == charges
 
 
+HEAT = {"unplug": None, "gap": 0, "rise": (150, 362, 80), "after": 300,
+        "charge": True, "online": True}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("changes", "kept"),
+    [
+        ({}, True),
+        ({"unplug": 200}, False),  # perhaps another car
+        ({"gap": 20}, True),  # a restart
+        ({"gap": 21}, False),
+        ({"online": False, "after": 40}, True),  # never observed, but as short
+        ({"online": False, "after": 41}, False),
+        ({"rise": (150, 362, 82)}, True),  # the display alone
+        ({"rise": (150, 362, 83)}, False),  # a charge that the car does not report
+        ({"rise": (375, 380, 83)}, False),  # it can begin with the end of the heating
+        ({"rise": (376, 380, 83)}, True),
+        ({"gap": 20, "rise": (150, 170, 83)}, False),  # or end just before it
+        ({"gap": 20, "rise": (150, 169, 83)}, True),
+        ({"after": 24 * 60}, True),
+        ({"after": 24 * 60 + 1}, False),
+        ({"charge": False}, False),  # the car did not charge, so whose is it?
+    ],
+)
+def test_power_on_the_cable_after_a_charge(changes, kept):
+    """TRP-12: seen on R, where the car was heated before a departure."""
+    w = HEAT | changes
+    start = 60 + w["after"]
+
+    def of(*reports, num=False):
+        return tuple(
+            Sample(T0 + m * MINUTE_US, next(SEQ), 1 + (m > 150 and w["gap"] > 0),
+                   v if num else None, None if num else v)
+            for m, v in reports
+        )  # fmt: skip
+
+    gone = w["unplug"]
+    unplugged = [(gone, "disconnected"), (gone + 9, "awaiting_start")] if gone else []
+    restart = [(150 + w["gap"], "completed")] if w["gap"] else []
+    first = [(0, "disconnected"), (9, "awaiting_start"), (10, "charging"),
+             (60, "completed")]  # fmt: skip
+    heating = [(start + 5 * k, s) for k, s in enumerate(["charging", "completed"] * 2)]
+    status = [*first, *unplugged, *restart, *heating]
+    power = [(10, 11), (60, 0), *((start + 5 * k, (2, 0)[k % 2]) for k in range(4))]
+    online = [(0, "on"), *([(150 + w["gap"], "on")] if w["gap"] else [])]
+    seen = of(*online) if w["online"] else ()
+    box = WallboxInput(of(*status), of(*power, num=True), (), seen)
+    a, b, value = w["rise"]
+    car = VehicleInput(
+        "a",
+        of(*((m, "charging" if w["charge"] and 10 <= m < 60 else "ready_for_charging")
+             for m in (*range(0, 151, 5), 150 + w["gap"], start + 60))),
+        soc=of((0, 60), (60, 80), (a, 80), (b, value), num=True),
+    )  # fmt: skip
+    as_of = T0 + (start + 60) * MINUTE_US
+    charge, *heated = evaluate_charging([car], box, as_of).sessions
+    assert charge.link == ("linked" if w["charge"] else "none")
+    assert [s.link for s in heated] == ["none"] and "after" not in charge.evidence
+    after = heated[0].evidence.get("after")
+    assert after == (charge.evidence_key if kept else None)
+    # While it lasts it may still become a charge.
+    lasting = replace(box, status=box.status[:-3], power=box.power[:-3])
+    assert "after" not in evaluate_charging([car], lasting, as_of).sessions[1].evidence
+
+
 def test_idle_ends_where_a_charge_begins():
     """TRP-12, PAR-114: the highest power counts, and only of its own interval."""
     status = series(["awaiting_start", "charging", "charging", "completed"])

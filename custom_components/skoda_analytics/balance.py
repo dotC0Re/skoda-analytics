@@ -29,6 +29,7 @@ from .balance_rows import (
     hours_between,
     hub_energy,
     linked,
+    on_cable,
     session_energy,
 )
 from .balance_solve import Solved, consumption_of, drive_of, soc_range, solve_vehicle
@@ -74,8 +75,10 @@ class Vehicle:
         sessions: Mapping[int, SessionEnergy],
         p: BalanceParams,
         entries: VehicleEntries = _NOTHING,
+        cable: Mapping[int, int] = {},
     ) -> None:
         self.solved = solved
+        self._cable = cable
         self._p = p
         self._entries = entries
         self._sessions = sessions
@@ -169,6 +172,11 @@ class Vehicle:
             n.reason or (n.no_value if n.value is None else None),
             _flags(n.flags),
             self._receipt(n),
+            add_ranges(
+                self._sessions[s].energy or (None, None)
+                for s, charge in self._cable.items()
+                if charge == n.row.charge_id
+            ),
         )
 
     def _receipt(self, n: Node, counts: bool = True) -> str | None:
@@ -331,7 +339,8 @@ class Vehicle:
             runs.add(park.run)
             known += hours_between(a, b)
             flags |= park.flags
-            part = self._rest(park, start, end)
+            # A display that rises over a parking is no gain.
+            part = [max(x, 0.0) for x in self._rest(park, start, end)]
             value, lo, hi = value + part[0], lo + part[1], hi + part[2]
         total = Quantity()
         if runs:
@@ -581,7 +590,7 @@ def _vehicle(
 ) -> Vehicle:
     mine = entries.vehicles.get(vehicle_id, _NOTHING)
     solved = solve_vehicle(rows, vehicle_id, capacity, sessions, tz, p, mine)
-    return Vehicle(solved, sessions, p, mine)
+    return Vehicle(solved, sessions, p, mine, on_cable(rows))
 
 
 def compute(
@@ -599,6 +608,7 @@ def compute(
     """
     rows = linked(rows, entries.links)
     sessions = {s.session_id: session_energy(s, p) for s in rows.sessions}
+    cable = on_cable(rows)
     return EnergyResult(
         rows.run_id,
         revision,
@@ -606,6 +616,8 @@ def compute(
             vehicle_id: _vehicle(rows, vehicle_id, capacity, sessions, tz, p, entries)
             for vehicle_id, capacity in sorted(capacities.items())
         },
-        hub_energy(rows.sessions, sessions) if wallbox else None,
+        hub_energy([s for s in rows.sessions if s.session_id not in cable], sessions)
+        if wallbox
+        else None,
         rows.algorithm_version,
     )

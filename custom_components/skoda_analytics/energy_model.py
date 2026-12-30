@@ -69,7 +69,7 @@ from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
 from typing import Final, Protocol
 
-ENERGY_VERSION: Final = 5
+ENERGY_VERSION: Final = 6
 """Version of the energy computation (ENE-31.4), apart from ALGORITHM_VERSION."""
 
 REASONS: Final = (
@@ -159,6 +159,7 @@ class ChargeEnergy:
     reason: str | None = None
     flags: tuple[str, ...] = ()
     receipt: str | None = None  # used, conflict, not_counted (ENE-40.4, 40.6)
+    on_cable: Range | None = None  # afterwards from the wallbox, no charge (28.5)
 
 
 @dataclass(frozen=True, slots=True)

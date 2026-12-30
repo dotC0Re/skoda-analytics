@@ -200,6 +200,7 @@ export function chargeEnergy(c, charge) {
     [c.t("energy.origin"), e.source ? named(c, "energy_source", e.source) : ""],
     [c.t("energy.wallbox"), range(c, e.wallbox)],
     [c.t("energy.efficiency"), between(c, e.efficiency, c.f.percent)],
+    [c.t("energy.on_cable"), range(c, e.on_cable)],
     // On a charge this flag says no more than the reason (LOG-14.2).
     [c.t("energy.notes"), notes(c, e.flags.filter((f) => f !== "charge_bridged"))],
   ];

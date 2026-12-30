@@ -486,10 +486,19 @@ parked car hours after the charge and lost its vehicle, so its energy counted
 as unassigned. The wallbox had repeated `charging` a few milliseconds before
 `completed`, and the older value won within the poll. Now the last known value
 of a role counts (TRP-12, algorithm version 7). Replayed with the reports of
-that night, the charge has its session again. Not released yet.
+that night, the charge has its session again.
 
-Open: power that the wallbox delivers to the parked car without a charge, such
-as heating before departure, still appears as a session without a vehicle.
+Two more changes for 0.5.8, ordered by the owner on the same day:
+
+- Power that the wallbox delivers to the parked car after its charge, such as
+  heating before a departure, no longer counts as a session without a vehicle.
+  It stands with the charge (TRP-12, ENE-28.5, 28.6; energy version 6).
+- The standby energy of a period and its range do not fall below 0 (ENE-34.3).
+
+Planned after it, to be specified first: the consumption of longer trips
+converted to a common speed. In a trial on an app export the average speed
+explained part of the consumption of trips from about 50 km on; for shorter
+ones it did not.
 
 ## First installation on R
 

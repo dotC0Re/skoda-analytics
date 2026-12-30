@@ -858,6 +858,19 @@ async def test_charges_and_sessions(book: Book) -> None:
         answer = await book.ok("quality", vehicle=A)
         return answer["database"]["data"]["unassigned_sessions"]
 
+    # Heating after the first session has its fate: no row beside a charge.
+    after = json.dumps({"after": f"w:{at[0]}"})
+    heating = session(at[0] + 3 * HOUR, evidence=after)
+    await add_sessions(book.runtime, heating)
+    assert await unassigned() == 6 and len((await entries())[1]) == 6
+    assert await link(0, 0) is None
+    assert await unassigned() == 4 and len((await entries())[1]) == 5
+    assert await link(0, "automatic") is None
+    await book.runtime.async_transaction(
+        lambda db, _s: db.conn.execute(
+            "DELETE FROM wallbox_session WHERE evidence = ?", (after,)
+        )
+    )
     assert await unassigned() == 5
     for i, to, code in (
         (0, 1, "outside"), (1, 1, None), (2, 1, "outside"), (3, 2, "not_allowed"),
