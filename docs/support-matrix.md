@@ -40,6 +40,7 @@ minor version count as tested (D-26).
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.5.6 | As 0.5.5; one module renamed, so that Home Assistant no longer takes it for a platform; all tests of the places P and N repeated; B and the fault sample not repeated, because the page and the rules are unchanged; log at the start on R open |
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.5.7 | As 0.5.6; hints of the statistics reworked; all tests of the places P and N repeated, B for the areas statistics and vehicle; the fault sample not repeated, because the pure modules are unchanged; on R since 2026-12-30 with Home Assistant 2026.12.4 |
 | 2026.12.3 | 3.14.10 | 3.46.1 | 0.5.8 | Algorithm version 7 and energy version 6: wallbox session after a charge, repeated old values, standby energy; all tests of the places P and N repeated, B for the areas charges and quality, the fault sample for the changed pure modules; update on R open |
+| 2026.12.3 | 3.14.10 | 3.46.1 | 0.6.0 | Algorithm version 8 and energy version 7: consumption at 110 km/h. All tests of the places P and N repeated, with T-ENE-30, T-ENE-31, T-STA-10 and T-LOG-33 of `spec-0.6.md`; T-LOG-34 (B) for the areas trips and statistics; the fault sample for the changed pure modules; T-ENE-32 on a copy of a backup; update on R open |
 
 ## Test helpers (QAS-01, D-21)
 

@@ -1,2 +1,2 @@
 // The version these files belong to; a test compares it with the manifest (D-86).
-export const VERSION = "0.5.8";
+export const VERSION = "0.6.0";
